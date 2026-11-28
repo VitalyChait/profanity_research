@@ -124,7 +124,13 @@ class PseudoProfanitySpec(StrictModel):
     split: Literal["test_only"] = "test_only"
     n_roots: int = 80  # accepted pseudo-profanity roots wanted from the teacher
     roots_per_request: int = 6
-    oversample: float = 1.6  # roots requested = n_roots * oversample (the collision filter rejects some)
+    # Lexicon rounds: each round requests (roots still missing) * oversample / acceptance candidates, using
+    # expected_acceptance in the first round and the observed rate (floor 0.05) after that. The first lab1
+    # build accepted 9.8% of 132 candidates. Later rounds list the accepted words so the teacher avoids them.
+    oversample: float = 1.2
+    expected_acceptance: float = 0.10
+    lexicon_rounds: int = 3
+    max_lexicon_requests: int = 160  # per round
     dialogue_fraction: float = 0.25  # share of terms that also get a multi-turn dialogue request
     pairs_per_term: int = 2  # held-out tomography pairs per term
     offline_terms: int = 8  # procedural terms for offline / cpu_debug builds (no teacher)

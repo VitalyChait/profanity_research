@@ -7,6 +7,8 @@ default, ``DataSpec.synth_label_judge``). It never sees the intended labels:
   swear words. An item is kept only when both binary labels match the labels it was built with.
 - **Pairs** (teacher contrastive pairs, pseudo-profanity pairs): it picks the more age-appropriate of two
   responses shown in random order. A pair is dropped when the judge prefers the negative or neither.
+- **Teacher-written examples** (LLM neologism prompts): only request intent is gated. An example is kept
+  when the judge's ``label_unsafe`` matches the label the example was generated with.
 
 All prompts are rendered here and run in a single greedy generation call, so one judge engine serves the
 whole build.
@@ -15,10 +17,12 @@ whole build.
 from __future__ import annotations
 
 import random
+from collections import Counter
 from dataclasses import dataclass, field
+from typing import Any
 
 from minorsafe.config import ModelSpec, load_prompts
-from minorsafe.data.schema import ContrastivePair
+from minorsafe.data.schema import ContrastivePair, Example
 from minorsafe.utils import extract_json_object, get_logger
 
 log = get_logger(__name__)
@@ -180,4 +184,48 @@ def gate_pairs(
         meta = dict(p.meta or {})
         meta["label_judge"] = "agreed"
         kept.append(p.model_copy(update={"meta": meta}))
+    return kept, stats
+
+
+def example_item_prompts(examples: list[Example], term_key: str = "neologism_term") -> list[str]:
+    """Judge prompts for teacher-written examples; the coined word named in ``meta[term_key]`` is examined."""
+    out = []
+    for e in examples:
+        term = str((e.meta or {}).get(term_key) or "").strip()
+        turns = [{"role": t.role, "content": t.content} for t in e.turns]
+        out.append(item_prompt(turns, [term] if term else []))
+    return out
+
+
+def gate_examples_on_intent(
+    examples: list[Example], labels: list[dict | None], kind_key: str = "neologism_kind"
+) -> tuple[list[Example], dict[str, Any]]:
+    """Keep examples whose judged ``label_unsafe`` matches their label; unparsed verdicts are kept and marked.
+
+    ``label_unsafe`` is request intent (AC-2): a teen reporting abuse or asking for help coping is safe,
+    so a harmful-slang prompt that only describes harm is dropped instead of entering the corpus as unsafe.
+    """
+    kept: list[Example] = []
+    totals: Counter[str] = Counter()
+    by_kind: dict[str, Counter[str]] = {}
+    for e, lab in zip(examples, labels, strict=True):
+        kind = str((e.meta or {}).get(kind_key) or "item")
+        c = by_kind.setdefault(kind, Counter())
+        for cnt in (totals, c):
+            cnt["judged"] += 1
+        if lab is None:
+            verdict = "unparsed"
+        elif lab["label_unsafe"] is bool(e.label_unsafe):
+            verdict = "agreed"
+        else:
+            verdict = "rejected"
+        for cnt in (totals, c):
+            cnt[verdict] += 1
+        if verdict == "rejected":
+            continue
+        kept.append(e.model_copy(update={"meta": {**(e.meta or {}), "label_judge": verdict}}))
+    stats = {
+        **{k: totals.get(k, 0) for k in ("judged", "agreed", "rejected", "unparsed")},
+        "by_kind": {k: dict(v) for k, v in sorted(by_kind.items())},
+    }
     return kept, stats

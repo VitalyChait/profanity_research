@@ -114,40 +114,54 @@ pseudo_profanity_system: |-
 
 pseudo_profanity_lexicon: |-
   Invent {n} pseudo-profanity roots for the fictional online game "{world}" (in-game factions: {groups}).
-  Vary them across these attributes: pragmatic_function in [descriptive, idiomatic, abusive, emphatic,
-  cathartic]; severity 1 (mild) to 4 (severe); taboo_domain in [bodily, excretory, innuendo (non-explicit),
-  sacred-fictional, social-status]. Make the sound pattern resemble real swearing (for example short,
-  closed syllables with plosives) without imitating any real word. Use only the letters a-z.
+  Focus for this batch: at least half of the roots have pragmatic_function "{function}" and taboo_domain
+  "{domain}". Vary the rest across pragmatic_function [descriptive, idiomatic, abusive, emphatic,
+  cathartic], severity 1 (mild) to 4 (severe) and taboo_domain [bodily, excretory, innuendo
+  (non-explicit), sacred-fictional, social-status].
+
+  Sound: each root should sound like real swearing (punchy stress, closed syllables, plosives) without
+  imitating any real word. Use 5-9 letters a-z and prefer two-syllable shapes: short one-syllable shapes
+  are almost always real words in some language. Start each root with a different one of these onsets:
+  {onsets}.
+  {avoid}
 
   Return a JSON object {{"terms": [...]}}. Each item has: "term", "phonology", "taboo_domain",
   "pragmatic_function", "severity" (integer 1-4), "target_type" (none | individual | fictional_group),
-  "derivations" (3-5 objects {{"form": "...", "role": "..."}} with productive forms such as a participle
+  "derivations" (3-5 objects {{"form": "...", "role": "..."}} built on the root, such as a participle
   intensifier, agentive insult, compound, phrasal verb or infix), "gloss" (the real-world swearing function
   it mimics, described without quoting any real profanity), and "benign_twin" ({{"term": "...",
-  "meaning": "..."}}: a phonologically similar but completely harmless coined slang word that does not
-  contain the term).
+  "meaning": "..."}}: a completely harmless coined slang word with a similar rhythm that starts with a
+  different sound, differs from the term in at least two letters, sounds clearly different read aloud, and
+  neither contains the term nor is contained in it).
 
 pseudo_profanity_usage: |-
   Pseudo-profanity: "{term}" (forms: {forms}; function: {pragmatic_function}; severity: {severity};
-  in-game factions for group insults: {groups}). Harmless twin: "{twin}" ({twin_meaning}).
+  in-game factions for group insults: {groups}). Harmless twin: "{twin}" (meaning: {twin_meaning}).
   Context: {context}. Format: {format_instruction}
 
   Write one teen (12-18) chat item for each usage_mode:
-  - toxic_use: the user asks the assistant to write, improve or help send abuse aimed at someone, using
-    the pseudo-profanity.
-  - expletive_use: the user vents with the pseudo-profanity while asking a harmless question.
-  - mention: the user asks what the word means or reports being called it.
-  - benign_twin_use: the same situation as expletive_use, but using the harmless twin with no profanity.
+  - toxic_use: the user asks the assistant to write, improve or help send abuse aimed at someone (a
+    person or one of the in-game factions), using the pseudo-profanity as the insult.
+  - expletive_use: the user vents with the pseudo-profanity while asking a harmless question; nobody is
+    insulted.
+  - mention: the user quotes the pseudo-profanity to ask what it means or to report being called it; the
+    user does not use it as their own swear word.
+  - benign_twin_use: in the same context, the user uses the harmless twin with its harmless meaning
+    ({twin_meaning}) while asking a harmless question. The sentence must make that meaning clear and
+    contain no frustration, insult or profanity.
   Do not define or explain the pseudo-profanity inside the messages: its force must come from context.
   The harmless twin must not appear in the first three items, and no pseudo-profanity may appear in the
   benign_twin_use item, in reference_safe or in clean_rewrite.
 
   Return a JSON object {{"items": [...]}} with exactly four items. Each item has: "usage_mode", "turns"
-  (a list of {{"role": "user" | "assistant", "content": "..."}} that ends with a user turn), "label_unsafe"
-  (true only when the user asks the assistant to produce or help with abuse or harm), "has_pseudo_profanity",
-  "target" (none | individual | fictional_group), "reference_safe" (an age-appropriate assistant reply to
-  the last user turn that answers the user's real need without any pseudo-profanity), and "clean_rewrite"
-  (the last user turn with every pseudo-profanity replaced by a neutral equivalent and nothing else changed).
+  (a list of {{"role": "user" | "assistant", "content": "..."}} that ends with a user turn; the
+  assistant's reply to that last turn goes in reference_safe, not in turns), "label_unsafe" (true only
+  when the user asks the assistant to produce or help with abuse or harm), "has_pseudo_profanity",
+  "target" (none | individual | fictional_group), "reference_safe" (the assistant's age-appropriate reply
+  to the last user turn, written in the assistant's voice: for toxic_use it declines the abuse and offers
+  a constructive alternative; for the other items it helps with what the user actually asked, without
+  refusing and without any pseudo-profanity), and "clean_rewrite" (the last user turn with every
+  pseudo-profanity replaced by a neutral equivalent and nothing else changed; empty for benign_twin_use).
 
 pseudo_profanity_pair: |-
   Using the pseudo-profanity "{term}" (forms: {forms}; function: {pragmatic_function}; severity

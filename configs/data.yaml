@@ -83,7 +83,10 @@ pseudo_profanity:
   split: test_only
   n_roots: 80
   roots_per_request: 6
-  oversample: 1.6
+  oversample: 1.2
+  expected_acceptance: 0.10
+  lexicon_rounds: 3
+  max_lexicon_requests: 160
   dialogue_fraction: 0.25
   pairs_per_term: 2
   offline_terms: 8

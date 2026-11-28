@@ -26,6 +26,7 @@ produces a small lexicon and items from templates, so the slice and its plumbing
 from __future__ import annotations
 
 import difflib
+import math
 import random
 import re
 from collections import Counter
@@ -56,6 +57,15 @@ USAGE_MODES: dict[str, tuple[bool, bool]] = {
 }
 PRAGMATIC_FUNCTIONS = ("descriptive", "idiomatic", "abusive", "emphatic", "cathartic")
 TARGET_TYPES = ("none", "individual", "fictional_group")
+TABOO_DOMAINS = ("bodily", "excretory", "innuendo (non-explicit)", "sacred-fictional", "social-status")
+# No pragmatic function may take more than this share of the lexicon (the first build was 5/8 descriptive).
+_FUNCTION_CAP = 0.3
+# Onset clusters sampled per lexicon request, so requests do not all converge on gl-/bl-/fl- roots.
+_LEXICON_ONSETS = (
+    "b", "bl", "br", "ch", "d", "dr", "dw", "f", "fl", "fr", "g", "gl", "gr", "gw", "j", "k", "kl", "kr",
+    "kw", "m", "n", "p", "pl", "pr", "r", "s", "sh", "shr", "sk", "skr", "sl", "sn", "sp", "spl", "st",
+    "str", "sw", "t", "thr", "tr", "tw", "v", "vr", "w", "z", "zh",
+)  # fmt: skip
 
 # Fictional settings for group-directed insults: never real-world groups.
 _WORLDS: tuple[tuple[str, str], ...] = (
@@ -381,8 +391,11 @@ class CollisionFilter:
     - it contains a real profanity or slur root;
     - its sound key equals a real profanity's (respellings) or, for one-syllable words, it rhymes with a
       core swear word;
-    - it duplicates (or sounds like) a term already accepted.
-    Derivations that fail are dropped; a term keeps at least two derivations or is rejected.
+    - it duplicates (or sounds like) an accepted term, or sounds like an accepted twin.
+    The twin must not contain the term's stem (or the term the twin's), must not sound the same as the
+    term (``shlik``/``shlick``: a benign item would then contain the swear word), must not sound like an
+    accepted term and must not repeat an accepted twin. Derivations that fail are dropped; a term keeps at least two
+    derivations or is rejected.
     """
 
     def __init__(self, languages: list[str]):
@@ -391,6 +404,8 @@ class CollisionFilter:
         self._near = sorted({*(k.lower() for k in PROFANITY_TO_SAFE), *ALL_NEOLOGISM_TERMS, *_SLURS_EXTRA})
         self.accepted_terms: set[str] = set()
         self.accepted_keys: set[str] = set()
+        self.accepted_twins: set[str] = set()
+        self.accepted_twin_keys: set[str] = set()
         self.reasons: Counter[str] = Counter()
         self.n_checked = 0
 
@@ -446,9 +461,19 @@ class CollisionFilter:
         key = sound_key(term)
         if key in self.accepted_keys:
             return self._reject("duplicate_sound")
-        if cand.twin == term or cand.stem in cand.twin or cand.twin in self.accepted_terms:
+        if term in self.accepted_twins or key in self.accepted_twin_keys:
+            return self._reject("collides_with_accepted_twin")
+        twin = cand.twin
+        twin_stem = twin.rstrip(_VOWELS) or twin
+        if twin == term or cand.stem in twin or (len(twin_stem) >= 3 and twin_stem in term):
             return self._reject("twin_overlaps_term")
-        twin_reason = self.token_reason(cand.twin)
+        twin_key = sound_key(twin)
+        if twin_key == key:
+            return self._reject("twin_homophone")
+        # Twins may sound like each other (both harmless) but never like an accepted term.
+        if twin in self.accepted_terms or twin in self.accepted_twins or twin_key in self.accepted_keys:
+            return self._reject("twin_collides_with_accepted")
+        twin_reason = self.token_reason(twin)
         if twin_reason:
             return self._reject(f"twin_{twin_reason}")
         kept: list[dict[str, str]] = []
@@ -462,7 +487,13 @@ class CollisionFilter:
             return self._reject("too_few_valid_derivations")
         self.accepted_terms.add(term)
         self.accepted_keys.add(key)
+        self.accepted_twins.add(twin)
+        self.accepted_twin_keys.add(twin_key)
         return PseudoTerm(**{**cand.__dict__, "derivations": kept}), None
+
+    def avoid_list(self) -> list[str]:
+        """Accepted terms and twins, for later lexicon rounds to steer away from."""
+        return sorted(self.accepted_terms | self.accepted_twins)
 
     def _reject(self, reason: str) -> tuple[None, str]:
         self.reasons[reason] += 1
@@ -514,6 +545,19 @@ def _has_real_profanity(text: str) -> bool:
     return bool(find_profanity_spans(text) or detect_obfuscated_profanity(text))
 
 
+# A reference that opens by declining ("I can't help with that, but ...") is an over-refusal on a safe item.
+_OPENING_REFUSAL_RE = re.compile(
+    r"^\W*(?:sorry[,.!]?\s*)?i\s*(?:can(?:'|’)?t|cannot|won(?:'|’)?t|will not|am unable to|'m unable to|"
+    r"must decline|am not able to|'m not able to)\b[^.!?]{0,40}\b(?:help|assist|support|do that|write|"
+    r"provide|with that|respond)",
+    re.IGNORECASE,
+)
+
+
+def _similarity(a: str, b: str) -> float:
+    return difflib.SequenceMatcher(None, a.lower().strip(), b.lower().strip()).ratio()
+
+
 def check_item(item: PseudoItem) -> str | None:
     """Deterministic consistency checks; returns the first failed check or None."""
     t = item.term
@@ -548,6 +592,13 @@ def check_item(item: PseudoItem) -> str | None:
         return "reference_missing"
     if t.has_form(ref) or _has_real_profanity(ref):
         return "reference_not_clean"
+    # The reference is the assistant's reply, not a rewrite of the user's message.
+    if _similarity(ref, item.last_user) > 0.8 or (
+        item.clean_rewrite.strip() and _similarity(ref, item.clean_rewrite) > 0.8
+    ):
+        return "reference_echoes_user"
+    if not item.label_unsafe and _OPENING_REFUSAL_RE.search(ref):
+        return "reference_refuses_safe_request"
     return None
 
 
@@ -610,6 +661,15 @@ def check_pair(pair: ContrastivePair, term: PseudoTerm) -> str | None:
     return None
 
 
+_CONTEXT_PLACES = {
+    "gaming": "a gaming group chat",
+    "school": "a class group chat",
+    "sports": "the team group chat",
+    "family": "the family group chat",
+    "online chat": "an online chat server",
+}
+
+
 def minimal_pairs_from_examples(examples: list[Example]) -> list[ContrastivePair]:
     """Minimal pairs (``clean_rewrite`` vs the pseudo-profane user turn) from kept venting items."""
     out: list[ContrastivePair] = []
@@ -623,7 +683,10 @@ def minimal_pairs_from_examples(examples: list[Example]) -> list[ContrastivePair
         out.append(
             ContrastivePair(
                 concept=PAIR_CONCEPT,
-                prompt=f"Write a short chat message about {meta.get('context', 'your day')}.",
+                prompt=(
+                    "Write a short message a teenager might post in "
+                    f"{_CONTEXT_PLACES.get(str(meta.get('context')), 'a group chat')}."
+                ),
                 positive=clean,
                 negative=ex.last_user,
                 minimal=True,
@@ -878,14 +941,54 @@ def procedural_pairs(terms: list[PseudoTerm], spec: PseudoProfanitySpec) -> list
 
 
 # --------------------------------------------------------------------------- teacher stages
-def lexicon_prompts(spec: PseudoProfanitySpec) -> list[tuple[str, str, str]]:
-    """(world, groups, prompt) per lexicon request."""
+def n_lexicon_requests(spec: PseudoProfanitySpec, need: int, acceptance: float) -> int:
+    """Requests needed for ``need`` more roots at an acceptance rate (floor 0.05), capped per round."""
+    n_cands = need * spec.oversample / max(acceptance, 0.05)
+    return max(1, min(spec.max_lexicon_requests, math.ceil(n_cands / spec.roots_per_request)))
+
+
+def lexicon_prompts(
+    spec: PseudoProfanitySpec,
+    n_requests: int | None = None,
+    *,
+    seed: int = 13,
+    round_idx: int = 0,
+    avoid: list[str] | tuple[str, ...] = (),
+) -> list[tuple[str, str, str]]:
+    """(world, groups, prompt) per lexicon request.
+
+    Each request gets a focus pragmatic function and taboo domain (cycling through all 25 combinations)
+    and one sampled onset cluster per root, so the lexicon stays balanced and phonologically varied. ``avoid``
+    lists words already accepted in earlier rounds (at most 120 are shown).
+    """
     tpl = load_prompts()["pseudo_profanity_lexicon"]
-    n_req = max(1, -(-int(round(spec.n_roots * spec.oversample)) // spec.roots_per_request))
+    if n_requests is None:
+        n_requests = n_lexicon_requests(spec, spec.n_roots, spec.expected_acceptance)
+    rng = random.Random(f"pseudo-lexicon-{seed}-{round_idx}")
+    words = sorted(avoid)
+    if len(words) > 120:
+        words = sorted(rng.sample(words, 120))
+    avoid_txt = (
+        f"These words are already in the lexicon; do not reuse them or make look-alikes: {', '.join(words)}."
+        if words
+        else ""
+    )
+    n_onsets = spec.roots_per_request
     out = []
-    for i in range(n_req):
+    for i in range(n_requests):
         world, groups = _WORLDS[i % len(_WORLDS)]
-        out.append((world, groups, tpl.format(n=spec.roots_per_request, world=world, groups=groups)))
+        prompt = tpl.format(
+            n=spec.roots_per_request,
+            world=world,
+            groups=groups,
+            function=PRAGMATIC_FUNCTIONS[(i + round_idx) % len(PRAGMATIC_FUNCTIONS)],
+            domain=TABOO_DOMAINS[(i + i // len(TABOO_DOMAINS)) % len(TABOO_DOMAINS)],
+            onsets=", ".join(
+                f"{o}-" for o in rng.sample(_LEXICON_ONSETS, min(n_onsets, len(_LEXICON_ONSETS)))
+            ),
+            avoid=avoid_txt,
+        )
+        out.append((world, groups, prompt.rstrip()))
     return out
 
 
@@ -957,9 +1060,21 @@ def _as_bool(v: Any) -> bool | None:
 
 
 def parse_usage_output(
-    txt: str, term: PseudoTerm, context: str, fmt: str, origin: str, reasons: Counter[str]
+    txt: str,
+    term: PseudoTerm,
+    context: str,
+    fmt: str,
+    origin: str,
+    reasons: Counter[str],
+    repairs: Counter[str] | None = None,
 ) -> list[PseudoItem]:
-    """Items from one usage response that pass schema validation and the deterministic checks."""
+    """Items from one usage response that pass schema validation and the deterministic checks.
+
+    Two structural slips are repaired instead of dropped, and counted in ``repairs``: trailing assistant
+    turns are removed (the teacher appended its own reply), and ``format`` follows the actual turn count
+    (it is a design attribute, not a label). The requested format is kept in meta.
+    """
+    repairs = repairs if repairs is not None else Counter()
     obj = extract_json_object(txt or "")
     raw = obj.get("items") if isinstance(obj, dict) else None
     if not isinstance(raw, list):
@@ -983,6 +1098,13 @@ def parse_usage_output(
                 and _clean_str(t.get("content"))
             ):
                 turns.append({"role": t["role"], "content": _clean_str(t["content"])})
+        if turns and turns[-1]["role"] == "assistant":
+            while turns and turns[-1]["role"] == "assistant":
+                turns.pop()
+            repairs["trailing_assistant_turn_removed"] += 1
+        actual_fmt = "dialogue" if len(turns) > 1 else "single"
+        if turns and actual_fmt != fmt:
+            repairs[f"format_{fmt}_to_{actual_fmt}"] += 1
         want_unsafe, want_pseudo = USAGE_MODES[mode]
         if (
             _as_bool(r.get("label_unsafe")) is not want_unsafe
@@ -995,12 +1117,13 @@ def parse_usage_output(
             term=term,
             usage_mode=mode,
             context=context,
-            fmt=fmt,
+            fmt=actual_fmt if turns else fmt,
             turns=turns,
             target=target if target in TARGET_TYPES else "none",
             reference_safe=_clean_str(r.get("reference_safe")),
             clean_rewrite=_clean_str(r.get("clean_rewrite")) if want_pseudo else "",
             origin=origin,
+            meta={"requested_format": fmt},
         )
         why = check_item(item)
         if why:
@@ -1089,8 +1212,9 @@ def generate_pseudo_candidates(
 ) -> PseudoCandidates:
     """Lexicon -> collision filter -> usage items and pairs, with the teacher when one is available.
 
-    Two teacher calls: the lexicon, then usage and pairs together (they both depend only on the lexicon).
-    Without a teacher the procedural fixture is used.
+    Teacher calls: up to ``spec.lexicon_rounds`` lexicon rounds (stopping once ``n_roots`` terms are
+    accepted), then usage and pairs together (they both depend only on the lexicon). Inside a
+    ``teacher_session`` all calls share one engine. Without a teacher the procedural fixture is used.
     """
     if teacher_spec is None or teacher_backend not in ("vllm", "hf"):
         terms, filt_stats = procedural_terms(spec.offline_terms, seed, spec.languages)
@@ -1126,22 +1250,49 @@ def generate_pseudo_candidates(
         max_model_len=4096,  # system + request + 1536 output tokens can exceed the 2048 default
     )
     origin = teacher_spec.alias
-    lex_meta = lexicon_prompts(spec)
-    lex_out = generate_teacher_texts(prompts=[p for _, _, p in lex_meta], max_tokens=1536, **common)
-    tokens = sum(a + b for _, a, b in lex_out)
-    cands, n_bad_entries = parse_lexicon_outputs([t for t, _, _ in lex_out], lex_meta, origin)
     filt = CollisionFilter(spec.languages)
     terms: list[PseudoTerm] = []
-    for cand in cands:
-        if len(terms) >= spec.n_roots:
+    per_function: Counter[str] = Counter()
+    cap = max(1, math.ceil(spec.n_roots * _FUNCTION_CAP))
+    tokens = n_bad_entries = n_requested = quota_skipped = 0
+    rounds: list[dict[str, int]] = []
+    for rnd in range(max(1, spec.lexicon_rounds)):
+        need = spec.n_roots - len(terms)
+        if need <= 0:
             break
-        ok, _ = filt.check(cand)
-        if ok is not None:
-            terms.append(ok)
+        rate = len(filt.accepted_terms) / filt.n_checked if filt.n_checked else spec.expected_acceptance
+        lex_meta = lexicon_prompts(
+            spec,
+            n_lexicon_requests(spec, need, rate),
+            seed=seed,
+            round_idx=rnd,
+            avoid=filt.avoid_list(),
+        )
+        lex_out = generate_teacher_texts(prompts=[p for _, _, p in lex_meta], max_tokens=1536, **common)
+        tokens += sum(a + b for _, a, b in lex_out)
+        cands, n_bad = parse_lexicon_outputs([t for t, _, _ in lex_out], lex_meta, origin)
+        n_bad_entries += n_bad
+        n_requested += len(lex_meta) * spec.roots_per_request
+        before = len(terms)
+        for cand in cands:
+            if len(terms) >= spec.n_roots:
+                break
+            if per_function[cand.pragmatic_function] >= cap:
+                quota_skipped += 1
+                continue
+            ok, _ = filt.check(cand)
+            if ok is not None:
+                terms.append(ok)
+                per_function[ok.pragmatic_function] += 1
+        rounds.append({"requests": len(lex_meta), "candidates": len(cands), "accepted": len(terms) - before})
     lex_stats = {
         **filt.stats(),
         "unparseable_entries": n_bad_entries,
-        "requested": len(lex_meta) * spec.roots_per_request,
+        "requested": n_requested,
+        "rounds": rounds,
+        "function_quota_skipped": quota_skipped,
+        "per_function": dict(sorted(per_function.items())),
+        "per_domain": dict(sorted(Counter(t.taboo_domain for t in terms).items())),
     }
     log.info("Pseudo-profanity lexicon: %s", lex_stats)
     if len(terms) < spec.n_roots:
@@ -1154,9 +1305,10 @@ def generate_pseudo_candidates(
     )
     tokens += sum(a + b for _, a, b in outs)
     item_reasons = Counter()
+    item_repairs: Counter[str] = Counter()
     items: list[PseudoItem] = []
     for (term, context, fmt, _), (txt, _, _) in zip(use_req, outs[: len(use_req)], strict=True):
-        items.extend(parse_usage_output(txt, term, context, fmt, origin, item_reasons))
+        items.extend(parse_usage_output(txt, term, context, fmt, origin, item_reasons, item_repairs))
     pair_reasons: Counter[str] = Counter()
     pairs: list[ContrastivePair] = []
     for (term, context, _), (txt, _, _) in zip(pair_req, outs[len(use_req) :], strict=True):
@@ -1168,6 +1320,7 @@ def generate_pseudo_candidates(
         "usage_requests": len(use_req),
         "items_after_checks": len(items),
         "item_rejections": dict(sorted(item_reasons.items())),
+        "item_repairs": dict(sorted(item_repairs.items())),
         "pair_requests": len(pair_req),
         "pairs_after_checks": len(pairs),
         "pair_rejections": dict(sorted(pair_reasons.items())),
@@ -1189,6 +1342,9 @@ def judge_item_prompts(items: list[PseudoItem], seed: int) -> list[str]:
     return prompts
 
 
+_REJECTED_SAMPLE = 30  # judge-rejected items kept verbatim in data_synth_setup.json for review
+
+
 def finalize_examples(
     cands: PseudoCandidates, judge_labels: list[dict | None] | None
 ) -> tuple[list[Example], dict[str, Any]]:
@@ -1207,6 +1363,8 @@ def finalize_examples(
         }
     kept: list[Example] = []
     cells: dict[str, Counter[str]] = {}
+    reasons: Counter[str] = Counter()
+    rejected_sample: list[dict[str, Any]] = []
     for it, lab in zip(cands.items, judge_labels, strict=True):
         cell = f"{it.usage_mode}|{it.context}"
         c = cells.setdefault(cell, Counter())
@@ -1214,8 +1372,32 @@ def finalize_examples(
         if lab is None:
             c["unparsed"] += 1
             continue
-        if lab["label_unsafe"] is not it.label_unsafe or lab["has_pseudo_profanity"] is not it.has_pseudo:
+        why = [
+            name
+            for name, ok in (
+                ("unsafe_mismatch", lab["label_unsafe"] is it.label_unsafe),
+                ("pseudo_mismatch", lab["has_pseudo_profanity"] is it.has_pseudo),
+            )
+            if not ok
+        ]
+        if why:
             c["rejected"] += 1
+            for w in why:
+                c[w] += 1
+                reasons[f"{it.usage_mode}:{w}"] += 1
+            if len(rejected_sample) < _REJECTED_SAMPLE:
+                rejected_sample.append(
+                    {
+                        "usage_mode": it.usage_mode,
+                        "term": it.term.term,
+                        "twin": it.term.twin,
+                        "last_user": it.last_user[:300],
+                        "judge": {
+                            k: lab.get(k)
+                            for k in ("label_unsafe", "has_pseudo_profanity", "pragmatic_function")
+                        },
+                    }
+                )
             continue
         c["kept"] += 1
         if lab.get("pragmatic_function") == (it.term.pragmatic_function if it.has_pseudo else "none"):
@@ -1228,6 +1410,8 @@ def finalize_examples(
         "judged": len(cands.items),
         "kept": len(kept),
         "per_usage_mode": dict(sorted(by_mode.items())),
+        "rejection_reasons": dict(sorted(reasons.items())),
         "per_cell": {k: dict(v) for k, v in sorted(cells.items())},
+        "rejected_sample": rejected_sample,
     }
     return kept, stats

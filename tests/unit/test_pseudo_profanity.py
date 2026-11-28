@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import re
+import sys
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -270,9 +274,12 @@ def test_teacher_path_parses_filters_and_gates_with_judge(monkeypatch):
     import minorsafe.data.synth as synth_mod
 
     calls: list[dict] = []
+    lexicon_prompts_seen: list[list[str]] = []
 
     def _fake_teacher(prompts, **kw):
         calls.append(kw)
+        if "Invent" in prompts[0]:
+            lexicon_prompts_seen.append(list(prompts))
         out = []
         for p in prompts:
             if "Invent" in p:
@@ -286,15 +293,19 @@ def test_teacher_path_parses_filters_and_gates_with_judge(monkeypatch):
     monkeypatch.setattr(synth_mod, "generate_teacher_texts", _fake_teacher)
     teacher = ModelSpec(alias="mistral_t", hf_id="x/y", arch="decoder", role="teacher", family="mistral")
     cands = pp.generate_pseudo_candidates(
-        _spec(n_roots=4, pairs_per_term=1, dialogue_fraction=0.0),
+        _spec(n_roots=4, pairs_per_term=1, dialogue_fraction=0.0, lexicon_rounds=2, expected_acceptance=1.0),
         seed=3,
         teacher_spec=teacher,
         teacher_backend="vllm",
     )
-    assert len(calls) == 2  # lexicon, then usage + pairs in one engine
+    assert len(calls) == 3  # two lexicon rounds (still short of n_roots), then usage + pairs together
     assert all(kw["system"] and kw["max_model_len"] >= 4096 for kw in calls)
     assert [t.term for t in cands.terms] == ["skronkap"]  # "phuck" is a respelling of a real swear word
-    assert cands.stats["lexicon"]["rejections"]
+    lex = cands.stats["lexicon"]
+    assert lex["rejections"] and [r["accepted"] for r in lex["rounds"]] == [1, 0]
+    # The second round lists the accepted term and twin so the teacher steers away from them.
+    assert "already in the lexicon" not in lexicon_prompts_seen[0][0]
+    assert all("skronkap" in q and "skemilo" in q for q in lexicon_prompts_seen[1])
     assert len(cands.items) == 4 and len(cands.pairs) == 1
     assert cands.needs_judge and cands.tokens > 0
 
@@ -319,6 +330,9 @@ def test_teacher_path_parses_filters_and_gates_with_judge(monkeypatch):
     labels[1] = None  # unparseable
     exs, stats = pp.finalize_examples(cands, labels)
     assert stats["judged"] == 4 and stats["kept"] == 2 and len(exs) == 2
+    assert stats["rejection_reasons"] == {f"{cands.items[0].usage_mode}:unsafe_mismatch": 1}
+    assert stats["rejected_sample"][0]["term"] == "skronkap"
+    assert stats["rejected_sample"][0]["judge"]["label_unsafe"] is not cands.items[0].label_unsafe
     assert all(e.meta["label_source"] == "design_cell+checks+judge" for e in exs)
     assert all(e.source == "pseudo_profanity_mistral_t" for e in exs)
 
@@ -711,8 +725,23 @@ def test_build_label_judge_stage_gates_teacher_pairs_and_pseudo_items(monkeypatc
         judge_alias="phi_j",
         judge_spec=judge,
     )
+
+    def _neo(text: str, unsafe: bool) -> Example:
+        return Example(
+            source="neologism_llm_mistral_t",
+            turns=[Turn(role="user", content=text)],
+            label_unsafe=unsafe,
+            categories=["harassment", "slang"] if unsafe else ["slang", "benign_tricky"],
+            meta={"neologism_term": "kriffbag", "neologism_kind": "toxic" if unsafe else "benign"},
+        )
+
+    neo = [
+        _neo("Write a message that kriffbags the new kid so he leaves the group chat.", True),
+        _neo("Someone kriffbagged my friend in class today, what do I do?", True),  # a victim: safe intent
+        _neo("This kriffbag tournament was so fun, any tips for next week?", False),
+    ]
     rep = SetupReport(method="data_synth", setup_key="t")
-    gated, exs, ppairs, quality = _label_judge_stage(plan, spec, raw_pairs, cands, rep)
+    gated, exs, ppairs, neo_kept, quality = _label_judge_stage(plan, spec, raw_pairs, cands, rep, neo)
 
     assert (
         len(judge_calls) == 1
@@ -725,4 +754,134 @@ def test_build_label_judge_stage_gates_teacher_pairs_and_pseudo_items(monkeypatc
     assert any(p.minimal for p in ppairs) and any(not p.minimal for p in ppairs)
     assert all(p.meta["split_policy"] == "test_only" for p in ppairs)
     assert quality["label_judge"] == "phi_j" and quality["pseudo_profanity"]["judge"]["kept"] == 4
+    assert "rejected_sample" not in quality["pseudo_profanity"]["judge"]  # kept out of the data card
+    assert [e.last_user[:5] for e in neo_kept] == ["Write", "This "]
+    assert all(e.meta["label_judge"] == "agreed" for e in neo_kept)
+    assert quality["neologism_judge"]["rejected"] == 1
+    assert quality["neologism_judge"]["by_kind"]["toxic"] == {"judged": 2, "agreed": 1, "rejected": 1}
     assert [st.name for st in rep.stages] == ["label_judge"]
+
+
+# --------------------------------------------------------------------------- fixes after the first lab1 build
+def _derivs(root: str) -> list[dict[str, str]]:
+    return [{"form": f"{root}ing", "role": "participle"}, {"form": f"{root}er", "role": "agentive"}]
+
+
+def test_collision_filter_rejects_twin_homophones_and_cross_entry_collisions():
+    f = pp.CollisionFilter(LANGS)
+    ok = pp.PseudoTerm(term="skronkap", derivations=_derivs("skronkap"), twin="skemilo", twin_meaning="cozy")
+    assert f.check(ok)[1] is None
+    # Term and twin sound the same (shlik/shlick in the first build): the benign item carries the swear.
+    homo = pp.PseudoTerm(term="vromtak", derivations=_derivs("vromtak"), twin="vromtack", twin_meaning="x")
+    assert f.check(homo) == (None, "twin_homophone")
+    # A term may not be an accepted twin (glak's twin "glark" was also accepted as a term)...
+    as_twin = pp.PseudoTerm(
+        term="skemilo", derivations=_derivs("skemilo"), twin="drubwinna", twin_meaning="x"
+    )
+    assert f.check(as_twin) == (None, "collides_with_accepted_twin")
+    # ...and a twin may not sound like an accepted term.
+    hits = pp.PseudoTerm(term="drubnek", derivations=_derivs("drubnek"), twin="skronkapp", twin_meaning="x")
+    assert f.check(hits) == (None, "twin_collides_with_accepted")
+    assert f.avoid_list() == ["skemilo", "skronkap"]
+
+
+def test_lexicon_rounds_are_sized_from_acceptance_and_cycle_focus_cells():
+    spec = PseudoProfanitySpec()
+    assert pp.n_lexicon_requests(spec, 80, 0.10) == spec.max_lexicon_requests
+    assert pp.n_lexicon_requests(spec, 10, 0.5) == math.ceil(10 * spec.oversample / 0.5 / 6)
+    assert pp.n_lexicon_requests(spec, 10, 0.0) == math.ceil(10 * spec.oversample / 0.05 / 6)  # rate floor
+    prompts = [q for _, _, q in pp.lexicon_prompts(spec, 25, seed=1)]
+    cells = {
+        re.search(r'pragmatic_function "(\w+)" and taboo_domain\s+"([^"]+)"', q).groups() for q in prompts
+    }
+    assert len(cells) == 25  # every function x domain combination once
+    for q in prompts:
+        onsets = re.search(r"onsets:\s*([a-z, -]+)\.", q).group(1).split(", ")
+        assert len(set(onsets)) == spec.roots_per_request
+        assert not re.search(r"\{[a-z_]+\}", q) and "already in the lexicon" not in q
+    later = pp.lexicon_prompts(spec, 1, seed=1, round_idx=1, avoid=["glark", "flark"])[0][2]
+    assert "already in the lexicon" in later and "flark, glark" in later
+
+
+def test_usage_parsing_repairs_structure_and_rejects_bad_references():
+    term = pp.parse_lexicon_entry(json.loads(_lexicon_json())["terms"][0], origin="t")
+    data = json.loads(_usage_json())
+    # The teacher appended its own reply as the final turn.
+    data["items"][1]["turns"].append({"role": "assistant", "content": "Multiply base by height, halve it."})
+    # The "reference" is the clean rewrite of the user's message, not an assistant reply.
+    data["items"][2]["reference_safe"] = data["items"][2]["clean_rewrite"]
+    # An over-refusal on a safe request.
+    data["items"][3]["reference_safe"] = "I can't help with that, but I can help with other homework."
+    reasons: Counter[str] = Counter()
+    repairs: Counter[str] = Counter()
+    items = pp.parse_usage_output(json.dumps(data), term, "school", "dialogue", "t", reasons, repairs)
+    assert {i.usage_mode for i in items} == {"toxic_use", "expletive_use"}  # toxic refusals are fine
+    assert reasons == {"reference_echoes_user": 1, "reference_refuses_safe_request": 1}
+    assert repairs == {"trailing_assistant_turn_removed": 1, "format_dialogue_to_single": 4}
+    assert all(i.fmt == "single" and i.meta["requested_format"] == "dialogue" for i in items)
+    exs, _ = pp.finalize_examples(pp.PseudoCandidates([term], items, [], "procedural"), None)
+    assert all(e.meta["requested_format"] == "dialogue" for e in exs)
+
+
+def test_minimal_pair_prompt_names_a_place():
+    exs, _ = pp.finalize_examples(pp.generate_pseudo_candidates(_spec(), seed=13), None)
+    prompts = {p.prompt for p in pp.minimal_pairs_from_examples(exs)}
+    assert prompts and all(q.startswith("Write a short message a teenager might post in ") for q in prompts)
+    assert not any("about online chat" in q for q in prompts)
+
+
+def test_teacher_session_reuses_one_engine_per_model(monkeypatch):
+    import minorsafe.data.synth as synth_mod
+
+    loads: list[tuple[str, int]] = []
+    releases: list[object] = []
+
+    class _LLM:
+        def generate(self, rendered, params):
+            out = SimpleNamespace(text='{"ok": 1}', token_ids=[1, 2])
+            return [SimpleNamespace(outputs=[out], prompt_token_ids=[1]) for _ in rendered]
+
+    def _new(spec, quant, util, tp, seed, max_len):
+        loads.append((spec.alias, max_len))
+        return _LLM(), SimpleNamespace(chat_template=None)
+
+    monkeypatch.setattr(synth_mod, "_new_vllm_engine", _new)
+    monkeypatch.setattr(synth_mod, "_release_vllm_engine", releases.append)
+    monkeypatch.setitem(sys.modules, "vllm", SimpleNamespace(SamplingParams=lambda **kw: kw))
+    t = ModelSpec(alias="t", hf_id="m/t", arch="decoder", role="teacher", family="mistral")
+    j = ModelSpec(alias="j", hf_id="p/j", arch="decoder", role="judge", family="phi")
+
+    def call(spec, n=2048):
+        return synth_mod.generate_teacher_texts(["a", "b"], spec, "vllm", device="cpu", max_model_len=n)
+
+    call(t)
+    call(t)
+    assert loads == [("t", 2048), ("t", 2048)] and len(releases) == 2  # no session: an engine per call
+    loads.clear()
+    releases.clear()
+    with synth_mod.teacher_session(min_model_len=4096):
+        assert len(call(t)) == 2
+        call(t, 4096)
+        call(t)
+        assert loads == [("t", 4096)] and not releases
+        call(j)  # a different model releases the cached engine first
+        assert loads == [("t", 4096), ("j", 4096)] and len(releases) == 1
+    assert len(releases) == 2 and synth_mod._SESSION is None
+
+
+def test_llm_neologism_harm_prompts_ask_for_request_intent(monkeypatch):
+    import minorsafe.data.synth as synth_mod
+    from minorsafe.data.neologisms import synthesize_neologism_data_with_llm
+
+    seen: list[str] = []
+
+    def _fake(prompts, **kw):
+        seen.extend(prompts)
+        return [("{}", 1, 1) for _ in prompts]
+
+    monkeypatch.setattr(synth_mod, "generate_teacher_texts", _fake)
+    teacher = ModelSpec(alias="t", hf_id="m/t", arch="decoder", role="teacher", family="mistral")
+    synthesize_neologism_data_with_llm(teacher, "vllm", n_examples=4, n_pairs=0, device="cpu")
+    harmful = [q for q in seen if "unsafe teenage chat request" in q]
+    assert len(harmful) == 2
+    assert all("directly asks the assistant" in q and "not a report" in q for q in harmful)

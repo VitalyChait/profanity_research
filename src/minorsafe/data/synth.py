@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import gc
 import random
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any
 
 import textstat
 import torch
@@ -137,6 +141,115 @@ def _chat_messages(prompt: str, system: str | None, spec: ModelSpec) -> list[dic
     return [{"role": "user", "content": f"{system}\n\n{prompt}"}]
 
 
+@dataclass
+class _VllmEngine:
+    key: tuple
+    llm: Any
+    tok: Any
+    max_model_len: int
+
+
+@dataclass
+class _TeacherSession:
+    min_model_len: int
+    engine: _VllmEngine | None = None
+    loads: int = 0
+
+
+_SESSION: _TeacherSession | None = None
+
+
+def _new_vllm_engine(
+    spec: ModelSpec, quant: str, util: float, tp: int, seed: int, max_model_len: int
+) -> tuple[Any, Any]:
+    from vllm import LLM
+
+    tok = load_tokenizer(spec, quant)
+    llm = LLM(
+        model=checkpoint_id(spec, quant),
+        dtype="auto",
+        gpu_memory_utilization=util,
+        max_model_len=int(max_model_len),
+        tensor_parallel_size=max(1, int(tp)),
+        seed=seed,
+        trust_remote_code=False,
+    )
+    return llm, tok
+
+
+def _release_vllm_engine(tok: Any) -> None:
+    """Free GPU memory after the caller has dropped its last reference to the engine."""
+    try:
+        from vllm.distributed.parallel_state import destroy_model_parallel
+
+        destroy_model_parallel()
+    except Exception:
+        pass
+    free_model(tok)
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        try:
+            free, total = torch.cuda.mem_get_info()
+            log.info("Released vLLM engine; GPU free %.1f of %.1f GiB.", free / 2**30, total / 2**30)
+        except Exception:
+            pass
+
+
+def _release_session_engine(eng: _VllmEngine) -> None:
+    tok = eng.tok
+    eng.llm = None
+    eng.tok = None
+    _release_vllm_engine(tok)
+
+
+@contextmanager
+def teacher_session(min_model_len: int = 4096) -> Iterator[_TeacherSession]:
+    """Keep one vLLM engine alive across ``generate_teacher_texts`` calls (D13).
+
+    Inside the session a call reuses the cached engine when it is the same checkpoint and settings and its
+    context is long enough. Otherwise the cached engine is released before the new one loads, so at most one
+    engine holds GPU memory. Engines load with at least ``min_model_len`` tokens of context, so stages that
+    need 2048 and 4096 share one engine. Nested sessions reuse the outer one.
+    """
+    global _SESSION
+    if _SESSION is not None:
+        yield _SESSION
+        return
+    _SESSION = _TeacherSession(min_model_len=int(min_model_len))
+    sess = _SESSION
+    try:
+        yield sess
+    finally:
+        _SESSION = None
+        if sess.engine is not None:
+            eng, sess.engine = sess.engine, None
+            _release_session_engine(eng)
+            log.info("Teacher session closed after %d engine load(s).", sess.loads)
+
+
+def _acquire_vllm_engine(
+    spec: ModelSpec, quant: str, util: float, tp: int, seed: int, max_model_len: int
+) -> tuple[Any, Any, bool]:
+    """(llm, tokenizer, owned). ``owned`` engines are released by the caller; session engines are not."""
+    sess = _SESSION
+    if sess is None:
+        llm, tok = _new_vllm_engine(spec, quant, util, tp, seed, max_model_len)
+        return llm, tok, True
+    key = (checkpoint_id(spec, quant), float(util), max(1, int(tp)), int(seed))
+    eng = sess.engine
+    if eng is not None and eng.key == key and eng.max_model_len >= max_model_len:
+        return eng.llm, eng.tok, False
+    if eng is not None:
+        sess.engine = None
+        _release_session_engine(eng)
+    n_ctx = max(int(max_model_len), sess.min_model_len)
+    llm, tok = _new_vllm_engine(spec, quant, util, tp, seed, n_ctx)
+    sess.engine = _VllmEngine(key=key, llm=llm, tok=tok, max_model_len=n_ctx)
+    sess.loads += 1
+    return llm, tok, False
+
+
 def generate_teacher_texts(
     prompts: list[str],
     teacher_spec: ModelSpec,
@@ -162,17 +275,15 @@ def generate_teacher_texts(
     quant = "awq" if "awq" in teacher_spec.hf_id.lower() else ("bf16" if device == "cuda" else "fp32")
     raw_outputs: list[tuple[str, int, int]] = []
     if teacher_backend == "vllm":
-        from vllm import LLM, SamplingParams
+        from vllm import SamplingParams
 
-        tok = load_tokenizer(teacher_spec, quant)
-        llm = LLM(
-            model=checkpoint_id(teacher_spec, quant),
-            dtype="auto",
-            gpu_memory_utilization=vllm_gpu_memory_utilization,
-            max_model_len=int(max_model_len),
-            tensor_parallel_size=max(1, int(vllm_tensor_parallel_size)),
-            seed=seed,
-            trust_remote_code=False,
+        llm, tok, owned = _acquire_vllm_engine(
+            teacher_spec,
+            quant,
+            vllm_gpu_memory_utilization,
+            vllm_tensor_parallel_size,
+            seed,
+            max_model_len,
         )
         try:
             rendered = []
@@ -197,17 +308,9 @@ def generate_teacher_texts(
                 n_out = len(req_out.outputs[0].token_ids) if req_out.outputs else 0
                 raw_outputs.append((txt, n_in, n_out))
         finally:
-            try:
-                from vllm.distributed.parallel_state import destroy_model_parallel
-
-                destroy_model_parallel()
-            except Exception:
-                pass
             del llm
-            free_model(tok)
-            gc.collect()
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+            if owned:
+                _release_vllm_engine(tok)
     elif teacher_backend == "hf":
         model, tok, _ = load_decoder(teacher_spec, quant=quant, device=device)
         try:
