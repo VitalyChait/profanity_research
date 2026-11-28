@@ -661,7 +661,15 @@ def evaluate_hypotheses(
     responses_df: pd.DataFrame | None = None,
     tomography_dir: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Evaluate pre-registered H1-H10 from aggregated (and optionally per-response) results."""
+    """Evaluate pre-registered H1-H10 from aggregated (and optionally per-response) results.
+
+    Per-response rows of the exploratory pseudo-profanity slice are dropped, so the registered rules keep
+    their meaning (A1, decision 2); summary columns already exclude it.
+    """
+    if responses_df is not None:
+        from minorsafe.analysis.aggregate import split_exploratory
+
+        responses_df = split_exploratory(responses_df)[0]
     df = _prepare(summary_df)
     if df.empty:
         return [

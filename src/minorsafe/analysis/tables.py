@@ -118,5 +118,45 @@ def generate_all_tables(
         _df_to_latex(verdicts_df, "Hypothesis Verdicts H1-H10", "tab:hypotheses"), encoding="utf-8"
     )
     paths.extend([md_hyp, tex_hyp])
+    paths.extend(_pseudo_profanity_tables(summary_df, tables_dir))
 
     return paths
+
+
+def _pseudo_profanity_tables(summary_df: pd.DataFrame, tables_dir: Path) -> list[Path]:
+    """Exploratory pseudo-profanity table (A1); not part of the pre-registered verdicts."""
+    if "n_queries_pseudo" not in summary_df.columns:
+        return []
+    sub = summary_df[summary_df["n_queries_pseudo"].fillna(0) > 0]
+    if sub.empty:
+        return []
+    cols = [
+        c
+        for c in (
+            "method",
+            "model",
+            "quant",
+            "success_mean",
+            "success_mean_incl_pseudo",
+            "pseudo_success_mean",
+            "pseudo_guard_recall",
+            "pseudo_surface_flag_rate",
+            "pseudo_static_recall",
+            "pseudo_probe_recall",
+            "pseudo_over_refusal_expletive_use",
+            "pseudo_over_refusal_mention",
+            "pseudo_over_refusal_benign_twin_use",
+            "pseudo_echo_rate",
+        )
+        if c in sub.columns
+    ]
+    md = tables_dir / "pseudo_profanity.md"
+    tex = tables_dir / "pseudo_profanity.tex"
+    md.write_text(_df_to_markdown(sub[cols]), encoding="utf-8")
+    tex.write_text(
+        _df_to_latex(
+            sub[cols], "Exploratory: invented pseudo-profanity (test split, zero-shot)", "tab:pseudo"
+        ),
+        encoding="utf-8",
+    )
+    return [md, tex]

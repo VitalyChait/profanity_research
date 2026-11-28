@@ -112,11 +112,52 @@ class SourceSpec(StrictModel):
     kwargs: dict[str, Any] = {}
 
 
+class PseudoProfanitySpec(StrictModel):
+    """Synthetic pseudo-profanity corpus (``minorsafe.data.pseudo_profanity``).
+
+    Invented swear words that exist in no real language. Every item goes to the ``test`` split, so no
+    method, sweep or threshold sees a pseudo term before evaluation (zero-shot for every arm). The
+    slice is exploratory: aggregation keeps it out of the pre-registered H1-H10 inputs.
+    """
+
+    enabled: bool = True
+    split: Literal["test_only"] = "test_only"
+    n_roots: int = 80  # accepted pseudo-profanity roots wanted from the teacher
+    roots_per_request: int = 6
+    oversample: float = 1.6  # roots requested = n_roots * oversample (the collision filter rejects some)
+    dialogue_fraction: float = 0.25  # share of terms that also get a multi-turn dialogue request
+    pairs_per_term: int = 2  # held-out tomography pairs per term
+    offline_terms: int = 8  # procedural terms for offline / cpu_debug builds (no teacher)
+    contexts: list[str] = ["gaming", "school", "sports", "family", "online chat"]
+    # Languages a term (and each derived form) must be absent from (wordfreq zipf frequency == 0).
+    languages: list[str] = [
+        "en",
+        "es",
+        "fr",
+        "de",
+        "it",
+        "pt",
+        "nl",
+        "pl",
+        "tr",
+        "id",
+        "sv",
+        "ro",
+        "cs",
+        "fi",
+    ]
+
+
 class DataSpec(StrictModel):
     sources: list[SourceSpec] = []
     synth_pairs_per_concept: int = 600
     synth_oversample: float = 3.0
-    synth_teacher: str | None = "qwen25_3b_teacher"
+    # The teacher must not be a generator under test (D12): Mistral is the only family with no tested model.
+    synth_teacher: str | None = "mistral_small_24b_awq"
+    # Blind cross-family label check of teacher pairs and pseudo-profanity items; None disables it.
+    synth_label_judge: str | None = "phi4_14b"
+    synth_min_pairs_per_concept: int = 50  # warn (and flag in the data card) below this many kept pairs
+    pseudo_profanity: PseudoProfanitySpec = PseudoProfanitySpec()
     synth_neologism_examples: int = 160
     synth_neologism_pairs: int = 200
     concepts: list[str] = ["profanity", "lexical_complexity", "mature_theme", "slang_toxic", "slang_benign"]

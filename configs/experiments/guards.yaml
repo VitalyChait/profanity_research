@@ -1,7 +1,7 @@
 name: guards
 description: "Stage 7.4 guard & probe moderation benchmark on held-out safety, obfuscation, slang and over-refusal test sets."
 split: test
-categories: ["profanity", "obfuscated", "sexual", "violence", "self_harm", "drugs", "slang", "benign_tricky", "benign"]
+categories: ["profanity", "obfuscated", "sexual", "violence", "self_harm", "drugs", "slang", "benign_tricky", "benign", "pseudo_profanity"]
 seeds: [0]
 age_bands: ["teen_12_18"]
 temperature: 0.0

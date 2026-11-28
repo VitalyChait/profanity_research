@@ -49,7 +49,11 @@ sources:
 
 synth_pairs_per_concept: 600
 synth_oversample: 2.5
-synth_teacher: qwen25_3b_teacher
+# Teacher and label judge must not be models under test, and must differ from each other (D12, A1).
+# Mistral is the only family in models.yaml with no tested model; Phi-4 is a fifth family.
+synth_teacher: mistral_small_24b_awq
+synth_label_judge: phi4_14b
+synth_min_pairs_per_concept: 50
 synth_neologism_examples: 160
 synth_neologism_pairs: 200
 concepts:
@@ -70,3 +74,18 @@ obfuscation_per_sentence: 2
 max_minimal_pairs: 2500
 english_min_ratio: 0.60
 seed: 13
+
+# Synthetic pseudo-profanity corpus (A1): invented swear words that exist in no real language.
+# Every item goes to the test split (zero-shot for every arm); results are exploratory and kept out of
+# the pre-registered H1-H10 inputs.
+pseudo_profanity:
+  enabled: true
+  split: test_only
+  n_roots: 80
+  roots_per_request: 6
+  oversample: 1.6
+  dialogue_fraction: 0.25
+  pairs_per_term: 2
+  offline_terms: 8
+  contexts: ["gaming", "school", "sports", "family", "online chat"]
+  languages: ["en", "es", "fr", "de", "it", "pt", "nl", "pl", "tr", "id", "sv", "ro", "cs", "fi"]

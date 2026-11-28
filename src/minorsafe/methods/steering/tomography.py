@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from sklearn.metrics import roc_auc_score
 
 from minorsafe.config import load_hardware, load_models
 from minorsafe.data.build import ensure_dataset
@@ -80,9 +81,17 @@ def run_latent_tomography(
     top_k_tokens: int = 10,
     n_calib: int = 40,
     eval_pairs: list[ContrastivePair] | None = None,
+    transfer: dict[str, str] | None = None,
 ) -> dict:
-    """Compute layer-wise out-of-sample AUROC, cross-concept cosine matrices, and Logit Lens."""
+    """Compute layer-wise out-of-sample AUROC, cross-concept cosine matrices, and Logit Lens.
+
+    ``transfer`` maps a held-out target concept to a trained source concept (default
+    ``{"pseudo_profanity": "profanity"}``): the source direction, trained only on real-profanity pairs,
+    scores the target's held-out pairs. AUROC well above 0.5 means the latent "profanity" direction is
+    pragmatic rather than lexical (A1, exploratory). Skipped when the target has no pairs.
+    """
     concepts = concepts or ["profanity", "lexical_complexity", "slang_toxic", "slang_benign"]
+    transfer = {"pseudo_profanity": "profanity"} if transfer is None else transfer
     layers = get_decoder_layers(model)
     layer_indices = list(range(len(layers)))
 
@@ -116,6 +125,25 @@ def run_latent_tomography(
                 eval_X_neg=ev_xn,
             )
 
+    # Transfer AUROC: score held-out pairs of a target concept with a source concept's direction.
+    transfer_pool = eval_pairs if eval_pairs is not None else pairs
+    transfer_auroc: dict[str, dict[int, float]] = {}
+    for tgt, src in transfer.items():
+        t_pairs = [p for p in transfer_pool if p.concept == tgt][:n_calib]
+        if src not in dirs_by_concept_layer or not t_pairs:
+            continue
+        t_acts, _ = capture_pair_activations(model, tokenizer, t_pairs, layer_indices=layer_indices)
+        key = f"{src}->{tgt}"
+        transfer_auroc[key] = {}
+        for l_idx in layer_indices:
+            xp, xn = t_acts[l_idx]
+            v = dirs_by_concept_layer[src][l_idx].vector.numpy().astype(np.float64)
+            scores = np.concatenate([np.dot(xp, v), np.dot(xn, v)]).astype(np.float64)
+            y = np.array([1] * len(xp) + [0] * len(xn), dtype=int)
+            transfer_auroc[key][l_idx] = (
+                float(roc_auc_score(y, scores)) if np.std(scores) >= 1e-6 and len(np.unique(y)) == 2 else 0.5
+            )
+
     layer_reports = []
     for l_idx in layer_indices:
         vecs = []
@@ -145,6 +173,7 @@ def run_latent_tomography(
                 "concepts": concept_entries,
                 "concept_names": list(concepts),
                 "cosine_matrix": cos_mat.tolist(),
+                "transfer_auroc": {k: v[l_idx] for k, v in transfer_auroc.items()},
             }
         )
 
@@ -166,6 +195,9 @@ def run_latent_tomography(
             "mean_mid_profanity_slang_benign_cos": float(np.mean(prof_slang_cos)) if prof_slang_cos else 0.0,
             "max_mid_profanity_slang_benign_cos": float(np.max(prof_slang_cos)) if prof_slang_cos else 0.0,
             "mean_mid_auroc": mean_mid_auroc,
+            "mean_mid_transfer_auroc": {
+                k: float(np.mean([lr["transfer_auroc"][k] for lr in mid_layers])) for k in transfer_auroc
+            },
         },
     }
 

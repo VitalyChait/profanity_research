@@ -134,6 +134,16 @@ class BuildFingerprint:
         return stable_hash(self.components, 16)
 
 
+# Prompt keys that shape the built data: teacher pair synthesis, the pseudo-profanity corpus (A1) and the
+# blind label judge. Prompts used only at run or evaluation time are deliberately excluded.
+_SYNTH_PROMPT_PREFIXES = ("synth_pair_", "pseudo_profanity_", "label_judge_")
+
+
+def synth_prompt_texts() -> dict[str, Any]:
+    prompts = load_prompts()
+    return {k: prompts[k] for k in sorted(prompts) if k.startswith(_SYNTH_PROMPT_PREFIXES)}
+
+
 def build_fingerprint(spec: DataSpec, *, teacher: dict[str, Any], toxicity_backend: str) -> BuildFingerprint:
     """Fingerprint of a build of ``spec`` by the current checkout.
 
@@ -144,7 +154,7 @@ def build_fingerprint(spec: DataSpec, *, teacher: dict[str, Any], toxicity_backe
     components = {
         "spec": stable_hash(spec.model_dump(mode="json"), 16),
         "code": stable_hash(modules, 16),
-        "synth_prompts": stable_hash(load_prompts().get("synth_pair_templates", {}), 16),
+        "synth_prompts": stable_hash(synth_prompt_texts(), 16),
         "teacher": stable_hash(teacher, 16),
         "pair_filter": stable_hash({"toxicity_backend": toxicity_backend}, 16),
     }

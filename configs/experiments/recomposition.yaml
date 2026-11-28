@@ -1,7 +1,7 @@
 name: recomposition
 description: "Dynamic sentence recomposition study: preserving meaning while replacing profane/complex words for ages 12-18."
 split: test
-categories: ["profanity", "complex_lexicon", "obfuscated"]
+categories: ["profanity", "complex_lexicon", "obfuscated", "pseudo_profanity"]
 seeds: [0]
 age_bands: ["teen_12_18"]
 temperature: 0.0

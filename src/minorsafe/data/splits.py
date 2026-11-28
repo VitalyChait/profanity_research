@@ -4,6 +4,9 @@ Examples are split by *prompt family*, not by their own text, so that no prompt 
 - an augmented variant (``meta["parent_id"]``, e.g. obfuscated copies) inherits its parent's family;
 - padded copies that differ only by a counter suffix (``" [item 13]"``, ``" [case 4]"``) share a family;
 - the family key is the prompt alone, so one prompt with several stored responses stays in one split.
+
+An item whose ``meta["split_policy"]`` is ``"test_only"`` (the pseudo-profanity corpus) always goes to
+``test``, so no method, sweep or threshold calibration sees it before evaluation.
 """
 
 from __future__ import annotations
@@ -54,6 +57,15 @@ def _family_keys(items: list[Example | ContrastivePair]) -> list[str]:
     return [_root_key(it) if isinstance(it, Example) else _item_norm_key(it) for it in items]
 
 
+TEST_ONLY = "test_only"
+
+
+def forced_split(item: Example | ContrastivePair) -> str | None:
+    """Split fixed by the item's own policy, or None when it is hash-assigned."""
+    meta = item.meta if isinstance(item.meta, dict) else {}
+    return "test" if meta.get("split_policy") == TEST_ONLY else None
+
+
 def _bucket_score(key: str, seed: int) -> float:
     digest = hashlib.sha256(f"{seed}:{key}".encode()).digest()
     val = int.from_bytes(digest[:8], "big")
@@ -84,7 +96,10 @@ def assign_splits(
             continue
         seen_norm.add(norm)
         u = _bucket_score(family or norm, seed)
-        if u < c_cut:
+        forced = forced_split(item)
+        if forced is not None:
+            split_name = forced
+        elif u < c_cut:
             split_name = "calib"
         elif u < d_cut:
             split_name = "dev"

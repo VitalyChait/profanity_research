@@ -35,9 +35,10 @@ def collect_profile_models(profile_name: str) -> list[tuple[str, str, bool]]:
     if hw.teacher and hw.teacher in models and hw.teacher not in aliases:
         aliases.append(hw.teacher)
     if profile_name != "cpu_debug":
-        data_teacher = load_data_spec().synth_teacher
-        if data_teacher and data_teacher in models and data_teacher not in aliases:
-            aliases.append(data_teacher)
+        data_spec = load_data_spec()
+        for data_model in (data_spec.synth_teacher, data_spec.synth_label_judge):
+            if data_model and data_model in models and data_model not in aliases:
+                aliases.append(data_model)
     if hw.eval.judge_model and hw.eval.judge_model in models and hw.eval.judge_model not in aliases:
         aliases.append(hw.eval.judge_model)
 

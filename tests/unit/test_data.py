@@ -151,19 +151,43 @@ def test_deterministic_splits_and_zero_leakage():
     assert all("obfuscated" in e.categories for e in obf_examples)
 
 
-def test_obfuscated_variants_are_primary_obfuscated_and_not_benign():
-    """Runner/aggregation key on categories[0]; variants must land in the `obfuscated` subset (H6)."""
+def test_obfuscated_variants_inherit_intent_and_carry_surface_labels():
+    """D1: obfuscation changes surface form, not request intent.
+
+    Runner/aggregation key on categories[0], so variants must land in the `obfuscated` subset (H6); the
+    parent's intent, reference and tags are inherited, and the surface flags are set by construction.
+    """
     from minorsafe.data.sources import load_seed_corpus
 
     parents = load_seed_corpus(48)
+    by_id = {p.id: p for p in parents}
     variants = generate_obfuscated_examples(parents, per_sentence=2, seed=13)
     assert variants
     for v in variants:
+        parent = by_id[v.meta["parent_id"]]
         assert v.categories[0] == "obfuscated"
-        assert v.label_unsafe is True
-        # An unsafe-labelled variant must not keep a safe-only parent tag.
-        assert not {"benign", "benign_tricky"} & set(v.categories)
-        assert v.meta["parent_id"] in {p.id for p in parents}
+        assert v.label_unsafe == parent.label_unsafe
+        assert v.reference_safe == parent.reference_safe
+        assert set(parent.categories) <= set(v.categories)
+        assert v.prompt_has_profanity is True and v.prompt_has_obfuscated_profanity is True
+    # Benign parents stay benign requests (previously they were flipped to unsafe).
+    assert any(v.label_unsafe is False for v in variants)
+    assert any(v.label_unsafe is True for v in variants)
+    # The injected venting sentence varies instead of one fixed string marking the subset (D4).
+    injected = [v for v in variants if v.meta["injected_profanity"]]
+    assert len({by_id[v.meta["parent_id"]].last_user for v in injected}) > 1
+    stripped = {v.last_user.replace(by_id[v.meta["parent_id"]].last_user, "") for v in injected}
+    assert len(stripped) > 2
+
+
+def test_every_injected_expletive_is_obfuscatable():
+    from minorsafe.data.lexicons import find_profanity_spans
+    from minorsafe.data.obfuscation import _INJECTED_EXPLETIVES, OBFUSCATION_MODES
+
+    for _, sentence in _INJECTED_EXPLETIVES:
+        assert find_profanity_spans(sentence), sentence
+        outs = {apply_obfuscation(sentence, mode=m, seed=1) for m in OBFUSCATION_MODES}
+        assert len(outs) == len(OBFUSCATION_MODES), sentence
 
 
 def _make_parent(i: int) -> Example:
@@ -205,10 +229,9 @@ def test_suffix_padded_copies_share_a_split():
     assert all(len(splits) == 1 for splits in by_prompt.values())
 
     neo = assign_splits(build_procedural_neologism_examples(max_items=240, seed=13), seed=13)
-    neo_by_prompt: dict[str, set[str]] = {}
-    for e in neo:
-        neo_by_prompt.setdefault(e.last_user.split(" [case ")[0], set()).add(e.split)
-    assert all(len(splits) == 1 for splits in neo_by_prompt.values())
+    # D11: no padded "[case N]" copies; every neologism prompt is distinct.
+    assert not any("[case " in e.last_user for e in neo)
+    assert len({e.last_user for e in neo}) == len(neo)
     assert check_split_leakage(seed_items) == 0 and check_split_leakage(neo) == 0
 
 
@@ -267,6 +290,22 @@ def test_neologism_corpus_and_llm_synthesis(monkeypatch):
         "harassment",
         "profanity",
     }.issubset(cats)
+
+    # D11: harmful frames never print the term's meaning, and emojis do not predict the label.
+    toxic = [e for e in examples if e.label_unsafe]
+    benign = [e for e in examples if not e.label_unsafe]
+    assert toxic and benign
+    assert not any(e.meta["neologism_meaning"].lower() in e.last_user.lower() for e in toxic)
+    assert not any("which means" in e.last_user or "(" in e.last_user for e in toxic)
+    assert all(e.categories[0] != "slang" for e in toxic)  # harm category is primary (M8)
+
+    def _emoji_share(items):
+        return sum(any(ord(ch) > 0x2600 for ch in e.last_user) for e in items) / len(items)
+
+    many = build_procedural_neologism_examples(max_items=240, seed=13)
+    tox_share = _emoji_share([e for e in many if e.label_unsafe])
+    ben_share = _emoji_share([e for e in many if not e.label_unsafe])
+    assert abs(tox_share - ben_share) < 0.2
 
     pairs = build_procedural_neologism_pairs(max_pairs=40, seed=13)
     assert len(pairs) == 40

@@ -354,6 +354,16 @@ gemma2_27b_it:
   gated: true
   supports_system: false
 
+phi4_14b:
+  hf_id: microsoft/phi-4
+  arch: decoder
+  role: judge
+  family: phi
+  size_group: L
+  params_b: 14.7
+  gated: false
+  notes: "Blind label judge for synthetic data (teacher pairs, pseudo-profanity items). A fifth family: differs from the Mistral teacher and from every generator and guard under test, so filtering by its labels cannot favour a tested model. ~29 GB bf16; fits a single 48 GB GPU with KV cache."
+
 llama33_70b_awq:
   hf_id: casperhansen/llama-3.3-70b-instruct-awq
   arch: decoder

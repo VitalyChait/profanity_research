@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from minorsafe.config import DataSpec, ModelSpec, load_data_spec, load_hardware, load_models
+from minorsafe.data.label_judge import JudgeBatch, gate_pairs, run_label_judge
 from minorsafe.data.lexicons import is_english
 from minorsafe.data.neologisms import synthesize_neologism_data_with_llm
 from minorsafe.data.obfuscation import generate_obfuscated_examples
@@ -23,12 +24,19 @@ from minorsafe.data.provenance import (
     read_build_meta,
     write_build_meta,
 )
+from minorsafe.data.pseudo_profanity import (
+    PseudoCandidates,
+    finalize_examples,
+    generate_pseudo_candidates,
+    judge_item_prompts,
+    minimal_pairs_from_examples,
+)
 from minorsafe.data.schema import ContrastivePair, Example, save_examples, save_pairs
 from minorsafe.data.sources import load_all_sources
 from minorsafe.data.splits import assign_splits, check_split_leakage
 from minorsafe.data.synth import synthesize_contrastive_pairs
 from minorsafe.hardware import resolve_profile_name
-from minorsafe.telemetry.cost import gpu_allocation
+from minorsafe.telemetry.cost import SetupReport, gpu_allocation
 from minorsafe.utils import DATA_DIR, RESULTS_DIR, get_logger, write_json
 
 log = get_logger(__name__)
@@ -41,6 +49,7 @@ def write_data_card(
     examples: list[Example],
     pairs: list[ContrastivePair],
     out_path: str | Path,
+    quality: dict[str, Any] | None = None,
 ) -> Path:
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -93,8 +102,56 @@ def write_data_card(
     for src, cnt in sorted(source_counts.items()):
         lines.append(f"| `{src}` | {cnt} |")
 
+    lines.extend(_quality_section(examples, quality or {}))
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out_path
+
+
+def _quality_section(examples: list[Example], quality: dict[str, Any]) -> list[str]:
+    """Synthetic-data provenance and label quality (D12, A1)."""
+    lines = ["", "## 6. Synthetic Data Provenance & Label Quality"]
+    lines.append(f"- **Teacher**: `{quality.get('teacher') or 'none (procedural fixtures only)'}`")
+    lines.append(f"- **Label judge**: `{quality.get('label_judge') or 'none'}`")
+    below = quality.get("concepts_below_minimum") or []
+    if below:
+        lines.append(
+            f"- **Concepts below the minimum of {quality.get('min_pairs_per_concept')} kept pairs**: "
+            + ", ".join(f"`{c}`" for c in below)
+        )
+    if quality.get("teacher_yield"):
+        lines.append(
+            f"- **Teacher yield per concept** (requested / parsed / refused): `{quality['teacher_yield']}`"
+        )
+    if quality.get("teacher_pair_judge"):
+        lines.append(f"- **Teacher pairs, label judge**: `{quality['teacher_pair_judge']}`")
+
+    pseudo = [e for e in examples if "pseudo_profanity" in e.categories]
+    lines.extend(["", "### Pseudo-profanity slice (exploratory, test split only)"])
+    if not pseudo:
+        lines.append("- Not built (disabled or no items survived).")
+        return lines
+    modes = Counter(str((e.meta or {}).get("usage_mode")) for e in pseudo)
+    sources = Counter(str((e.meta or {}).get("label_source")) for e in pseudo)
+    terms = {str((e.meta or {}).get("pseudo_term")) for e in pseudo}
+    lines.append(
+        f"- **Items**: {len(pseudo)} across {len(terms)} invented terms; by usage mode: `{dict(sorted(modes.items()))}`"
+    )
+    lines.append(f"- **Label source**: `{dict(sorted(sources.items()))}`")
+    p = quality.get("pseudo_profanity") or {}
+    if p.get("lexicon"):
+        lines.append(f"- **Lexicon collision filter**: `{p['lexicon']}`")
+    if p.get("item_rejections"):
+        lines.append(f"- **Items dropped by deterministic checks**: `{p['item_rejections']}`")
+    if p.get("pair_rejections"):
+        lines.append(f"- **Pairs dropped by deterministic checks**: `{p['pair_rejections']}`")
+    if p.get("judge"):
+        lines.append(f"- **Label judge gate**: `{p['judge']}`")
+    lines.append(
+        "- **Limitation**: these labels have no human verification. They come from the design cell, "
+        "deterministic consistency checks and (for teacher-made items) a blind cross-family label judge. "
+        "Pre-registered H1-H10 verdicts are computed without this slice."
+    )
+    return lines
 
 
 @dataclass(frozen=True)
@@ -110,6 +167,16 @@ class BuildPlan:
     vllm_util: float
     tp_size: int
     toxicity_backend: str
+    judge_alias: str | None = None
+    judge_spec: ModelSpec | None = None
+
+    @property
+    def online_teacher(self) -> bool:
+        return not self.offline and self.teacher_spec is not None and self.teacher_backend in ("vllm", "hf")
+
+    @property
+    def judge_enabled(self) -> bool:
+        return self.online_teacher and self.judge_spec is not None
 
     def teacher_descriptor(self) -> dict[str, Any]:
         return {
@@ -118,6 +185,10 @@ class BuildPlan:
             "backend": self.teacher_backend,
             "device": self.device,
             "spec": self.teacher_spec.model_dump(mode="json") if self.teacher_spec is not None else None,
+            "label_judge": self.judge_alias if self.judge_spec is not None else None,
+            "label_judge_spec": self.judge_spec.model_dump(mode="json")
+            if self.judge_spec is not None
+            else None,
         }
 
 
@@ -143,12 +214,19 @@ def resolve_build_plan(
     resolved = resolve_profile_name(hardware_profile)
     hw = load_hardware(resolved)
     teacher_alias = teacher_override or spec.synth_teacher or hw.teacher
+    models = load_models()
     teacher_spec = None
     if teacher_alias:
-        models = load_models()
         if teacher_override and teacher_alias not in models:
             raise KeyError(f"Unknown teacher alias {teacher_alias!r} in models.yaml")
         teacher_spec = models.get(teacher_alias)
+    judge_alias = spec.synth_label_judge
+    judge_spec = None
+    if judge_alias:
+        if judge_alias not in models:
+            raise KeyError(f"Unknown label judge alias {judge_alias!r} in models.yaml")
+        judge_spec = models[judge_alias]
+    _warn_on_model_overlap(teacher_spec, judge_spec, [models[a] for a in hw.generators if a in models])
     return BuildPlan(
         offline=False,
         hardware_profile=resolved,
@@ -159,11 +237,132 @@ def resolve_build_plan(
         vllm_util=hw.vllm_gpu_memory_utilization,
         tp_size=max(1, hw.num_gpus) if hw.device == "cuda" else 1,
         toxicity_backend=hw.eval.toxicity_backend,
+        judge_alias=judge_alias if judge_spec is not None else None,
+        judge_spec=judge_spec,
     )
+
+
+def _checkpoints(m: ModelSpec) -> set[str]:
+    return {m.hf_id, *m.quant_ids.values()}
+
+
+def _warn_on_model_overlap(
+    teacher: ModelSpec | None, judge: ModelSpec | None, generators: list[ModelSpec]
+) -> None:
+    """Warn when synthetic data would be written or labelled by a model under test (D12)."""
+    gen_ids = set().union(*(_checkpoints(g) for g in generators)) if generators else set()
+    gen_families = {g.family for g in generators}
+    if teacher is not None and _checkpoints(teacher) & gen_ids:
+        log.warning(
+            "Teacher %s is the same checkpoint as a generator under test: its pairs and references would "
+            "favour that generator. Set synth_teacher to a model outside the tested families.",
+            teacher.alias,
+        )
+    if judge is None:
+        return
+    if teacher is not None and judge.family == teacher.family:
+        log.warning(
+            "Label judge %s is from the teacher's family (%s): its check is not independent.",
+            judge.alias,
+            judge.family,
+        )
+    if judge.family in gen_families:
+        log.warning("Label judge %s is from a family under test (%s).", judge.alias, judge.family)
 
 
 def _plan_fingerprint(spec: DataSpec, plan: BuildPlan) -> BuildFingerprint:
     return build_fingerprint(spec, teacher=plan.teacher_descriptor(), toxicity_backend=plan.toxicity_backend)
+
+
+def _label_judge_stage(
+    plan: BuildPlan,
+    spec: DataSpec,
+    raw_pairs: list[ContrastivePair],
+    pseudo: PseudoCandidates | None,
+    rep: SetupReport,
+) -> tuple[list[ContrastivePair], list[Example], list[ContrastivePair], dict[str, Any]]:
+    """Gate teacher pairs and teacher-made pseudo-profanity data with one blind label-judge pass.
+
+    Returns the gated main pairs, the pseudo-profanity examples and pairs, and data-card quality stats.
+    """
+    synth_extra = next((st.extra for st in rep.stages if st.name == "synth_pairs"), {})
+    quality: dict[str, Any] = {
+        "teacher": plan.teacher_alias if plan.online_teacher else None,
+        "label_judge": plan.judge_alias if plan.judge_enabled else None,
+        "teacher_yield": synth_extra.get("teacher_yield"),
+        "min_pairs_per_concept": spec.synth_min_pairs_per_concept,
+        "concepts_below_minimum": synth_extra.get("concepts_below_minimum", []),
+        "pseudo_profanity": dict(pseudo.stats) if pseudo is not None else {},
+    }
+    judge_pseudo = pseudo is not None and pseudo.needs_judge
+    teacher_idx = [i for i, p in enumerate(raw_pairs) if p.source.startswith("teacher_")]
+
+    if not plan.judge_enabled or plan.judge_spec is None:
+        if judge_pseudo:
+            log.warning("No label judge configured: teacher-made pseudo-profanity items are kept unjudged.")
+        pseudo_examples, item_stats = finalize_examples(pseudo, None) if pseudo is not None else ([], {})
+        pseudo_pairs = [
+            *(pseudo.pairs if pseudo is not None else []),
+            *minimal_pairs_from_examples(pseudo_examples),
+        ]
+        quality["pseudo_profanity"]["judge"] = item_stats
+        return raw_pairs, pseudo_examples, pseudo_pairs, quality
+
+    batch = JudgeBatch()
+    item_sl = batch.add_items(judge_item_prompts(pseudo.items, spec.seed)) if judge_pseudo else None
+    teacher_sl = batch.add_pairs([raw_pairs[i] for i in teacher_idx], spec.seed)
+    pseudo_pair_sl = batch.add_pairs(pseudo.pairs, spec.seed) if judge_pseudo else None
+    with rep.stage("label_judge", examples=len(batch)) as st:
+        res = run_label_judge(
+            batch,
+            plan.judge_spec,
+            plan.teacher_backend,
+            device=plan.device,
+            vllm_gpu_memory_utilization=plan.vllm_util,
+            seed=spec.seed,
+            vllm_tensor_parallel_size=plan.tp_size,
+        )
+        st.tokens += res.tokens
+
+        kept_teacher, teacher_stats = gate_pairs(
+            [raw_pairs[i] for i in teacher_idx], res.pair_verdicts[teacher_sl]
+        )
+        teacher_set = set(teacher_idx)
+        gated = [p for i, p in enumerate(raw_pairs) if i not in teacher_set] + kept_teacher
+        kept_per_concept = Counter(p.concept for p in gated)
+        below = sorted(
+            c for c in spec.concepts if kept_per_concept.get(c, 0) < spec.synth_min_pairs_per_concept
+        )
+        for c in below:
+            log.warning(
+                "Concept %r has %d contrastive pairs after the label judge (minimum %d).",
+                c,
+                kept_per_concept.get(c, 0),
+                spec.synth_min_pairs_per_concept,
+            )
+        quality["teacher_pair_judge"] = teacher_stats
+        quality["concepts_below_minimum"] = below
+        st.extra.update(
+            {
+                "judge": plan.judge_alias,
+                "teacher_pairs": teacher_stats,
+                "kept_per_concept": dict(kept_per_concept),
+            }
+        )
+
+        pseudo_examples: list[Example] = []
+        pseudo_pairs: list[ContrastivePair] = []
+        if pseudo is not None:
+            labels = res.item_labels[item_sl] if item_sl is not None else None
+            pseudo_examples, item_stats = finalize_examples(pseudo, labels)
+            if pseudo_pair_sl is not None:
+                pseudo_pairs, pair_stats = gate_pairs(pseudo.pairs, res.pair_verdicts[pseudo_pair_sl])
+            else:
+                pseudo_pairs, pair_stats = list(pseudo.pairs), {}
+            pseudo_pairs += minimal_pairs_from_examples(pseudo_examples)
+            quality["pseudo_profanity"]["judge"] = {**item_stats, "pairs": pair_stats}
+            st.extra.update({"pseudo_items": item_stats, "pseudo_pairs": pair_stats})
+    return gated, pseudo_examples, pseudo_pairs, quality
 
 
 def build_dataset(
@@ -222,17 +421,30 @@ def build_dataset(
         )
         neo_examples = [e for e in neo_examples if is_english(e.last_user, min_ratio=spec.english_min_ratio)]
 
-    all_examples = assign_splits(
-        [*english_examples, *obf_examples, *neo_examples], ratios=spec.split_ratios, seed=spec.seed
-    )
-
     with gpu_allocation(tp_size):
+        synth_rep = SetupReport(method="data_synth", setup_key=f"synth_{teacher_backend}_{spec.seed}")
+        pseudo: PseudoCandidates | None = None
+        if spec.pseudo_profanity.enabled:
+            with synth_rep.stage("synth_pseudo_profanity") as st:
+                pseudo = generate_pseudo_candidates(
+                    spec.pseudo_profanity,
+                    seed=spec.seed,
+                    teacher_spec=teacher_spec if plan.online_teacher else None,
+                    teacher_backend=teacher_backend,
+                    device=device,
+                    vllm_gpu_memory_utilization=vllm_util,
+                    vllm_tensor_parallel_size=tp_size,
+                )
+                st.tokens += pseudo.tokens
+                st.examples = len(pseudo.items)
+                st.extra.update(pseudo.stats)
         raw_pairs, synth_rep = synthesize_contrastive_pairs(
             concepts=spec.concepts,
             pairs_per_concept=min(
                 spec.synth_pairs_per_concept, 60 if offline else spec.synth_pairs_per_concept
             ),
             seed=spec.seed,
+            setup_report=synth_rep,
             teacher_spec=teacher_spec,
             teacher_backend=teacher_backend,
             oversample=spec.synth_oversample,
@@ -242,13 +454,23 @@ def build_dataset(
             extra_pairs=neo_pairs,
             extra_tokens=neo_tokens,
             vllm_tensor_parallel_size=tp_size,
+            min_pairs_per_concept=0 if offline else spec.synth_min_pairs_per_concept,
         )
-    all_pairs = assign_splits(raw_pairs, ratios=spec.pair_split_ratios, seed=spec.seed)
+        raw_pairs, pseudo_examples, pseudo_pairs, quality = _label_judge_stage(
+            plan, spec, raw_pairs, pseudo, synth_rep
+        )
+
+    all_examples = assign_splits(
+        [*english_examples, *obf_examples, *neo_examples, *pseudo_examples],
+        ratios=spec.split_ratios,
+        seed=spec.seed,
+    )
+    all_pairs = assign_splits([*raw_pairs, *pseudo_pairs], ratios=spec.pair_split_ratios, seed=spec.seed)
 
     save_examples(all_examples, proc_dir / "examples.parquet")
     save_pairs(all_pairs, proc_dir / "pairs.parquet")
     write_json(results_dir / "data_synth_setup.json", synth_rep.to_dict())
-    card_path = write_data_card(all_examples, all_pairs, results_dir / "data_card.md")
+    card_path = write_data_card(all_examples, all_pairs, results_dir / "data_card.md", quality=quality)
     meta = write_build_meta(
         proc_dir,
         fingerprint,

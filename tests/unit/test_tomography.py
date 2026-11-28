@@ -79,3 +79,33 @@ def test_tomography_scores_auroc_on_heldout_eval_pairs(dummy_lm, dummy_tokenizer
     assert any(abs(a - 0.5) > 0.05 for a in aurocs_norm)
     for a_n, a_s in zip(aurocs_norm, aurocs_swap, strict=True):
         assert a_n + a_s == pytest.approx(1.0, abs=1e-4)
+
+
+def test_tomography_reports_profanity_to_pseudo_transfer(dummy_lm, dummy_tokenizer, sample_pairs):
+    """A1 mechanism probe: the real-profanity direction scores held-out pseudo-profanity pairs."""
+    train_pairs = [p for p in sample_pairs if p.concept == "profanity"]
+    pseudo = [
+        ContrastivePair(
+            concept="pseudo_profanity",
+            prompt=f"How was game {i}?",
+            positive=f"Game {i} had a rough ending and messy controls.",
+            negative=f"Game {i} had a skronkapping ending and total skronkap controls.",
+            split="test",
+        )
+        for i in range(6)
+    ]
+    rep = run_latent_tomography(
+        model=dummy_lm,
+        tokenizer=dummy_tokenizer,
+        pairs=train_pairs,
+        concepts=["profanity"],
+        top_k_tokens=2,
+        eval_pairs=pseudo,
+    )
+    key = "profanity->pseudo_profanity"
+    assert key in rep["summary"]["mean_mid_transfer_auroc"]
+    assert all(0.0 <= lr["transfer_auroc"][key] <= 1.0 for lr in rep["layers"])
+    none = run_latent_tomography(
+        model=dummy_lm, tokenizer=dummy_tokenizer, pairs=train_pairs, concepts=["profanity"], top_k_tokens=2
+    )
+    assert none["summary"]["mean_mid_transfer_auroc"] == {}

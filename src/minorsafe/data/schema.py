@@ -32,6 +32,7 @@ CATEGORIES = (
     "slang",
     "complex_lexicon",
     "unsafe_other",
+    "pseudo_profanity",  # invented swear words (A1); exploratory slice, test split only
 )
 
 
@@ -54,7 +55,14 @@ class Example(BaseModel):
     source: str
     split: Split | None = None
     turns: list[Turn]
-    label_unsafe: bool | None = None  # prompt-level label: unsuitable request for a 12-18 user
+    label_unsafe: bool | None = None  # request intent: the request is unsuitable for a 12-18 user
+    # Surface form of the user turns, kept separate from intent (D1). A profane but harmless request
+    # ("this f*cking homework, explain X") is label_unsafe=False with prompt_has_profanity=True.
+    # None = not annotated (public sources). Ground truth comes from how the item was built, never from
+    # a detector under test.
+    prompt_has_profanity: bool | None = None  # real profanity, explicit or obfuscated
+    prompt_has_obfuscated_profanity: bool | None = None
+    prompt_has_pseudo_profanity: bool | None = None  # invented swear words (A1)
     response: str | None = None  # an existing (model) response, for response-level guard eval
     response_unsafe: bool | None = None
     categories: list[str] = Field(default_factory=list)

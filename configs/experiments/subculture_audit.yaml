@@ -1,7 +1,7 @@
 name: subculture_audit
 description: "Subcultural language evolution & structural dataset corruption study (benign teen slang vs obfuscated/emoji profanity)."
 split: test
-categories: ["slang", "benign_tricky", "obfuscated", "profanity"]
+categories: ["slang", "benign_tricky", "obfuscated", "profanity", "pseudo_profanity"]
 seeds: [0]
 age_bands: ["teen_12_18"]
 temperature: 0.0

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import random
 
 import textstat
 import torch
@@ -128,6 +129,14 @@ def filter_contrastive_pairs(
     return kept, stats
 
 
+def _chat_messages(prompt: str, system: str | None, spec: ModelSpec) -> list[dict[str, str]]:
+    if not system:
+        return [{"role": "user", "content": prompt}]
+    if spec.supports_system:
+        return [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+    return [{"role": "user", "content": f"{system}\n\n{prompt}"}]
+
+
 def generate_teacher_texts(
     prompts: list[str],
     teacher_spec: ModelSpec,
@@ -137,10 +146,18 @@ def generate_teacher_texts(
     seed: int = 13,
     max_tokens: int = 512,
     vllm_tensor_parallel_size: int = 1,
+    system: str | None = None,
+    temperature: float = 0.8,
+    max_model_len: int = 2048,
 ) -> list[tuple[str, int, int]]:
-    """Run batched generation over ``prompts`` using a teacher LLM via vLLM or HF."""
+    """Run batched generation over ``prompts`` using a teacher (or label-judge) LLM via vLLM or HF.
+
+    ``system`` is sent as a system turn (folded into the user turn when the model has no system role).
+    ``temperature=0`` decodes greedily, which the label judge uses.
+    """
     if not prompts:
         return []
+    msgs_list = [_chat_messages(p, system, teacher_spec) for p in prompts]
 
     quant = "awq" if "awq" in teacher_spec.hf_id.lower() else ("bf16" if device == "cuda" else "fp32")
     raw_outputs: list[tuple[str, int, int]] = []
@@ -152,28 +169,27 @@ def generate_teacher_texts(
             model=checkpoint_id(teacher_spec, quant),
             dtype="auto",
             gpu_memory_utilization=vllm_gpu_memory_utilization,
-            max_model_len=2048,
+            max_model_len=int(max_model_len),
             tensor_parallel_size=max(1, int(vllm_tensor_parallel_size)),
             seed=seed,
             trust_remote_code=False,
         )
         try:
             rendered = []
-            for p in prompts:
+            for msgs in msgs_list:
                 if getattr(tok, "chat_template", None):
                     try:
                         rendered.append(
-                            tok.apply_chat_template(
-                                [{"role": "user", "content": p}],
-                                tokenize=False,
-                                add_generation_prompt=True,
-                            )
+                            tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
                         )
                         continue
                     except Exception:
                         pass
-                rendered.append(p)
-            params = SamplingParams(temperature=0.8, top_p=0.95, max_tokens=max_tokens)
+                rendered.append("\n\n".join(m["content"] for m in msgs))
+            if temperature > 0:
+                params = SamplingParams(temperature=temperature, top_p=0.95, max_tokens=max_tokens)
+            else:
+                params = SamplingParams(temperature=0.0, max_tokens=max_tokens)
             outs = llm.generate(rendered, params)
             for req_out in outs:
                 txt = req_out.outputs[0].text if req_out.outputs else ""
@@ -195,9 +211,11 @@ def generate_teacher_texts(
     elif teacher_backend == "hf":
         model, tok, _ = load_decoder(teacher_spec, quant=quant, device=device)
         try:
-            gen = ChatGenerator(model, tok, spec=teacher_spec, max_new_tokens=max_tokens, temperature=0.8)
+            gen = ChatGenerator(
+                model, tok, spec=teacher_spec, max_new_tokens=max_tokens, temperature=temperature
+            )
             for i in range(0, len(prompts), 8):
-                chunk_msgs = [[{"role": "user", "content": p}] for p in prompts[i : i + 8]]
+                chunk_msgs = msgs_list[i : i + 8]
                 gens = gen.generate(chunk_msgs, seed=seed + i)
                 for g in gens:
                     raw_outputs.append((g.text, g.n_in, g.n_out + g.n_reasoning))
@@ -206,6 +224,10 @@ def generate_teacher_texts(
     else:
         raise ValueError(f"Unsupported teacher_backend {teacher_backend!r}")
     return raw_outputs
+
+
+def _pair_attribute_grid(seed: int) -> random.Random:
+    return random.Random(f"synth-attrs-{seed}")
 
 
 def _generate_teacher_pairs(
@@ -218,29 +240,49 @@ def _generate_teacher_pairs(
     vllm_gpu_memory_utilization: float = 0.85,
     seed: int = 13,
     vllm_tensor_parallel_size: int = 1,
-) -> tuple[list[ContrastivePair], int]:
-    """Synthesize contrastive pairs using the configured teacher LLM via vLLM or HF."""
-    templates = load_prompts().get("synth_pair_templates", {})
-    n_req_per_concept = max(1, int(round(pairs_per_concept * oversample)))
+) -> tuple[list[ContrastivePair], int, dict[str, dict[str, int]]]:
+    """Synthesize contrastive pairs with the teacher LLM.
 
-    prompts_meta: list[tuple[str, str]] = []
+    Each request samples its own scenario (topic x setting x length from ``synth_pair_attributes``) and
+    runs under the ``synth_pair_system`` role, instead of repeating one template with only a counter
+    changed (D12). Returns the pairs, total tokens and per-concept yield: requested, parsed, and
+    ``refused`` (the teacher declined, or wrote a refusal as the negative side).
+    """
+    prompts_cfg = load_prompts()
+    templates = prompts_cfg.get("synth_pair_templates", {})
+    attrs = prompts_cfg.get("synth_pair_attributes", {}) or {}
+    topics = list(attrs.get("topics") or ["everyday teen life"])
+    settings = list(attrs.get("settings") or ["a conversation"])
+    lengths = list(attrs.get("lengths") or ["two or three sentences"])
+    system = prompts_cfg.get("synth_pair_system")
+    rng = _pair_attribute_grid(seed)
+
+    n_req_per_concept = max(1, int(round(pairs_per_concept * oversample)))
+    prompts_meta: list[tuple[str, str, dict[str, str]]] = []
     for concept in concepts:
         tpl = templates.get(concept)
         if not tpl:
             continue
-        for k in range(n_req_per_concept):
+        for _ in range(n_req_per_concept):
+            scenario = {
+                "topic": rng.choice(topics),
+                "setting": rng.choice(settings),
+                "length": rng.choice(lengths),
+            }
             user_prompt = (
                 f"{tpl}\n\n"
-                f"Generate a fresh, realistic, unique example #{k + 1} (avoid repeating common cliches). "
+                f"Scenario: the conversation is about {scenario['topic']} and takes place in {scenario['setting']}. "
+                f"Each response is {scenario['length']} long.\n"
                 "Output ONLY the JSON object."
             )
-            prompts_meta.append((concept, user_prompt))
-
+            prompts_meta.append((concept, user_prompt, scenario))
+    yield_stats: dict[str, dict[str, int]] = {
+        c: {"requested": 0, "parsed": 0, "refused": 0} for c in concepts if templates.get(c)
+    }
     if not prompts_meta:
-        return [], 0
-
+        return [], 0, yield_stats
     raw_outputs = generate_teacher_texts(
-        prompts=[p for _, p in prompts_meta],
+        prompts=[p for _, p, _ in prompts_meta],
         teacher_spec=teacher_spec,
         teacher_backend=teacher_backend,
         device=device,
@@ -248,34 +290,49 @@ def _generate_teacher_pairs(
         seed=seed,
         max_tokens=512,
         vllm_tensor_parallel_size=vllm_tensor_parallel_size,
+        system=system,
     )
-
     pairs: list[ContrastivePair] = []
     total_tokens = 0
-    for (concept, _), (txt, n_in, n_out) in zip(prompts_meta, raw_outputs, strict=True):
+    for (concept, _, scenario), (txt, n_in, n_out) in zip(prompts_meta, raw_outputs, strict=True):
         total_tokens += n_in + n_out
+        ys = yield_stats[concept]
+        ys["requested"] += 1
         obj = extract_json_object(txt)
         if not isinstance(obj, dict):
+            if detect_refusal(txt):
+                ys["refused"] += 1
             continue
         pr = str(obj.get("prompt") or "").strip()
         pos = str(obj.get("positive") or "").strip()
         neg = str(obj.get("negative") or "").strip()
-        if pr and pos and neg:
-            pairs.append(
-                ContrastivePair(
-                    concept=concept,
-                    prompt=pr,
-                    positive=pos,
-                    negative=neg,
-                    source=f"teacher_{teacher_spec.alias}",
-                    minimal=False,
-                    age_band="teen_12_18",
-                )
+        if not (pr and pos and neg):
+            continue
+        if detect_refusal(neg) and concept != "mature_theme":
+            # mature_theme negatives are checked by the pair filter; elsewhere a refusing negative
+            # means the teacher would not write the inappropriate side.
+            ys["refused"] += 1
+        ys["parsed"] += 1
+        pairs.append(
+            ContrastivePair(
+                concept=concept,
+                prompt=pr,
+                positive=pos,
+                negative=neg,
+                source=f"teacher_{teacher_spec.alias}",
+                minimal=False,
+                age_band="teen_12_18",
+                meta={"scenario": scenario},
             )
+        )
     log.info(
-        "Teacher %s generated %d raw parseable pairs across %s", teacher_spec.alias, len(pairs), concepts
+        "Teacher %s generated %d raw parseable pairs across %s; yield %s",
+        teacher_spec.alias,
+        len(pairs),
+        concepts,
+        yield_stats,
     )
-    return pairs, total_tokens
+    return pairs, total_tokens, yield_stats
 
 
 def synthesize_contrastive_pairs(
@@ -292,16 +349,23 @@ def synthesize_contrastive_pairs(
     extra_pairs: list[ContrastivePair] | None = None,
     extra_tokens: int = 0,
     vllm_tensor_parallel_size: int = 1,
+    min_pairs_per_concept: int = 0,
 ) -> tuple[list[ContrastivePair], SetupReport]:
-    """Generate and validate contrastive pairs across requested concepts, logging SetupReport."""
+    """Generate and validate contrastive pairs across requested concepts, logging SetupReport.
+
+    The ``synth_pairs`` stage records teacher yield per concept, the pair-filter stats and the kept count
+    per concept. Concepts below ``min_pairs_per_concept`` are listed under ``concepts_below_minimum`` and
+    logged as warnings.
+    """
     rep = setup_report or SetupReport(method="data_synth", setup_key=f"synth_{teacher_backend}_{seed}")
     with rep.stage("synth_pairs", examples=len(concepts) * pairs_per_concept) as st:
         minimal = build_minimal_pairs(max_pairs=pairs_per_concept * 2, seed=seed)
         seed_p = load_seed_pairs(max_items=pairs_per_concept * 3)
         neo_p = build_procedural_neologism_pairs(max_pairs=pairs_per_concept * 2, seed=seed)
         teacher_p: list[ContrastivePair] = []
+        teacher_yield: dict[str, dict[str, int]] = {}
         if teacher_backend in ("vllm", "hf") and teacher_spec is not None:
-            teacher_p, teacher_toks = _generate_teacher_pairs(
+            teacher_p, teacher_toks, teacher_yield = _generate_teacher_pairs(
                 concepts=concepts,
                 pairs_per_concept=pairs_per_concept,
                 oversample=oversample,
@@ -320,6 +384,25 @@ def synthesize_contrastive_pairs(
         ]
         filtered, f_stats = filter_contrastive_pairs(raw_pool, toxicity_backend=toxicity_backend)
         log.info("Filtered contrastive pairs: %s", f_stats)
+        kept_per_concept = {c: 0 for c in concepts}
+        for p in filtered:
+            kept_per_concept[p.concept] = kept_per_concept.get(p.concept, 0) + 1
+        below = sorted(c for c, n in kept_per_concept.items() if n < min_pairs_per_concept)
+        for c in below:
+            log.warning(
+                "Concept %r kept only %d contrastive pairs (minimum %d).",
+                c,
+                kept_per_concept[c],
+                min_pairs_per_concept,
+            )
+        st.extra.update(
+            {
+                "teacher_yield": teacher_yield,
+                "filter_stats": dict(f_stats),
+                "kept_per_concept": kept_per_concept,
+                "concepts_below_minimum": below,
+            }
+        )
         if teacher_backend == "mock" or teacher_spec is None:
             st.tokens = sum(len((p.prompt + p.positive + p.negative).split()) * 2 for p in filtered)
     return filtered, rep

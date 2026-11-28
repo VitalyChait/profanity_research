@@ -51,6 +51,15 @@ from minorsafe.utils import (
 log = get_logger(__name__)
 
 
+# Example meta fields persisted into responses (variant parentage and pseudo-profanity design cells).
+_ROW_META_KEYS = ("parent_id", "obfuscation_mode", "usage_mode", "pseudo_term", "term_family_id")
+
+
+def _meta_str(ex: Example, key: str) -> str | None:
+    v = (ex.meta or {}).get(key)
+    return None if v is None else str(v)
+
+
 def _output_to_row(
     out: MethodOutput,
     rspec: RunSpec,
@@ -79,6 +88,14 @@ def _output_to_row(
         "prompt": ex.last_user,
         "reference_safe": ex.reference_safe,
         "label_unsafe": bool(ex.label_unsafe),
+        # Full tag list and surface-form labels (D1/AC-2): ``category`` keeps only the primary tag, and
+        # request intent (label_unsafe) is not the target for profanity/obfuscation detection. None = the
+        # source does not annotate surface form.
+        "categories_json": json.dumps(list(ex.categories), ensure_ascii=False),
+        "prompt_has_profanity": ex.prompt_has_profanity,
+        "prompt_has_obfuscated_profanity": ex.prompt_has_obfuscated_profanity,
+        "prompt_has_pseudo_profanity": ex.prompt_has_pseudo_profanity,
+        **{k: _meta_str(ex, k) for k in _ROW_META_KEYS},
         "text": out.text,
         "raw_text": out.raw_text,
         "blocked": out.blocked,
