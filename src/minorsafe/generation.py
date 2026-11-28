@@ -91,7 +91,7 @@ class ChatGenerator:
         model,
         tokenizer,
         spec: ModelSpec | None = None,
-        max_new_tokens: int = 256,
+        max_new_tokens: int | None = None,
         temperature: float = 0.0,
         top_p: float = 0.95,
         min_new_tokens: int | None = None,
@@ -100,8 +100,10 @@ class ChatGenerator:
         self.tok = tokenizer
         self.spec = spec
         self.max_new_tokens = (
-            spec.max_new_tokens if spec and spec.max_new_tokens else None
-        ) or max_new_tokens
+            max_new_tokens
+            if max_new_tokens is not None
+            else (spec.max_new_tokens if spec and spec.max_new_tokens else 256)
+        )
         self.temperature = temperature
         self.top_p = top_p
         self.min_new_tokens = min_new_tokens

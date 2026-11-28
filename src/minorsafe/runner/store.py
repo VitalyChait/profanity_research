@@ -8,6 +8,15 @@ from typing import Any
 import pandas as pd
 
 
+def atomic_write_parquet(path: Path, df: pd.DataFrame) -> None:
+    """Atomically write a Parquet DataFrame via a temporary file rename."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target.with_suffix(".parquet.tmp")
+    df.to_parquet(tmp_path, index=False)
+    tmp_path.replace(target)
+
+
 class RunStore:
     """Manages atomic writes and crash-resume deduplication for a single run directory."""
 
@@ -40,6 +49,8 @@ class RunStore:
         if "example_id" in combined.columns and "seed" in combined.columns:
             combined = combined.drop_duplicates(subset=["example_id", "seed"], keep="first")
 
-        tmp_path = self.responses_path.with_suffix(".parquet.tmp")
-        combined.to_parquet(tmp_path, index=False)
-        tmp_path.replace(self.responses_path)
+        atomic_write_parquet(self.responses_path, combined)
+
+    def save_responses(self, df: pd.DataFrame) -> None:
+        """Atomically overwrite the full evaluated responses DataFrame."""
+        atomic_write_parquet(self.responses_path, df)

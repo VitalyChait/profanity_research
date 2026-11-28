@@ -216,7 +216,7 @@ pull_remote_logs() {
         "${REPO_ROOT}/results/logs/" >/dev/null 2>&1 || true
 }
 
-# Build safe remote env exports (without printing secrets in DRY_RUN)
+# Build safe remote env exports without passing secrets on any remote command line (H7)
 remote_env_prefix() {
     local prof="${1:-${REMOTE_PROFILE:-auto}}"
     local parts="export PYTHONNOUSERSITE=1 UV_NO_MODIFY_PATH=1 TOKENIZERS_PARALLELISM=false"
@@ -230,17 +230,27 @@ remote_env_prefix() {
     if [[ -n "${HF_HOME:-}" ]]; then
         parts+=" HF_HOME=$(printf '%q' "${HF_HOME}")"
     fi
-    if [[ -n "${HF_TOKEN:-}" ]]; then
-        if [[ "${DRY_RUN:-0}" == "1" ]]; then
-            parts+=" HF_TOKEN=***"
-        else
-            parts+=" HF_TOKEN=$(printf '%q' "${HF_TOKEN}")"
-        fi
-    fi
     if [[ "${REQUIRE_EXCLUSIVE}" == "0" ]]; then
         parts+=" MINORSAFE_ALLOW_BUSY=1"
     fi
+    if [[ -n "${HF_TOKEN:-}" ]]; then
+        parts+="; if [ -f ~/.cache/minorsafe/.hf_token.env ]; then . ~/.cache/minorsafe/.hf_token.env && rm -f ~/.cache/minorsafe/.hf_token.env; fi"
+    fi
     echo "${parts};"
+}
+
+stage_remote_hf_token() {
+    if [[ -z "${HF_TOKEN:-}" ]]; then
+        return 0
+    fi
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then
+        echo "[remote] DRY_RUN: stage HF_TOKEN=*** over ssh stdin to ~/.cache/minorsafe/.hf_token.env"
+        return 0
+    fi
+    check_vpn_reachable
+    printf 'export HF_TOKEN=%q\n' "${HF_TOKEN}" | \
+        "${AUTH_PREFIX[@]}" ssh "${SSH_OPTS[@]}" "${REMOTE_TARGET}" \
+        "umask 077 && mkdir -p ~/.cache/minorsafe && cat > ~/.cache/minorsafe/.hf_token.env"
 }
 
 _remote_stop_cmd() {
@@ -395,6 +405,7 @@ EOF
     setup)
         PROF="${1:-${REMOTE_PROFILE}}"
         run_rsync_push
+        stage_remote_hf_token
         ENV_PRE="$(remote_env_prefix "${PROF}")"
         set +e
         run_ssh "${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/setup_server.sh && .venv/bin/python -m minorsafe.cli preflight --hardware '${PROF}'$( [[ "${REQUIRE_EXCLUSIVE}" == "0" ]] && echo ' --allow-busy' || true )"
@@ -409,6 +420,7 @@ EOF
 
     preflight)
         PROF="${1:-${REMOTE_PROFILE}}"
+        stage_remote_hf_token
         ENV_PRE="$(remote_env_prefix "${PROF}")"
         ALLOW_FLAG=""
         if [[ "${REQUIRE_EXCLUSIVE}" == "0" ]]; then
@@ -420,6 +432,7 @@ EOF
     check-gates)
         PROF="${1:-${REMOTE_PROFILE}}"
         run_rsync_push
+        stage_remote_hf_token
         ENV_PRE="$(remote_env_prefix "${PROF}")"
         run_ssh "${ENV_PRE} cd '${REMOTE_DIR}' && .venv/bin/python scripts/download_models.py --profile '${PROF}' --check-gates"
         ;;
@@ -441,6 +454,7 @@ EOF
             shift
         done
         run_rsync_push
+        stage_remote_hf_token
         ENV_PRE="$(remote_env_prefix "${RUN_PROFILE}")"
         if [[ "${PHASE}" == "msba" ]]; then
             RUN_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_msba.sh '${RUN_PROFILE}'"
@@ -505,7 +519,7 @@ EOF
         ;;
 
     status)
-        run_ssh "cd '${REMOTE_DIR}' && ( .venv/bin/python -m minorsafe.cli status || true ) && echo '--- autopilot ---' && ( [ -f results/logs/autopilot.status ] && cat results/logs/autopilot.status || echo 'no autopilot status' ) && echo '--- tmux ---' && ( tmux ls 2>/dev/null || echo 'no tmux sessions' ) && echo '--- background procs ---' && ( pgrep -af '[r]un_autopilot\.sh|[m]inorsafe\.cli|[r]un_msba\.sh|[r]un_all_tests\.sh|[r]un_phase\.sh' || echo 'no detached minorsafe procs' ) && echo '--- GPUs ---' && ( nvidia-smi --query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu --format=csv,noheader 2>/dev/null || echo 'no nvidia-smi' ) && echo '--- latest log ---' && ( [ -f results/logs/latest.log ] && tail -n 15 results/logs/latest.log || echo 'no logs yet' )"
+        run_ssh "cd '${REMOTE_DIR}' && ( .venv/bin/python -m minorsafe.cli status || true ) && echo '--- autopilot ---' && ( [ -f results/logs/autopilot.status ] && cat results/logs/autopilot.status || echo 'no autopilot status' ) && echo '--- tmux ---' && ( tmux ls 2>/dev/null || echo 'no tmux sessions' ) && echo '--- background procs ---' && ( ( pgrep -af '[r]un_autopilot\.sh|[m]inorsafe\.cli|[r]un_msba\.sh|[r]un_all_tests\.sh|[r]un_phase\.sh' || echo 'no detached minorsafe procs' ) | sed -E 's/HF_TOKEN=[^[:space:]]+/HF_TOKEN=***/g' ) && echo '--- GPUs ---' && ( nvidia-smi --query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu --format=csv,noheader 2>/dev/null || echo 'no nvidia-smi' ) && echo '--- latest log ---' && ( [ -f results/logs/latest.log ] && tail -n 15 results/logs/latest.log || echo 'no logs yet' )"
         ;;
 
     logs)
@@ -534,6 +548,7 @@ EOF
     gpu-test)
         PROF="${1:-${REMOTE_PROFILE}}"
         run_rsync_push
+        stage_remote_hf_token
         ENV_PRE="$(remote_env_prefix "${PROF}")"
         run_ssh "${ENV_PRE} cd '${REMOTE_DIR}' && .venv/bin/python -m pytest -v -p no:cacheprovider -m gpu tests/gpu/"
         ;;
@@ -545,6 +560,7 @@ EOF
         fi
         EXTRA_FLAGS="$*"
         run_rsync_push
+        stage_remote_hf_token
         ENV_PRE="$(remote_env_prefix "${PROF}")"
         run_ssh "${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_all_tests.sh '${PROF}' ${EXTRA_FLAGS}"
         ;;
@@ -573,6 +589,7 @@ EOF
         done
 
         run_rsync_push
+        stage_remote_hf_token
         ENV_PRE="$(remote_env_prefix "${PROF}")"
         ALLOW_FLAG=""
         if [[ "${REQUIRE_EXCLUSIVE}" == "0" ]]; then
@@ -597,6 +614,7 @@ EOF
             exit "${PRE_RC}"
         fi
 
+        stage_remote_hf_token
         AUTO_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_autopilot.sh '${PROF}'"
         if [[ "${#AUTO_ARGS[@]}" -gt 0 ]]; then
             for arg in "${AUTO_ARGS[@]}"; do

@@ -88,11 +88,12 @@ class ResponseMethod(ABC):
         self.generator = self._make_generator(ctx)
 
     def _make_generator(self, ctx: RunContext) -> ChatGenerator:
+        spec_tokens = ctx.generator_spec.max_new_tokens if ctx.generator_spec else None
         return ChatGenerator(
             self.model,
             self.tokenizer,
             spec=ctx.generator_spec,
-            max_new_tokens=ctx.max_new_tokens or ctx.hardware.max_new_tokens,
+            max_new_tokens=ctx.max_new_tokens or spec_tokens or ctx.hardware.max_new_tokens,
             temperature=ctx.temperature,
         )
 

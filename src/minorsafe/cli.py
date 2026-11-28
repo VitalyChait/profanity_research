@@ -20,6 +20,7 @@ from minorsafe.eval.evaluate import evaluate_responses_df
 from minorsafe.eval.judge import compute_human_agreement, export_human_annotation_sheet
 from minorsafe.hardware import gpu_summary, resolve_profile_name, run_preflight_checks
 from minorsafe.runner.run import run_experiment, run_smoke_pipeline
+from minorsafe.runner.store import atomic_write_parquet
 from minorsafe.utils import DATA_DIR, RESULTS_DIR, read_json, write_json
 
 app = typer.Typer(
@@ -216,7 +217,7 @@ def cmd_eval(
             vllm_tensor_parallel_size=max(1, hw.num_gpus) if hw.device == "cuda" else 1,
             baseline_m0_df=base_m0,
         )
-        eval_df.to_parquet(pq, index=False)
+        atomic_write_parquet(pq, eval_df)
         if not eval_df.empty and str(eval_df.iloc[0].get("method_base", "")) == "m0a_raw":
             m0_dfs.append(eval_df)
         typer.echo(f"Evaluated {pq} ({len(eval_df)} rows)")

@@ -242,3 +242,40 @@ def test_restart_remote_dry_run(tmp_path: Path):
     assert "tmux kill-session" in unescaped
     assert "data/processed" in unescaped
     assert "run_autopilot.sh 'gpu_lab1' --with-tomography" in unescaped
+
+
+def test_remote_script_never_puts_hf_token_in_command_line(tmp_path: Path):
+    env_file = tmp_path / ".remote.env"
+    secret = "hf_super_secret_token_value_123"
+    env_file.write_text(
+        "\n".join(
+            [
+                'REMOTE_HOST="10.0.0.1"',
+                'REMOTE_USER="vitaly"',
+                'REMOTE_PROFILE="gpu_lab1"',
+                f'HF_TOKEN="{secret}"',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    env_file.chmod(0o600)
+
+    script = REPO_ROOT / "scripts" / "remote.sh"
+    for argv in (
+        ["setup", "gpu_lab1"],
+        ["check-gates", "gpu_lab1"],
+        ["run", "pilot", "gpu_lab1", "--detach"],
+        ["autopilot", "gpu_lab1"],
+    ):
+        res = subprocess.run(
+            ["bash", str(script), *argv],
+            env={**os.environ, "DRY_RUN": "1", "REMOTE_ENV_FILE": str(env_file)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr + res.stdout
+        assert secret not in res.stdout
+        assert secret not in res.stderr
+        assert ".hf_token.env" in res.stdout

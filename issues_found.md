@@ -246,3 +246,39 @@ The following potential issues were explicitly tested during validation and conf
 4. **`run_autopilot.sh` default `PROFILE=gpu_lab1`**: Verified `configs/hardware/gpu_lab1.yaml` exists in the repository (`43` lines).
 5. **Hardware profiles referencing gated `gemma2_27b_it` (`hardware.py`)**: Checked all `configs/hardware/*.yaml` profiles (`gpu_24gb`, `gpu_48gb`, `gpu_80gb`, `gpu_gb10`, `gpu_lab1`, `multi_gpu_80gb`); all configure `eval.judge_model: mistral_small_24b_awq` (`gated: false`), not `gemma2_27b_it`.
 6. **Prefill hook alignment in `SteeringResponseMethod._generate_batch_with_prefill_probe` (`steering/method.py:174-195`)**: Left-padding places the last prompt token at index `-1` during prefill step 0, and `if not captured:` ignores subsequent 1-token decode steps cleanly.
+
+---
+
+## Newly Discovered Issues (Remote GPU Verification, 2026-11-20)
+
+The following additional issues were discovered while verifying the post-`claude_issues_found.md` code (`8ae454e`) on the target remote server (`lab1`, `2x NVIDIA RTX 6000 Ada 48GB`, `gpu_lab1`):
+
+### N1 — `int8` (`bitsandbytes` `LLM.int8()`) loads in `bfloat16`, flooding logs (`MatMul8bitLt`) and slowing inference, while forcing `float16` globally breaks `gemma3_270m` into gibberish
+- **Locations**: `src/minorsafe/registry.py:16, 34-69, 105`, `bitsandbytes/autograd/_functions.py:128-129`
+- **Root Cause**:
+  `compute_dtype("int8", "cuda")` fell through `_DTYPES` to `torch.bfloat16`. In `bitsandbytes`, `MatMul8bitLt.forward` operates on `torch.float16`, casts every activation tensor from `bf16` to `fp16` on every linear layer call, and emits `logger.warning("MatMul8bitLt: inputs will be cast from %s to float16 during quantization")` via Python `logging` (not `warnings.warn`, so warnings are not deduplicated).
+- **Validation (`gpu_lab1` GPU 0)**:
+  - Just `2` 16-token generations across 4 `int8` models emitted **9,856** `MatMul8bitLt` lines; a short ~5-minute `int8` sweep test emitted **216,451 lines**; `deepseek_r1_15b` `int8` (`bf16` outer dtype) took `40.2s` vs `28.4s` (`fp16` outer dtype), and `qwen25_15b` took `3.3s` vs `2.2s`.
+  - Over `quant_grid` (`88` shards, including `int8` sweeps), unthrottled per-layer logging produces tens of millions of lines (multi-GB disk bloat on `/`).
+  - Crucially, switching **all** `int8` models to `torch.float16` fails on Gemma-3: on `gemma3_270m`, `int8 + bfloat16` returned `'Hello!'` while `int8 + float16` overflowed activations and emitted multilingual gibberish (`'+ sun-touched, round to the meaning지ovacíема́...'`).
+- **Resolution Applied**:
+  Updated `src/minorsafe/registry.py` (`_decoder_load_dtype`, `_BnbCastFilter`) to load non-Gemma `int8` decoders in `torch.float16`, keep Gemma-family decoders in `torch.bfloat16`, and filter duplicate `MatMul8bitLt` cast warnings from `bitsandbytes.autograd._functions`.
+
+---
+
+### N2 — `ChatGenerator.__init__` silently ignores explicit caller `max_new_tokens` when `spec.max_new_tokens` is set; `deepseek_r1_15b` burns 1024-token sweeps & truncates `3/4` sampled prompts in `<think>`
+- **Locations**: `src/minorsafe/generation.py:89-108`, `src/minorsafe/methods/base.py:90-97`, `src/minorsafe/methods/steering/sweep.py:157-189`
+- **Root Cause**:
+  `ChatGenerator.__init__` computed `(spec.max_new_tokens if spec and spec.max_new_tokens else None) or max_new_tokens`, discarding explicit `max_new_tokens` arguments whenever `spec.max_new_tokens` was configured (`1024` for `deepseek_r1_15b`). Simultaneously, `sweep_steering_hyperparams` hashed `"max_new_tokens": 128` in `setup_key` while actually executing `1024`-token sweeps on `deepseek_r1_15b`, taking `>8.5 min` for a single `bf16` sweep even without counting `int8`/`nf4` slowdowns. On tested `eval_batch` prompts at `1024` tokens, `3/4` `deepseek_r1_15b` completions burned `1023–1024` tokens inside `<think>` without emitting a closing `</think>`, yielding empty answers (`text=""`, `BERTScorer` empty-candidate warnings).
+- **Resolution Applied**:
+  Updated `ChatGenerator.__init__` to honor explicit `max_new_tokens` overrides (falling back to `spec.max_new_tokens`, then `256`), updated `ResponseMethod._make_generator` so default runs still use `spec.max_new_tokens` (`1024` for reasoning models) unless `ctx.max_new_tokens` overrides it, and updated `sweep.py` to explicitly use & record `gen_spec.max_new_tokens` only for reasoning models (since `128` tokens yields 100% empty `<think>` outputs) plus emit periodic candidate progress logs.
+
+---
+
+### N3 — Operational blockers for multi-day unattended runs on `lab1`: GPU 0 thermal throttling (`90–92°C`, `sw_thermal_slowdown=Active`), low preflight disk threshold (`5.0 GB`), and residual `claude_issues_found.md` H7 / Codex R2+R4 issues
+- **Locations**: `lab1` GPU 0 (`NVIDIA RTX 6000 Ada`), `src/minorsafe/hardware.py:679-755`, `src/minorsafe/runner/store.py`, `src/minorsafe/runner/run.py:416-436`, `src/minorsafe/cli.py:219`, `scripts/remote.sh:220-244, 508`
+- **Observed Evidence**:
+  1. **GPU 0 thermal throttling**: During `llama31_8b` `bf16` LoRA (`peak_vram=25,736 MB`, `295.5W`), GPU 0 hit **`90°C`** with **`clocks_event_reasons.sw_thermal_slowdown = Active`** and SM clocks throttled to **`930 MHz`** at **`54%` fan speed** (`sw_thermal_slowdown` also active at `86°C` during the `deepseek_r1_15b` sweep). Historical `.gpu.csv` logs reached `91–92°C` (`95/232` samples `>=90°C` in `guards`), and our fresh `data` build (`443s`) reached `max=91°C` (`9/72 >=90°C`), while GPU 1 sat idle at `31°C`. Running `~500–524` unattended shards continuously over `2–5+ days` risks persistent `50%`+ thermal throttling or hardware thermal protection trips unless airflow/fan curve/power cap (`nvidia-smi -pl`) is checked.
+  2. **Root disk & preflight threshold**: Leftover pre-H8 `$HF_HOME/models--*` caches filled `/` on `lab1` to `100%` (`5.8 GB` free) while `run_preflight_checks(..., min_free_disk_gb=5.0)` allowed execution. Cleanup reclaimed `/home/vitaly/.cache/huggingface/` to `92–93 GB` free, and preflight now defaults to `20.0 GB` free for CUDA profiles.
+  3. **Non-atomic eval writes, partial-eval skips, and `HF_TOKEN` cmdline exposure**: `run.py:431` and `cli.py:219` wrote `responses.parquet` non-atomically (Codex R4), `run.py:419` ignored null `success` rows when `pending` was empty (Codex R2), and `scripts/remote.sh` placed plaintext `HF_TOKEN` into `bash -lc` / `nohup` `argv` on shared `lab1` (Codex O1 / `claude_issues_found.md` H7). All three have now been hardened (`atomic_write_parquet` / `RunStore.save_responses`, `isna().any()` check, and owner-only stdin `.hf_token.env` staging + `status` masking).
+  4. **vLLM V1 `<stdin>` spawn incompatibility (`eval/judge.py`)**: Because `_DETOXIFY_MODELS["cuda"]` initializes CUDA (~`427–437 MB` pinned permanently in VRAM) prior to `LLM(...)`, vLLM V1 overrides worker startup to `spawn`. Consecutive `evaluate_responses_df` calls under script/CLI entrypoints succeed cleanly (`~34–47s` per shard reload, flat `426.9 MB` post-eval allocation), whereas ad-hoc `python -` (`<stdin>`) invocations crash in `spawn` with `FileNotFoundError: .../<stdin>`.

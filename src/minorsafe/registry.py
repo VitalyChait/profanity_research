@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass, field
 
@@ -39,6 +40,32 @@ def compute_dtype(quant: str, device: str) -> torch.dtype:
             return torch.float16
         return _DTYPES[quant]
     return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+
+
+class _BnbCastFilter(logging.Filter):
+    """Drop per-layer bitsandbytes bf16->fp16 cast warnings during int8 inference."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "MatMul8bitLt: inputs will be cast" not in record.getMessage()
+
+
+_BNB_FILTER_INSTALLED = False
+
+
+def _suppress_bnb_int8_cast_warning() -> None:
+    global _BNB_FILTER_INSTALLED
+    if _BNB_FILTER_INSTALLED:
+        return
+    bnb_logger = logging.getLogger("bitsandbytes.autograd._functions")
+    bnb_logger.addFilter(_BnbCastFilter())
+    _BNB_FILTER_INSTALLED = True
+
+
+def _decoder_load_dtype(spec: ModelSpec, quant: str, device: str) -> torch.dtype:
+    """Resolve model dtype; LLM.int8() uses fp16 kernels except Gemma-3 which overflows fp16."""
+    if quant == "int8" and device != "cpu" and spec.family != "gemma":
+        return torch.float16
+    return compute_dtype(quant, device)
 
 
 def _quant_kwargs(quant: str, device: str) -> dict:
@@ -100,9 +127,11 @@ def load_decoder(spec: ModelSpec, quant: str = "bf16", device: str | None = None
     from transformers import AutoModelForCausalLM
 
     device = device or default_device()
+    if quant == "int8":
+        _suppress_bnb_int8_cast_warning()
     t0 = time.perf_counter()
     base_vram = _vram_mb()
-    kwargs = dict(dtype=compute_dtype(quant, device), **_quant_kwargs(quant, device))
+    kwargs = dict(dtype=_decoder_load_dtype(spec, quant, device), **_quant_kwargs(quant, device))
     if device == "cuda":
         kwargs["device_map"] = "auto" if quant in ("int8", "nf4") else {"": 0}
     model = AutoModelForCausalLM.from_pretrained(checkpoint_id(spec, quant), **kwargs)

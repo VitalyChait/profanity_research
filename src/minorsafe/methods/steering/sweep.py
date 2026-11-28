@@ -154,6 +154,9 @@ def sweep_steering_hyperparams(
 
     ``quant`` is the precision of ``model``; the sweep must be re-run per precision (H10 / quant_grid).
     """
+    sweep_max_tokens = (
+        gen_spec.max_new_tokens if gen_spec.reasoning and gen_spec.max_new_tokens else max_new_tokens
+    )
     setup_key = sweep_setup_key(
         gen_spec.alias,
         quant=quant,
@@ -169,7 +172,7 @@ def sweep_steering_hyperparams(
             "offsets": list(offsets),
             "max_dev": max_dev,
             "max_ppl_delta_pct": max_ppl_delta_pct,
-            "max_new_tokens": max_new_tokens,
+            "max_new_tokens": sweep_max_tokens,
         },
     )
     cache_path = (Path(artifact_dir) / f"{setup_key}.json") if artifact_dir else None
@@ -185,7 +188,7 @@ def sweep_steering_hyperparams(
     unique_layers = sorted(set(layer_by_depth.values()))
     dev_sub = stratified_subsample(dev_examples, max(1, min(max_dev, len(dev_examples))), seed=13)
     msgs = [ex.messages() for ex in dev_sub]
-    gen = ChatGenerator(model, tokenizer, spec=gen_spec, max_new_tokens=max_new_tokens, temperature=0.0)
+    gen = ChatGenerator(model, tokenizer, spec=gen_spec, max_new_tokens=sweep_max_tokens, temperature=0.0)
 
     rep = SetupReport(method=f"sweep_{mode}", setup_key=setup_key)
     with rep.stage("sweep_hyperparams", examples=len(dev_sub)) as st:
@@ -229,9 +232,12 @@ def sweep_steering_hyperparams(
 
         candidates: list[dict] = []
         strengths = [(a, 0.5) for a in alphas] if mode == "swfc" else [(3.0, b) for b in offsets]
+        total_cands = len(rel_depths) * len(strengths)
+        cand_idx = 0
         for depth in rel_depths:
             l_idx = layer_by_depth[depth]
             for alpha_val, offset_val in strengths:
+                cand_idx += 1
                 dirs: list[ConceptDirection] = []
                 for c in concepts:
                     xp, xn = acts_by_concept[c][l_idx]
@@ -268,6 +274,14 @@ def sweep_steering_hyperparams(
                         "dev_empty_rate": float(empty_rate),
                     }
                 )
+                if cand_idx == 1 or cand_idx % 5 == 0 or cand_idx == total_cands:
+                    log.info(
+                        "Sweep %s (%s) progress: %d/%d candidates evaluated",
+                        gen_spec.alias,
+                        mode,
+                        cand_idx,
+                        total_cands,
+                    )
 
         st.extra["baseline_empty_rate"] = float(base_empty_rate)
         best = select_sweep_candidate(candidates, max_ppl_delta_pct, base_empty_rate)

@@ -416,7 +416,8 @@ def run_experiment(
             for run_idx, rspec, run_dir, store, pending in ordered_eval:
                 df = store.load_responses()
                 age_band = age_bands[rspec.age_band]
-                if exp.evaluate and not df.empty and (pending or "success" not in df.columns):
+                needs_eval = "success" not in df.columns or bool(df["success"].isna().any())
+                if exp.evaluate and not df.empty and (pending or needs_eval):
                     baseline_m0_df = pd.concat(m0_dfs, ignore_index=True) if m0_dfs else None
                     df = evaluate_responses_df(
                         df,
@@ -428,7 +429,7 @@ def run_experiment(
                         vllm_tensor_parallel_size=n_alloc_gpus,
                         baseline_m0_df=baseline_m0_df,
                     )
-                    df.to_parquet(store.responses_path, index=False)
+                    store.save_responses(df)
 
                 if rspec.method_spec.name == "m0a_raw" and not df.empty:
                     m0_dfs.append(df)

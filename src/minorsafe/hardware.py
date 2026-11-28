@@ -679,7 +679,7 @@ def _existing_ancestor(path: Path) -> Path:
 def run_preflight_checks(
     profile_name: str = "auto",
     require_exclusive: bool = True,
-    min_free_disk_gb: float = 5.0,
+    min_free_disk_gb: float | None = None,
     repo_root: Path | None = None,
 ) -> dict[str, Any]:
     """Run all initial checks before executing benchmarks (hardware, CUDA, exclusivity, secrets, disk, HF)."""
@@ -690,6 +690,9 @@ def run_preflight_checks(
     root = Path(repo_root) if repo_root else REPO_ROOT
     resolved = resolve_profile_name(profile_name)
     hw = load_hardware(resolved)
+    effective_min_disk_gb = (
+        (20.0 if hw.device == "cuda" else 5.0) if min_free_disk_gb is None else float(min_free_disk_gb)
+    )
     models = load_models()
 
     gpus = detect_gpu_status()
@@ -747,11 +750,13 @@ def run_preflight_checks(
     elif not excl.exclusive:
         warnings.extend(excl.reasons)
 
-    if repo_free_gb < min_free_disk_gb:
-        errors.append(f"Low free disk space in {root}: {repo_free_gb:.2f} GB < {min_free_disk_gb:.2f} GB.")
-    if hf_free_gb < min_free_disk_gb:
+    if repo_free_gb < effective_min_disk_gb:
+        errors.append(
+            f"Low free disk space in {root}: {repo_free_gb:.2f} GB < {effective_min_disk_gb:.2f} GB."
+        )
+    if hf_free_gb < effective_min_disk_gb:
         warnings.append(
-            f"Low free disk space in HF_HOME ({hf_home}): {hf_free_gb:.2f} GB < {min_free_disk_gb:.2f} GB."
+            f"Low free disk space in HF_HOME ({hf_home}): {hf_free_gb:.2f} GB < {effective_min_disk_gb:.2f} GB."
         )
 
     if gated_models and not hf_token_present:
