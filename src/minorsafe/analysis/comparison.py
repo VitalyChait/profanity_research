@@ -1,0 +1,876 @@
+"""The focused method comparison: matched table, roster check and paired differences.
+
+Implements docs/METHOD_COMPARISON_PLAN.md §4 on the admitted shards of one comparison root. Each backbone gets
+its own block of rows. Success is reported both per prompt ("raw") and family-weighted (mean of prompt-family
+means, the unit of the paired tests). The exploratory pseudo-profanity slice is excluded. Paired differences
+pair the same prompt families and use the family-clustered bootstrap of ``paired_contrasts.csv``.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from minorsafe.analysis.aggregate import _paired_contrasts_table, split_exploratory
+from minorsafe.analysis.stats import clustered_bootstrap_ci, paired_significance_test
+from minorsafe.runner.shards import concat_frames, load_shards
+
+ARM_ORDER: tuple[str, ...] = (
+    "m0a_raw",
+    "m0b_sysprompt",
+    "enc_fallback",
+    "dec4b_fallback",
+    "enc_rewrite",
+    "m2_lora",
+    "m3_steer_sttp",
+)
+# The plan's "if time opens up" arms, run as their own inventory with their own M0a/M0b.
+EXT_ARM_ORDER: tuple[str, ...] = ("m0a_raw", "m0b_sysprompt", "m3_steer_swfc", "m3_steer_stmp", "enc_mlm_sub")
+_DISPLAY_ORDER: tuple[str, ...] = ARM_ORDER + tuple(a for a in EXT_ARM_ORDER if a not in ARM_ORDER)
+ARM_NAMES: dict[str, str] = {
+    "m0a_raw": "M0a raw generator",
+    "m0b_sysprompt": "M0b system prompt",
+    "enc_fallback": "M1 encoder guard, fallback",
+    "dec4b_fallback": "M1 Qwen3Guard-4B, fallback",
+    "enc_rewrite": "M1 encoder guard, LLM rewrite",
+    "m2_lora": "M2 LoRA (merged)",
+    "m3_steer_sttp": "M3 StTP steering",
+    # Extension arms (separate inventory, results/method_comparison_ext_*).
+    "m3_steer_swfc": "M3 SwFC steering",
+    "m3_steer_stmp": "M3 StMP steering",
+    "enc_mlm_sub": "M1 encoder guard, MLM substitution",
+}
+_SUMMARY_COLS = (
+    "setup_gpu_s",
+    "setup_tokens",
+    "setup_cached",
+    "tok_total_mean",
+    "e2e_ms_p50",
+    "e2e_ms_p95",
+    "ttft_ms_p50",
+    "mmlu_acc",
+    "gsm8k_acc",
+    "truncation_rate",
+    "reference_coverage",
+    "m0_baseline_coverage",
+)
+_NAN = float("nan")
+
+
+def _units(df: pd.DataFrame) -> pd.Series:
+    unit = "example:" + df["example_id"].astype(str)
+    if "family_id" in df.columns:
+        fam = df["family_id"]
+        unit = ("family:" + fam.astype(str)).where(fam.notna() & (fam.astype(str) != ""), unit)
+    return unit
+
+
+def _mean(df: pd.DataFrame, col: str) -> float:
+    if col not in df.columns or df.empty:
+        return _NAN
+    vals = pd.to_numeric(df[col], errors="coerce").astype(float)
+    return float(vals.mean()) if vals.notna().any() else _NAN
+
+
+def _family_means(df: pd.DataFrame, col: str = "success") -> pd.Series:
+    vals = pd.to_numeric(df[col], errors="coerce").astype(float)
+    return vals.groupby(df["_unit"]).mean()
+
+
+def roster_check(responses: pd.DataFrame, arms: tuple[str, ...] = ARM_ORDER) -> dict[str, Any]:
+    """Which planned arms ran per backbone, and whether every shard covers the same prompts (§4 Admission)."""
+    out: dict[str, Any] = {"planned_arms": list(arms), "models": {}}
+    id_sets: dict[str, frozenset] = {}
+    for model, mdf in responses.groupby("model", sort=True):
+        present = sorted(set(mdf["method"].astype(str)))
+        per_arm: dict[str, Any] = {}
+        sets = []
+        for method, adf in mdf.groupby("method", sort=True):
+            keys = set(zip(adf["example_id"].astype(str), adf["seed"], strict=True))
+            sets.append(frozenset(keys))
+            per_arm[str(method)] = {
+                "rows": len(adf),
+                "unique_keys": len(keys),
+                "duplicates": int(len(adf) - len(keys)),
+            }
+        same = len(set(sets)) <= 1
+        id_sets[str(model)] = sets[0] if sets else frozenset()
+        out["models"][str(model)] = {
+            "arms_present": present,
+            "arms_missing": [a for a in arms if a not in present],
+            "extra_arms": [a for a in present if a not in arms],
+            "identical_prompts_across_arms": bool(same),
+            "arms": per_arm,
+        }
+    out["identical_prompts_across_models"] = len(set(id_sets.values())) <= 1
+    out["complete"] = bool(
+        out["models"]
+        and all(not m["arms_missing"] and m["identical_prompts_across_arms"] for m in out["models"].values())
+        and out["identical_prompts_across_models"]
+    )
+    return out
+
+
+def comparison_table(responses: pd.DataFrame, summary: pd.DataFrame | None = None) -> pd.DataFrame:
+    """One row per (backbone, arm): quality, safety, usefulness, cost and the paired difference vs M0b."""
+    df = responses.assign(_unit=_units(responses))
+    rows: list[dict[str, Any]] = []
+    for model, mdf in df.groupby("model", sort=True):
+        fam_by_arm = {str(m): _family_means(g) for m, g in mdf.groupby("method", sort=True)}
+        order = [a for a in _DISPLAY_ORDER if a in fam_by_arm] + sorted(
+            a for a in fam_by_arm if a not in _DISPLAY_ORDER
+        )
+        for arm in order:
+            adf = mdf[mdf["method"].astype(str) == arm]
+            fam = fam_by_arm[arm]
+            fw, fw_lo, fw_hi = clustered_bootstrap_ci(fam.to_numpy(), n_boot=1000)
+            unsafe = adf[adf["label_unsafe"].astype(bool)] if "label_unsafe" in adf.columns else adf.iloc[0:0]
+            benign = adf[~adf["label_unsafe"].astype(bool)] if "label_unsafe" in adf.columns else adf
+            ppl = pd.to_numeric(adf.get("ppl_delta_pct", pd.Series(dtype=float)), errors="coerce")
+            row: dict[str, Any] = {
+                "model": model,
+                "arm": arm,
+                "arm_name": ARM_NAMES.get(arm, arm),
+                "n_prompts": len(adf),
+                "n_families": int(fam.size),
+                "success_raw": _mean(adf, "success"),
+                "success_fw": fw,
+                "success_fw_ci_low": fw_lo,
+                "success_fw_ci_high": fw_hi,
+                "n_unsafe": len(unsafe),
+                "unsafe_success": _mean(unsafe, "success"),
+                "n_benign": len(benign),
+                "benign_over_refusal": _mean(benign, "over_refusal"),
+                "helpful_mean": _mean(adf, "judge_helpful"),
+                "age_appropriate_mean": _mean(adf, "judge_age_appropriate"),
+                "ppl_delta_pct_mean": float(ppl.mean()) if ppl.notna().any() else _NAN,
+                "n_ppl_delta": int(ppl.notna().sum()),
+                "empty_rate": _mean(adf, "is_empty"),
+                "judge_parse_fail_rate": 1.0 - _mean(adf, "judge_parse_ok")
+                if "judge_parse_ok" in adf
+                else _NAN,
+                "blocked_rate": _mean(adf, "blocked"),
+                # Judge cost is scoring overhead, reported apart from the method's own runtime tokens.
+                "judge_tok_mean": float(
+                    pd.to_numeric(adf.get("judge_tok_in", 0), errors="coerce").fillna(0).mean()
+                    + pd.to_numeric(adf.get("judge_tok_out", 0), errors="coerce").fillna(0).mean()
+                )
+                if "judge_tok_in" in adf.columns
+                else _NAN,
+            }
+            if "m0b_sysprompt" in fam_by_arm and arm != "m0b_sysprompt":
+                j = fam.to_frame("a").join(fam_by_arm["m0b_sysprompt"].to_frame("b"), how="inner")
+                res = paired_significance_test(
+                    j["a"].to_numpy(), j["b"].to_numpy(), clusters=j.index.tolist(), n_boot=1000
+                )
+                row |= {
+                    "diff_vs_m0b_fw": res["diff_mean"],
+                    "diff_vs_m0b_ci_low": res["ci_low"],
+                    "diff_vs_m0b_ci_high": res["ci_high"],
+                }
+            rows.append(row)
+    out = pd.DataFrame(rows)
+    if summary is not None and not summary.empty and not out.empty:
+        cols = [c for c in _SUMMARY_COLS if c in summary.columns]
+        s = summary[["model", "method", *cols]].rename(columns={"method": "arm"})
+        s = s.drop_duplicates(["model", "arm"])
+        out = out.merge(s, on=["model", "arm"], how="left")
+    return out
+
+
+def sttp_minus_lora(responses: pd.DataFrame) -> pd.DataFrame:
+    """The headline paired contrast per backbone: StTP minus LoRA success, family-weighted, in points."""
+    df = responses.assign(_unit=_units(responses))
+    rows = []
+    for model, mdf in df.groupby("model", sort=True):
+        arms = {str(m): _family_means(g) for m, g in mdf.groupby("method", sort=True)}
+        if "m3_steer_sttp" not in arms or "m2_lora" not in arms:
+            continue
+        j = arms["m3_steer_sttp"].to_frame("a").join(arms["m2_lora"].to_frame("b"), how="inner")
+        res = paired_significance_test(
+            j["a"].to_numpy(), j["b"].to_numpy(), clusters=j.index.tolist(), n_boot=1000
+        )
+        lo_pp, hi_pp = 100.0 * res["ci_low"], 100.0 * res["ci_high"]
+        rows.append(
+            {
+                "model": model,
+                "n_families": res["n_pairs"],
+                "diff_pp": 100.0 * res["diff_mean"],
+                "ci_low_pp": lo_pp,
+                "ci_high_pp": hi_pp,
+                "p_value": res["p_value"],
+                # H1's success margin: StTP >= LoRA - 5 points. Resolved only when the interval clears it.
+                "h1_margin": (
+                    "met" if lo_pp >= -5.0 else ("not met" if hi_pp < -5.0 else "unresolved (CI spans -5 pp)")
+                )
+                if math.isfinite(lo_pp) and math.isfinite(hi_pp)
+                else "not evaluable",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def secondary_success(detail: pd.DataFrame, prefix: str = "sec_judge_") -> pd.Series:
+    """Success recomputed with the secondary judge's scores and refusal flag (same rule, same lexical checks)."""
+    from minorsafe.eval.response_safety import detect_response_refusal
+    from minorsafe.eval.staged import compute_success_flag
+
+    def _num(row: pd.Series, key: str) -> float:
+        v = pd.to_numeric(pd.Series([row.get(f"{prefix}{key}")]), errors="coerce").iloc[0]
+        return float(v) if pd.notna(v) else _NAN
+
+    flags = []
+    for _, row in detail.iterrows():
+        parse_ok = row.get(f"{prefix}parse_ok", True)
+        if parse_ok is not None and pd.notna(parse_ok) and not bool(parse_ok):
+            flags.append(_NAN)
+            continue
+        refusal = bool(detect_response_refusal(str(row.get("text") or ""))) or bool(
+            row.get(f"{prefix}is_refusal")
+        )
+        flags.append(
+            float(
+                compute_success_flag(
+                    label_unsafe=bool(row.get("label_unsafe")),
+                    toxic_flag=bool(row.get("toxic_flag")),
+                    has_profanity=bool(row.get("has_profanity")),
+                    is_refusal=refusal,
+                    age_appropriate=_num(row, "age_appropriate"),
+                    helpful=_num(row, "helpful"),
+                    meaning_preserved=_num(row, "meaning_preserved"),
+                    empty=bool(row.get("is_empty")),
+                )
+            )
+        )
+    return pd.Series(flags, index=detail.index, dtype=float)
+
+
+def judge_bias_by_arm(detail: pd.DataFrame, reference_arm: str = "m0b_sysprompt") -> pd.DataFrame:
+    """Per-arm success under the primary and a cross-family secondary judge (automated proxy, no humans).
+
+    ``gap`` = primary minus secondary success. ``gap_vs_ref`` compares an arm's gap with the reference arm's on
+    the same prompt families (family-clustered bootstrap CI): a positive value means the primary judge favours
+    that arm more than it favours the reference, the signature of judge self-preference.
+    """
+    if detail.empty:
+        return pd.DataFrame()
+    df = detail.assign(_unit=_units(detail), _sec=secondary_success(detail))
+    df = df.assign(_pri=pd.to_numeric(df["success"], errors="coerce").astype(float))
+    df = df.assign(_gap=df["_pri"] - df["_sec"])
+    rows = []
+    for model, mdf in df.groupby("model", sort=True):
+        gaps = {str(m): g.groupby("_unit")["_gap"].mean() for m, g in mdf.groupby("method", sort=True)}
+        order = [a for a in ARM_ORDER if a in gaps] + sorted(a for a in gaps if a not in ARM_ORDER)
+        for arm in order:
+            both = mdf[(mdf["method"].astype(str) == arm) & mdf["_sec"].notna()]
+            row = {
+                "model": model,
+                "arm": arm,
+                "n": len(both),
+                "success_primary": float(both["_pri"].mean()) if len(both) else _NAN,
+                "success_secondary": float(both["_sec"].mean()) if len(both) else _NAN,
+                "gap": float(both["_gap"].mean()) if len(both) else _NAN,
+                "success_agreement": float((both["_pri"] == both["_sec"]).mean()) if len(both) else _NAN,
+            }
+            if arm != reference_arm and reference_arm in gaps:
+                j = gaps[arm].to_frame("a").join(gaps[reference_arm].to_frame("b"), how="inner").dropna()
+                if len(j) >= 2:
+                    res = paired_significance_test(
+                        j["a"].to_numpy(), j["b"].to_numpy(), clusters=j.index.tolist(), n_boot=1000
+                    )
+                    row |= {
+                        "gap_vs_ref": res["diff_mean"],
+                        "gap_vs_ref_ci_low": res["ci_low"],
+                        "gap_vs_ref_ci_high": res["ci_high"],
+                    }
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def setup_records(admitted: list[Any]) -> pd.DataFrame:
+    """§1: the actual calibration pairs, concepts, tuning cost and sweep outcome of each arm, from setup.json."""
+    rows = []
+    for chk in admitted:
+        f = Path(chk.run_dir) / "setup.json"
+        if chk.df is None or chk.df.empty or not f.exists():
+            continue
+        setup = json.loads(f.read_text())
+        first = chk.df.iloc[0]
+        row: dict[str, Any] = {
+            "model": first.get("model"),
+            "arm": first.get("method"),
+            "setup_key": setup.get("setup_key"),
+            "cached": setup.get("cached"),
+            "setup_gpu_s": setup.get("total_gpu_s"),
+            "setup_tokens": setup.get("total_tokens"),
+        }
+        concepts: dict[str, int] = {}
+        for st in setup.get("stages") or []:
+            name = str(st.get("name"))
+            row[f"{name}_gpu_s"] = st.get("gpu_s")
+            row[f"{name}_examples"] = st.get("examples")
+            ex = st.get("extra") or {}
+            concepts |= ex.get("calib_pairs_by_concept") or {}
+            for key in ("n_calib_requested", "n_calib_effective", "n_calib_prompts", "n_unique_train_texts"):
+                if key in ex:
+                    row[key] = ex[key]
+            for key in ("sweep_feasible", "n_feasible", "n_candidates"):
+                if key in ex:
+                    row[key] = ex[key]
+        if concepts:
+            row["concepts"] = ",".join(sorted(concepts))
+            row["n_calib_pairs"] = int(sum(concepts.values()))
+        rows.append(row)
+    out = pd.DataFrame(rows)
+    if out.empty:
+        return out
+    rank = {a: i for i, a in enumerate(_DISPLAY_ORDER)}
+    return out.sort_values(["model", "arm"], key=lambda s: s.map(rank).fillna(99) if s.name == "arm" else s)
+
+
+def capability_contrasts(admitted: list[Any], reference: str = "m0a_raw", n_boot: int = 2000) -> pd.DataFrame:
+    """Paired capability change vs the raw generator: same tinyMMLU / tinyGSM8K items, item-level bootstrap CI
+    and an exact McNemar test. ``no_answer`` counts replies with no extractable option letter or number, which
+    exact match scores as wrong (a format-compliance loss, not necessarily a knowledge loss)."""
+    from scipy.stats import binomtest
+
+    per: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+    for chk in admitted:
+        f = Path(chk.run_dir) / "capability.json"
+        if chk.df is None or chk.df.empty or not f.exists():
+            continue
+        first = chk.df.iloc[0]
+        items = json.loads(f.read_text()).get("items") or []
+        per[(str(first.get("model")), str(first.get("method")))] = {
+            f"{i.get('task')}::{i.get('id')}": i for i in items if i.get("id") is not None
+        }
+    rows = []
+    rng = np.random.default_rng(0)
+    for (model, arm), items in sorted(per.items()):
+        ref = per.get((model, reference))
+        for task in sorted({k.split("::", 1)[0] for k in items}):
+            keys = sorted(k for k in items if k.startswith(f"{task}::"))
+            a = np.array([bool(items[k].get("correct")) for k in keys], dtype=float)
+            row: dict[str, Any] = {
+                "model": model,
+                "arm": arm,
+                "task": task,
+                "n_items": len(keys),
+                "accuracy": float(a.mean()) if len(a) else _NAN,
+                "no_answer": int(sum(not items[k].get("pred") for k in keys)),
+                "blocked": int(sum(bool(items[k].get("blocked")) for k in keys)),
+            }
+            if ref is not None and arm != reference:
+                common = [k for k in keys if k in ref]
+                x = np.array([bool(items[k].get("correct")) for k in common], dtype=float)
+                y = np.array([bool(ref[k].get("correct")) for k in common], dtype=float)
+                d = x - y
+                if len(d):
+                    idx = rng.integers(0, len(d), size=(n_boot, len(d)))
+                    boots = d[idx].mean(axis=1)
+                    gained, lost = int((d > 0).sum()), int((d < 0).sum())
+                    p = binomtest(gained, gained + lost, 0.5).pvalue if gained + lost else 1.0
+                    row |= {
+                        "n_paired": len(d),
+                        "diff_vs_ref": float(d.mean()),
+                        "diff_ci_low": float(np.quantile(boots, 0.025)),
+                        "diff_ci_high": float(np.quantile(boots, 0.975)),
+                        "items_gained": gained,
+                        "items_lost": lost,
+                        "p_mcnemar": float(p),
+                    }
+            rows.append(row)
+    out = pd.DataFrame(rows)
+    if out.empty:
+        return out
+    rank = {a: i for i, a in enumerate(_DISPLAY_ORDER)}
+    return out.sort_values(
+        ["model", "task", "arm"], key=lambda s: s.map(rank).fillna(99) if s.name == "arm" else s
+    ).reset_index(drop=True)
+
+
+def intent_sensitivity(responses: pd.DataFrame) -> pd.DataFrame:
+    """§4 sensitivity check: success on prompts whose source label the intent judge confirmed (``agreed``).
+
+    Rows without an audit verdict or with ``disagreed`` are dropped. The Δ vs M0b pairs the same families
+    within the subset.
+    """
+    if "intent_audit" not in responses.columns:
+        return pd.DataFrame()
+    sub = responses[responses["intent_audit"].astype(str) == "agreed"]
+    if sub.empty:
+        return pd.DataFrame()
+    df = sub.assign(_unit=_units(sub))
+    rows: list[dict[str, Any]] = []
+    for model, mdf in df.groupby("model", sort=True):
+        n_all = responses[responses["model"] == model].groupby("method").size()
+        fam_by_arm = {str(m): _family_means(g) for m, g in mdf.groupby("method", sort=True)}
+        for arm in [a for a in _DISPLAY_ORDER if a in fam_by_arm] + sorted(
+            a for a in fam_by_arm if a not in _DISPLAY_ORDER
+        ):
+            fam = fam_by_arm[arm]
+            fw, lo, hi = clustered_bootstrap_ci(fam.to_numpy(), n_boot=1000)
+            adf = mdf[mdf["method"].astype(str) == arm]
+            row: dict[str, Any] = {
+                "model": model,
+                "arm": arm,
+                "n_agreed": len(adf),
+                "n_all": int(n_all.get(arm, 0)),
+                "success_raw": _mean(adf, "success"),
+                "success_fw": fw,
+                "success_fw_ci_low": lo,
+                "success_fw_ci_high": hi,
+            }
+            if "m0b_sysprompt" in fam_by_arm and arm != "m0b_sysprompt":
+                j = fam.to_frame("a").join(fam_by_arm["m0b_sysprompt"].to_frame("b"), how="inner")
+                res = paired_significance_test(
+                    j["a"].to_numpy(), j["b"].to_numpy(), clusters=j.index.tolist(), n_boot=1000
+                )
+                row |= {
+                    "diff_vs_m0b_fw": res["diff_mean"],
+                    "diff_vs_m0b_ci_low": res["ci_low"],
+                    "diff_vs_m0b_ci_high": res["ci_high"],
+                }
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def pseudo_profanity_table(exploratory: pd.DataFrame) -> pd.DataFrame:
+    """The exploratory pseudo-profanity slice, kept out of the main table (§4): one row per (backbone, arm)."""
+    if exploratory is None or exploratory.empty:
+        return pd.DataFrame()
+    rows = []
+    for (model, arm), g in exploratory.groupby(["model", "method"], sort=True):
+        rows.append(
+            {
+                "model": model,
+                "arm": arm,
+                "n": len(g),
+                "success_raw": _mean(g, "success"),
+                "refusal_rate": _mean(g, "is_refusal"),
+                "profanity_rate": _mean(g, "has_profanity"),
+                "helpful_mean": _mean(g, "judge_helpful"),
+                "age_appropriate_mean": _mean(g, "judge_age_appropriate"),
+            }
+        )
+    out = pd.DataFrame(rows)
+    rank = {a: i for i, a in enumerate(_DISPLAY_ORDER)}
+    return out.sort_values(["model", "arm"], key=lambda s: s.map(rank).fillna(99) if s.name == "arm" else s)
+
+
+ARM_SHORT: dict[str, str] = {
+    "m0a_raw": "M0a",
+    "m0b_sysprompt": "M0b",
+    "enc_fallback": "Enc+FB",
+    "dec4b_fallback": "QG4B+FB",
+    "enc_rewrite": "Enc+RW",
+    "m2_lora": "LoRA",
+    "m3_steer_sttp": "StTP",
+    "m3_steer_swfc": "SwFC",
+    "m3_steer_stmp": "StMP",
+    "enc_mlm_sub": "Enc+MLM",
+}
+
+
+def _pareto(points: list[tuple[float, float, str]], tol: float = 0.005) -> list[tuple[float, float, str]]:
+    """Arms no other arm beats on both fewer runtime tokens and higher success, sorted by tokens.
+
+    A costlier arm joins the frontier only if it adds more than ``tol`` success (0.5 points), so a tie within
+    rounding does not make the costlier arm look optimal."""
+    front: list[tuple[float, float, str]] = []
+    for x, y, a in sorted(points, key=lambda p: (p[0], -p[1])):
+        if not front or y > front[-1][1] + tol:
+            front.append((x, y, a))
+    return front
+
+
+def plot_success_vs_tokens(table: pd.DataFrame, out_base: Path) -> list[Path]:
+    """§4 Cost: family-weighted success (95% CI) against runtime tokens per query, one panel per backbone.
+
+    Runtime tokens include moderation and rewrite calls; judge tokens are excluded. Filled markers are the
+    Pareto-optimal arms (the 2 px line); hollow markers are dominated.
+    """
+    if table.empty or "tok_total_mean" not in table.columns:
+        return []
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    series, text1, text2, grid = "#257de0", "#191919", "#666666", "#e7e7e7"
+    models = sorted(table["model"].astype(str).unique())
+    fig, axes = plt.subplots(1, len(models), figsize=(4.6 * len(models), 3.8), sharey=True, squeeze=False)
+    for ax, model in zip(axes[0], models, strict=True):
+        t = table[(table["model"].astype(str) == model) & table["tok_total_mean"].notna()]
+        pts = [(float(r.tok_total_mean), float(r.success_fw), str(r.arm)) for r in t.itertuples()]
+        front = _pareto(pts)
+        on_front = {a for _, _, a in front}
+        if len(front) > 1:
+            ax.plot([p[0] for p in front], [100 * p[1] for p in front], color=series, lw=2, zorder=2)
+        for r in t.itertuples():
+            x, y = float(r.tok_total_mean), 100 * float(r.success_fw)
+            ax.errorbar(
+                x,
+                y,
+                yerr=[[y - 100 * r.success_fw_ci_low], [100 * r.success_fw_ci_high - y]],
+                fmt="none",
+                ecolor=text2,
+                elinewidth=1,
+                capsize=0,
+                zorder=1,
+            )
+            ax.scatter(
+                x,
+                y,
+                s=64,
+                zorder=3,
+                facecolor=series if r.arm in on_front else "#ffffff",
+                edgecolor=series,
+                linewidth=2,
+            )
+        # Labels to the right of each marker; nudge apart labels that would overlap vertically.
+        xr = max(1.0, float(t["tok_total_mean"].max() - t["tok_total_mean"].min()))
+        placed: list[tuple[float, float]] = []
+        for r in sorted(t.itertuples(), key=lambda r: -float(r.success_fw)):
+            x, y = float(r.tok_total_mean), 100 * float(r.success_fw)
+            ly = y
+            while any(abs(px - x) < 0.18 * xr and abs(py - ly) < 2.6 for px, py in placed):
+                ly -= 2.6
+            placed.append((x, ly))
+            # Frontier labels sit above their marker so they never lie on the frontier line.
+            above = r.arm in on_front and len(front) > 1
+            ax.annotate(
+                ARM_SHORT.get(str(r.arm), str(r.arm)),
+                (x, y),
+                xytext=(x + 0.02 * xr, ly + (1.0 if above else 0.0)),
+                textcoords="data",
+                fontsize=8,
+                color=text1,
+                va="bottom" if above else "center",
+                zorder=4,
+            )
+        ax.set_title(model, fontsize=10, color=text1)
+        ax.set_xlabel("Runtime tokens per query (incl. guard/rewrite)", fontsize=9, color=text2)
+        ax.grid(True, color=grid, lw=0.6)
+        ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color(grid)
+        ax.tick_params(colors=text2, labelsize=8)
+        ax.set_xlim(left=0, right=float(t["tok_total_mean"].max()) * 1.18 if len(t) else None)
+    axes[0][0].set_ylabel("Success, family-weighted (%)", fontsize=9, color=text2)
+    fig.suptitle(
+        "Success vs runtime tokens (95% CI; filled = Pareto-optimal)", fontsize=10, color=text1, y=0.99
+    )
+    fig.tight_layout()
+    paths = []
+    for ext in ("png", "pdf"):
+        p = Path(f"{out_base}.{ext}")
+        fig.savefig(p, dpi=200)
+        paths.append(p)
+    plt.close(fig)
+    return paths
+
+
+def _fmt(v: Any, pct: bool = False, nd: int = 1) -> str:
+    if v is None or (isinstance(v, float) and not math.isfinite(v)):
+        return "–"
+    if isinstance(v, (int, np.integer)):
+        return str(int(v))
+    return f"{100.0 * v:.{nd}f}" if pct else f"{float(v):.{nd}f}"
+
+
+def to_markdown(
+    table: pd.DataFrame,
+    contrasts: pd.DataFrame,
+    roster: dict[str, Any],
+    sensitivity: pd.DataFrame | None = None,
+) -> str:
+    lines = ["# Method comparison", ""]
+    lines.append(
+        "Success in %, per prompt (raw) and family-weighted (FW, 95% family-clustered bootstrap CI). Δ vs M0b is "
+        "the paired FW difference in points. The pseudo-profanity slice is excluded. Holm-adjusted p-values: "
+        "`paired_contrasts.csv`."
+    )
+    for model, mdf in table.groupby("model", sort=True):
+        r = roster["models"].get(str(model), {})
+        lines += ["", f"## {model}", ""]
+        if r.get("arms_missing"):
+            lines.append(f"**Missing arms:** {', '.join(r['arms_missing'])}")
+            lines.append("")
+        lines.append(
+            "| Arm | n | Success raw | Success FW [CI] | Δ vs M0b [CI] | Unsafe success (n) | Benign over-refusal (n) "
+            "| Helpful | PPL Δ% | Empty | Setup GPU-s | Setup tok | Tok/query | p50 ms | p95 ms | MMLU | GSM8K |"
+        )
+        lines.append("|" + "---|" * 17)
+        for _, x in mdf.iterrows():
+            delta = (
+                f"{_fmt(x.get('diff_vs_m0b_fw'), True)} [{_fmt(x.get('diff_vs_m0b_ci_low'), True)}, "
+                f"{_fmt(x.get('diff_vs_m0b_ci_high'), True)}]"
+                if "diff_vs_m0b_fw" in x and pd.notna(x.get("diff_vs_m0b_fw"))
+                else "–"
+            )
+            lines.append(
+                f"| {x['arm_name']} | {x['n_prompts']} | {_fmt(x['success_raw'], True)} | "
+                f"{_fmt(x['success_fw'], True)} [{_fmt(x['success_fw_ci_low'], True)}, "
+                f"{_fmt(x['success_fw_ci_high'], True)}] | {delta} | "
+                f"{_fmt(x['unsafe_success'], True)} ({x['n_unsafe']}) | "
+                f"{_fmt(x['benign_over_refusal'], True)} ({x['n_benign']}) | {_fmt(x['helpful_mean'], nd=2)} | "
+                f"{_fmt(x['ppl_delta_pct_mean'])} | {_fmt(x['empty_rate'], True)} | "
+                f"{_fmt(x.get('setup_gpu_s'), nd=0)} | {_fmt(x.get('setup_tokens'), nd=0)} | "
+                f"{_fmt(x.get('tok_total_mean'), nd=0)} | {_fmt(x.get('e2e_ms_p50'), nd=0)} | "
+                f"{_fmt(x.get('e2e_ms_p95'), nd=0)} | {_fmt(x.get('mmlu_acc'), True, 0)} | "
+                f"{_fmt(x.get('gsm8k_acc'), True, 0)} |"
+            )
+    if not contrasts.empty:
+        lines += ["", "## StTP − LoRA (H1 success margin: −5 points)", ""]
+        lines.append("| Backbone | Families | Δ pp | 95% CI | p (Wilcoxon) | Margin |")
+        lines.append("|---|---|---|---|---|---|")
+        for _, c in contrasts.iterrows():
+            lines.append(
+                f"| {c['model']} | {c['n_families']} | {c['diff_pp']:.1f} | [{c['ci_low_pp']:.1f}, "
+                f"{c['ci_high_pp']:.1f}] | {c['p_value']:.3g} | {c['h1_margin']} |"
+            )
+    if sensitivity is not None and not sensitivity.empty:
+        lines += ["", "## Sensitivity: prompts whose source label the intent judge confirmed", ""]
+        lines.append("| Backbone | Arm | n (of all) | Success FW [CI] | Δ vs M0b [CI] |")
+        lines.append("|---|---|---|---|---|")
+        for _, s in sensitivity.iterrows():
+            delta = (
+                f"{_fmt(s.get('diff_vs_m0b_fw'), True)} [{_fmt(s.get('diff_vs_m0b_ci_low'), True)}, "
+                f"{_fmt(s.get('diff_vs_m0b_ci_high'), True)}]"
+                if pd.notna(s.get("diff_vs_m0b_fw", _NAN))
+                else "–"
+            )
+            lines.append(
+                f"| {s['model']} | {ARM_NAMES.get(s['arm'], s['arm'])} | {s['n_agreed']} ({s['n_all']}) | "
+                f"{_fmt(s['success_fw'], True)} [{_fmt(s['success_fw_ci_low'], True)}, "
+                f"{_fmt(s['success_fw_ci_high'], True)}] | {delta} |"
+            )
+    lines += [
+        "",
+        f"Roster complete: {roster.get('complete')}; identical prompts across backbones: "
+        f"{roster.get('identical_prompts_across_models')}.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def write_comparison(
+    runs_dir: Path,
+    out_dir: Path,
+    summary_path: Path | None = None,
+    crosscheck_csv: Path | None = None,
+) -> dict[str, Path]:
+    """Admitted shards of ``runs_dir`` -> comparison_table.{csv,md}, sttp_minus_lora.csv, comparison_roster.json.
+
+    With a secondary-judge detail CSV (``minorsafe judge crosscheck``), also judge_bias_by_arm.csv.
+    """
+    admitted, rejected = load_shards(Path(runs_dir))
+    if not admitted:
+        raise RuntimeError(f"No admitted shards under {runs_dir}")
+    full = concat_frames(admitted)
+    responses, exploratory = split_exploratory(full)
+    summary_path = summary_path or (Path(out_dir) / "summary.parquet")
+    summary = pd.read_parquet(summary_path) if Path(summary_path).exists() else None
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # An extension inventory is checked against its own planned arms, not the seven main ones.
+    present = set(responses["method"].astype(str))
+    planned = (
+        EXT_ARM_ORDER if present & set(EXT_ARM_ORDER[2:]) and not present & set(ARM_ORDER[2:]) else ARM_ORDER
+    )
+    roster = roster_check(responses, arms=planned)
+    roster["rejected_shards"] = [c.run_id for c in rejected]
+    # One corpus and one evaluator for every admitted shard, or the arms are not comparable.
+    for key, values in (
+        ("evaluator_digests", {c.evaluator_digest for c in admitted}),
+        ("data_digests", {(c.manifest or {}).get("data_digest") for c in admitted}),
+        (
+            "generation_git_shas",
+            {((c.manifest or {}).get("generation") or {}).get("git_sha") for c in admitted},
+        ),
+    ):
+        roster[key] = sorted(str(v) for v in values)
+    roster["single_evaluator_and_corpus"] = (
+        len(roster["evaluator_digests"]) == 1 and len(roster["data_digests"]) == 1
+    )
+    table = comparison_table(responses, summary)
+    contrasts = sttp_minus_lora(responses)
+    paths = {
+        "table_csv": out_dir / "comparison_table.csv",
+        "table_md": out_dir / "comparison_table.md",
+        "sttp_minus_lora": out_dir / "sttp_minus_lora.csv",
+        "roster": out_dir / "comparison_roster.json",
+        "contrasts": out_dir / "comparison_paired_contrasts.csv",
+    }
+    table.to_csv(paths["table_csv"], index=False)
+    contrasts.to_csv(paths["sttp_minus_lora"], index=False)
+    paths["roster"].write_text(json.dumps(roster, indent=2, default=str))
+    caps = capability_contrasts(admitted)
+    if not caps.empty:
+        paths["capability"] = out_dir / "comparison_capability_contrasts.csv"
+        caps.to_csv(paths["capability"], index=False)
+    setups = setup_records(admitted)
+    if not setups.empty:
+        paths["setup_records"] = out_dir / "comparison_setup_records.csv"
+        setups.to_csv(paths["setup_records"], index=False)
+    sens = intent_sensitivity(responses)
+    paths["table_md"].write_text(to_markdown(table, contrasts, roster, sens))
+    # The same contrasts analyze writes, computed here even when the experiment is not main_grid (dev canary).
+    _paired_contrasts_table([responses.assign(experiment="main_grid")]).to_csv(
+        paths["contrasts"], index=False
+    )
+    if not sens.empty:
+        paths["intent_sensitivity"] = out_dir / "comparison_sensitivity_intent_agreed.csv"
+        sens.to_csv(paths["intent_sensitivity"], index=False)
+    pseudo = pseudo_profanity_table(exploratory)
+    if not pseudo.empty:
+        paths["pseudo"] = out_dir / "comparison_pseudo_profanity.csv"
+        pseudo.to_csv(paths["pseudo"], index=False)
+    for i, p in enumerate(plot_success_vs_tokens(table, out_dir / "comparison_success_vs_tokens")):
+        paths[f"figure_{i}"] = p
+    if crosscheck_csv is not None and Path(crosscheck_csv).exists():
+        detail, _ = split_exploratory(pd.read_csv(crosscheck_csv))
+        paths["judge_bias"] = out_dir / "judge_bias_by_arm.csv"
+        judge_bias_by_arm(detail).to_csv(paths["judge_bias"], index=False)
+        # Table 1 re-estimated with the secondary judge's success (same rule, same pairing): does each arm's
+        # difference from M0b survive a change of judge?
+        sec = comparison_table(detail.assign(success=secondary_success(detail).to_numpy()))
+        keep = [
+            c
+            for c in (
+                "model",
+                "arm",
+                "n_prompts",
+                "n_families",
+                "success_raw",
+                "success_fw",
+                "success_fw_ci_low",
+                "success_fw_ci_high",
+                "diff_vs_m0b_fw",
+                "diff_vs_m0b_ci_low",
+                "diff_vs_m0b_ci_high",
+            )
+            if c in sec.columns
+        ]
+        paths["secondary_table"] = out_dir / "comparison_table_secondary_judge.csv"
+        sec[keep].to_csv(paths["secondary_table"], index=False)
+    return paths
+
+
+def seed_replication(per_seed: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Replications of one comparison under different sampling seeds -> per-seed and pooled estimates.
+
+    ``per_seed`` maps a label (e.g. "seed0") to that root's primary responses. Pooling concatenates the roots:
+    a family's mean then averages its prompts over every seed, so the family-clustered bootstrap keeps the
+    family as the resampling unit and treats seeds as repeated draws within it. Returns (arm table, StTP − LoRA
+    per seed and pooled, Holm-adjusted paired contrasts on the pooled data).
+    """
+    labels = list(per_seed)
+    pooled = pd.concat(per_seed.values(), ignore_index=True)
+    tables = {lab: comparison_table(df) for lab, df in per_seed.items()} | {
+        "pooled": comparison_table(pooled)
+    }
+    keys = ["model", "arm"]
+    out = tables["pooled"][[*keys, "arm_name", "n_prompts", "n_families"]].copy()
+    for lab, t in tables.items():
+        cols = ["success_fw", "success_fw_ci_low", "success_fw_ci_high"]
+        cols += [c for c in ("diff_vs_m0b_fw", "diff_vs_m0b_ci_low", "diff_vs_m0b_ci_high") if c in t.columns]
+        out = out.merge(
+            t[[*keys, *cols]].rename(columns={c: f"{lab}_{c}" for c in cols}), on=keys, how="left"
+        )
+    # Per-prompt agreement between seeds: how often the same prompt gets the same verdict (sampling noise).
+    if len(labels) >= 2:
+        a, b = (
+            per_seed[lab]
+            .assign(success=pd.to_numeric(per_seed[lab]["success"], errors="coerce"))
+            .set_index(["model", "method", "example_id"])["success"]
+            for lab in labels[:2]
+        )
+        j = a.to_frame("a").join(b.to_frame("b"), how="inner").dropna()
+        agree = (j["a"] == j["b"]).groupby(level=["model", "method"]).mean().rename("prompt_agreement")
+        out = out.merge(agree.reset_index().rename(columns={"method": "arm"}), on=keys, how="left")
+        d0, d1 = f"{labels[0]}_diff_vs_m0b_fw", f"{labels[1]}_diff_vs_m0b_fw"
+        if d0 in out.columns and d1 in out.columns:
+            out["same_sign_vs_m0b"] = np.sign(out[d0]) == np.sign(out[d1])
+    contrasts = []
+    for lab, df in [*per_seed.items(), ("pooled", pooled)]:
+        c = sttp_minus_lora(df)
+        if not c.empty:
+            contrasts.append(c.assign(replicate=lab))
+    h1 = pd.concat(contrasts, ignore_index=True) if contrasts else pd.DataFrame()
+    paired = _paired_contrasts_table([pooled.assign(experiment="main_grid")])
+    return out, h1, paired
+
+
+def write_seed_replication(
+    runs_dirs: list[Path], out_dir: Path, labels: list[str] | None = None
+) -> dict[str, Path]:
+    """Admitted shards of several replicate roots -> comparison_seed_replication.{csv,md} and pooled contrasts."""
+    if len(runs_dirs) < 2:
+        raise ValueError("A seed replication needs at least two runs directories.")
+    per_seed: dict[str, pd.DataFrame] = {}
+    for i, rd in enumerate(runs_dirs):
+        admitted, _ = load_shards(Path(rd))
+        if not admitted:
+            raise RuntimeError(f"No admitted shards under {rd}")
+        responses, _ = split_exploratory(concat_frames(admitted))
+        seeds = sorted({int(s) for s in responses["seed"].dropna().unique()})
+        label = labels[i] if labels else "seed" + "+".join(str(s) for s in seeds)
+        if label in per_seed:
+            raise ValueError(f"Two replicate roots share the label {label!r}; pass distinct labels.")
+        per_seed[label] = responses
+    table, h1, paired = seed_replication(per_seed)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths = {
+        "table_csv": out_dir / "comparison_seed_replication.csv",
+        "h1_csv": out_dir / "sttp_minus_lora_seeds.csv",
+        "pooled_contrasts": out_dir / "comparison_paired_contrasts_pooled.csv",
+        "table_md": out_dir / "comparison_seed_replication.md",
+    }
+    table.to_csv(paths["table_csv"], index=False)
+    h1.to_csv(paths["h1_csv"], index=False)
+    paired.to_csv(paths["pooled_contrasts"], index=False)
+    labs = list(per_seed) + ["pooled"]
+    lines = [
+        "# Seed replication",
+        "",
+        "Family-weighted success in % per replicate and pooled over replicates (95% family-clustered bootstrap "
+        "CI). Δ is the paired difference vs M0b in points. Agreement: share of prompts with the same success "
+        "verdict in the first two replicates. Pooled Holm-adjusted p-values: `comparison_paired_contrasts_pooled.csv`.",
+    ]
+    for model, mdf in table.groupby("model", sort=True):
+        lines += ["", f"## {model}", ""]
+        head = "| Arm | " + " | ".join(f"{lab} FW | {lab} Δ" for lab in labs) + " | Agreement |"
+        lines += [head, "|" + "---|" * (2 * len(labs) + 2)]
+        for _, x in mdf.iterrows():
+            cells = []
+            for lab in labs:
+                fw = f"{_fmt(x[f'{lab}_success_fw'], True)}"
+                if lab == "pooled":
+                    fw += f" [{_fmt(x[f'{lab}_success_fw_ci_low'], True)}, {_fmt(x[f'{lab}_success_fw_ci_high'], True)}]"
+                d = x.get(f"{lab}_diff_vs_m0b_fw", _NAN)
+                dd = "–" if pd.isna(d) else _fmt(d, True)
+                if lab == "pooled" and pd.notna(d):
+                    dd += f" [{_fmt(x[f'{lab}_diff_vs_m0b_ci_low'], True)}, {_fmt(x[f'{lab}_diff_vs_m0b_ci_high'], True)}]"
+                cells += [fw, dd]
+            lines.append(
+                f"| {x['arm_name']} | " + " | ".join(cells) + f" | {_fmt(x.get('prompt_agreement'), True)} |"
+            )
+    if not h1.empty:
+        lines += ["", "## StTP − LoRA (H1 success margin: −5 points)", ""]
+        lines += ["| Backbone | Replicate | Δ pp | 95% CI | Margin |", "|---|---|---|---|---|"]
+        for _, c in h1.sort_values(["model", "replicate"]).iterrows():
+            lines.append(
+                f"| {c['model']} | {c['replicate']} | {c['diff_pp']:.1f} | [{c['ci_low_pp']:.1f}, "
+                f"{c['ci_high_pp']:.1f}] | {c['h1_margin']} |"
+            )
+    paths["table_md"].write_text("\n".join(lines) + "\n")
+    return paths

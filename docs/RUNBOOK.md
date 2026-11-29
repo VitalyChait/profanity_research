@@ -142,6 +142,31 @@ make multiturn PROFILE=gpu_80gb
 minorsafe status
 ```
 
+### Focused method comparison (docs/METHOD_COMPARISON_PLAN.md)
+
+`scripts/run_comparison.sh <dev|test> [profile] [model ...]` runs the seven matched arms (M0a, M0b, encoder guard with fallback, Qwen3Guard-4B with fallback, encoder guard with LLM rewrite, LoRA, StTP) for one backbone at a time: `qwen25_15b`, then `llama32_1b`. Settings: seed 0, temperature 0.7, 256 new tokens, batch 64. `dev` uses 12 dev-measure prompts in `results/method_comparison_dev_v1` (experiment `pilot`). `test` uses 300 test prompts in `results/method_comparison_test_v1` (experiment `main_grid`, `--final`). Each root has its own artifact store, so setup costs are measured fresh. `COMPARISON_COUNT` overrides the prompt count. Set `COMPARISON_TAG=v2` to write a new root after any change that affects generation.
+
+```bash
+COMPARISON_COUNT=64 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run comparison_dev gpu_lab1 --detach
+COMPARISON_TAG=v2 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run comparison_test gpu_lab1 --detach        # both backbones
+COMPARISON_TAG=v2 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run comparison_test_qwen25_15b gpu_lab1 --detach   # one backbone
+COMPARISON_TAG=v2 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run comparison_crosscheck gpu_lab1 --detach
+COMPARISON_TAG=v2 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run comparison_ext gpu_lab1 --detach
+COMPARISON_TAG=v2 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run comparison_latency gpu_lab1 --detach   # batch size 1, 32 dev prompts
+COMPARISON_TAG=v2s1 COMPARISON_SEED=1 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run comparison_test gpu_lab1 --detach   # seed-1 replication
+bash scripts/remote.sh pull
+T=results/method_comparison_test_v2
+.venv/bin/minorsafe analyze --runs $T/runs/main_grid --out $T/analysis --strict
+.venv/bin/minorsafe comparison --runs $T/runs/main_grid --out $T/analysis --crosscheck $T/judge_crosscheck_phi4.csv
+.venv/bin/minorsafe comparison-seeds --runs $T/runs/main_grid --runs ${T}s1/runs/main_grid --out results/method_comparison_seeds_v2/analysis
+```
+
+**The study of record is `results/method_comparison_test_v2`** (2026-11-29). `v1` stopped after three Qwen arms when the lab1 profile's `capability_items` went from 50 to 200 (the full tinyMMLU and tinyGSM8K sets), before any test score was read. Keep `COMPARISON_TAG=v2` on every stage, including `crosscheck` and `ext`.
+
+Two more stages share the launcher. `ext` runs the plan's "if time opens up" arms (SwFC, StMP, encoder MLM substitution) with their own M0a and M0b in `results/method_comparison_ext_v1`, a separate inventory. `crosscheck` re-scores every test response with Phi-4, writing `judge_crosscheck_phi4.{json,csv}` in the test root. `latency` runs the seven arms at batch size 1 on 32 dev prompts in `results/method_comparison_latency_<tag>`: the test blocks measure latency under batch-64 serving, this stage measures delivered single-request latency. After `analyze`, `minorsafe comparison --runs <root>/runs/main_grid --out <root>/analysis` writes the matched table (`comparison_table.{md,csv}`), the arm roster check, and the StTP − LoRA contrast against H1's 5-point margin. `COMPARISON_SEED=<n>` with its own tag repeats a stage at another sampling seed (training seeds stay fixed). `minorsafe comparison-seeds` then takes one `--runs` per replicate root and writes per-seed and pooled estimates (`comparison_seed_replication.{md,csv}`, `sttp_minus_lora_seeds.csv`, `comparison_paired_contrasts_pooled.csv`).
+
+`paired_contrasts.csv` has two Holm families. `registered` covers every arm against M0a, M0b and StTP. `guard_direct` covers `enc_fallback` vs `dec4b_fallback` and `enc_rewrite` vs `enc_fallback`. The second family exists only when those labelled arms ran. Its rows never change a registered p-value. `bash scripts/remote.sh exec '<command>'` runs a read-only command in the remote project directory without syncing.
+
 ### SLURM Job Array
 
 ```bash

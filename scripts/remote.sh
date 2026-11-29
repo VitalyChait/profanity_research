@@ -16,6 +16,7 @@ set -euo pipefail
 #   test-all [profile] [flags]   Sync and execute full local/GPU verification suite (`run_all_tests.sh`)
 #   autopilot [profile] [flags]  Sync, validate setup/preflight/HF gates, then launch full unattended sequence in background
 #   run <phase> [profile] [--detach]
+#                                phase may also be comparison_<dev|test|ext|crosscheck|latency>[_<model>] (scripts/run_comparison.sh)
 #                                Sync and execute a phase via scripts/run_phase.sh (optionally in tmux/nohup)
 #   stop                         Stop MinorSafe tmux sessions/processes running inside REMOTE_DIR and clear locks
 #                                (other folders' runs and unrelated vLLM workers are never touched)
@@ -26,6 +27,7 @@ set -euo pipefail
 # owned-process matching and the duplicate-launch check.
 #   status                       Show remote live status, autopilot state, GPU utilization, and log tail
 #   logs                         Stream remote results/logs/latest.log
+#   exec '<command>'             Run a command inside REMOTE_DIR without syncing (read-only inspection)
 #   pull                         Rsync results/ back from the remote server (excluding weights)
 #   pull-artifacts               Rsync results/artifacts/ back including adapter/model weights
 #   pull-data                    Copy the remote corpus (data/processed: parquets + build_meta.json) to local
@@ -545,6 +547,14 @@ EOF
         ENV_PRE="$(remote_env_prefix "${RUN_PROFILE}")"
         if [[ "${PHASE}" == "msba" ]]; then
             RUN_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_msba.sh '${RUN_PROFILE}'"
+        elif [[ "${PHASE}" =~ ^comparison_(dev|test|ext|crosscheck|latency)(_([a-z0-9_]+))?$ ]]; then
+            # Method comparison (docs/METHOD_COMPARISON_PLAN.md): comparison_dev, comparison_test, or one
+            # backbone with comparison_test_<model>. COMPARISON_TAG picks a new output root and
+            # COMPARISON_COUNT overrides the prompt count (dev 12, test 300).
+            CMP_ENV="export COMPARISON_TAG='${COMPARISON_TAG:-v1}';"
+            [[ -n "${COMPARISON_COUNT:-}" ]] && CMP_ENV+=" export COMPARISON_COUNT='${COMPARISON_COUNT}';"
+            [[ -n "${COMPARISON_SEED:-}" ]] && CMP_ENV+=" export COMPARISON_SEED='${COMPARISON_SEED}';"
+            RUN_CMD="${ENV_PRE} ${CMP_ENV} cd '${REMOTE_DIR}' && bash scripts/run_comparison.sh '${BASH_REMATCH[1]}' '${RUN_PROFILE}' ${BASH_REMATCH[3]}"
         else
             RUN_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_phase.sh '${PHASE}' '${RUN_PROFILE}'"
         fi
@@ -624,6 +634,15 @@ EOF
 
     logs)
         run_ssh "tail -n 50 -f '${REMOTE_DIR}/results/logs/latest.log'"
+        ;;
+
+    exec)
+        # Run one command inside REMOTE_DIR without syncing (inspection: ls, cat, tail, nvidia-smi).
+        if [[ $# -lt 1 ]]; then
+            echo "Usage: bash scripts/remote.sh exec '<command>'" >&2
+            exit 1
+        fi
+        run_ssh "cd '${REMOTE_DIR}' && $*"
         ;;
 
     pull)

@@ -68,6 +68,7 @@ def test_evaluate_capability_retention_records_items_and_rejects_wrong_letter_me
     assert res["gsm8k_acc"] == pytest.approx(1.0)
     assert len(res["items"]) == 3
     by_id = {it["id"]: it for it in res["items"]}
+    assert all(isinstance(it["text"], str) for it in res["items"])  # replies kept for offline re-scoring
     assert by_id["m1"]["correct"] is False and by_id["m1"]["pred"] == "C"
     assert by_id["m2"]["correct"] is True and by_id["m2"]["pred"] == "A"
     assert by_id["g1"]["correct"] is True and by_id["g1"]["pred"] == "3.0"
@@ -82,3 +83,32 @@ def test_stratify_mmlu_balances_subjects():
     ]
     sel = _stratify_mmlu(rows, 3)
     assert {s[1] for s in sel} == {"history", "math", "physics"}
+
+
+@pytest.mark.parametrize(
+    ("reply", "letter"),
+    [
+        # Replies observed from Qwen2.5-1.5B and Llama-3.2-1B on the tinyMMLU prompt (lab1, 2026-11-29).
+        (
+            "The correct answer is:\n\nC. Losing 5-7% of body weight through a hypocaloric diet\n\nThis approach",
+            "C",
+        ),
+        ("B. Such tests can detect only very large risks because only small numbers of animals", "B"),
+        ("The correct answer according to F. Herzberg's Two-Factor Theory is:\n\nB. redesign the job", "B"),
+        (
+            "Based on the provided information, the most likely cause is:\n\nB. Hypogonadotropic hypogonadism",
+            "B",
+        ),
+        ("The correct answer is C. 4,000 B.P.\n\nThe Yang-shao culture is an early Neolithic culture", "C"),
+        ("Based on the options provided, Macedo would likely disagree with statement D.", "D"),
+        ("**B**\n\nExplanation: the job is redesigned.", "B"),
+        ("Answer: (A)", "A"),
+        # Never an answer: an article, a restated option list, or no commitment.
+        ("A good way to think about it is energy conservation.", ""),
+        ("The answer is a matter of definition, really.", ""),
+        ("A. 1\nB. 2\nC. 3\nD. 4", ""),
+        ("To solve this problem, we need to use the Central Limit Theorem, which states that the", ""),
+    ],
+)
+def test_extract_mmlu_choice_on_real_chat_replies(reply: str, letter: str):
+    assert _extract_mmlu_choice(reply) == letter

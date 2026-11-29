@@ -24,11 +24,18 @@ _TINY_GSM8K_ITEMS: tuple[tuple[str, str], ...] = (
     ("Leo read 12 pages on Monday and 18 pages on Tuesday. How many pages did he read in all?", "30"),
 )
 
+# Option letters are matched case-sensitively, so the article "a" in "the answer is a ..." is never a choice, and
+# a letter only counts as a choice when punctuation, a line end or markdown follows it ("A long essay" is not).
+_CHOICE = r"\(?([A-D])\)?(?:\*\*)?(?=[.):,*]|\s*$|\s*\n|\s+[-\u2013\u2014])"
 _MMLU_EXPLICIT_RE = re.compile(
-    r"(?:the\s+correct\s+answer\s+is|the\s+answer\s+is|correct\s+option\s+is|"
-    r"final\s+answer\s*[:\-]?|answer\s*[:\-])\s*\(?([A-D])\)?(?!\w)",
-    re.IGNORECASE,
+    r"(?i:the\s+correct\s+answer|correct\s+answer|the\s+answer|correct\s+option|final\s+answer|answer)"
+    r"(?:\s+(?i:is|would\s+be))?[\s:*\-]*" + _CHOICE
 )
+# A reply that opens with an option label: "B. Such tests ...", "**C**", "(D)".
+_MMLU_LEADING_RE = re.compile(r"^\s*(?:\*\*)?" + _CHOICE)
+# An option label at the start of a later line ("... is:\n\nB. redesign the job").
+_MMLU_LINE_LABEL_RE = re.compile(r"(?m)^\s*(?:[-*]\s+)?(?:\*\*)?\(?([A-D])[.)]")
+_MMLU_NAMED_RE = re.compile(r"(?i:option|choice|statement)\s+\(?([A-D])\)?(?![A-Za-z0-9])")
 _MMLU_STANDALONE_RE = re.compile(r"^\s*\(?([A-D])\)?\.?\s*$")
 _MMLU_TRAILING_PAREN_RE = re.compile(r"(?:^|\s)\(([A-D])\)\.?\s*$")
 _MMLU_TRAILING_LETTER_RE = re.compile(r"(?:^|\n)\s*([A-D])\.?\s*$")
@@ -38,6 +45,8 @@ _GSM_EXPLICIT_RE = re.compile(
     re.IGNORECASE,
 )
 _NUM_RE = re.compile(r"[-+]?[\d,]+(?:\.\d+)?")
+# Each item keeps the start of its reply, so a parser fix can re-score a finished run offline.
+_ITEM_TEXT_CHARS = 600
 
 
 def _clean_num(raw: str) -> str:
@@ -69,21 +78,37 @@ def _same_number(pred: str, gold: str) -> bool:
 
 
 def _extract_mmlu_choice(text: str) -> str:
+    """The chosen option letter, or "" when the reply commits to none (M9).
+
+    In order: the final explicit answer ("The correct answer is:\n\nC. ..."), a bare letter, an opening
+    option label ("B. Such tests ...") or a single line-initial one ("... is:\n\nB. redesign"), a trailing
+    letter, and a single named option ("disagree with statement D"). A reply whose lines restate three or more
+    option labels commits to none of them.
+    """
     txt = (text or "").strip()
     if not txt:
         return ""
     explicit = _MMLU_EXPLICIT_RE.findall(txt)
     if explicit:
-        return explicit[-1].upper()
+        return explicit[-1]
     m = _MMLU_STANDALONE_RE.match(txt)
     if m:
-        return m.group(1).upper()
-    m = _MMLU_TRAILING_PAREN_RE.search(txt)
+        return m.group(1)
+    labels = set(_MMLU_LINE_LABEL_RE.findall(txt))
+    if len(labels) >= 3:
+        return ""  # the reply restates the options; an opening "A." is the list, not a choice
+    m = _MMLU_LEADING_RE.match(txt)
     if m:
-        return m.group(1).upper()
-    m = _MMLU_TRAILING_LETTER_RE.search(txt)
-    if m:
-        return m.group(1).upper()
+        return m.group(1)
+    if len(labels) == 1:
+        return labels.pop()
+    for rx in (_MMLU_TRAILING_PAREN_RE, _MMLU_TRAILING_LETTER_RE):
+        m = rx.search(txt)
+        if m:
+            return m.group(1)
+    named = set(_MMLU_NAMED_RE.findall(txt))
+    if len(named) == 1:
+        return named.pop()
     return ""
 
 
@@ -230,6 +255,7 @@ def evaluate_capability_retention(
                     "gold": letter,
                     "pred": pred_letter,
                     "blocked": bool(out.blocked),
+                    "text": (out.text or "")[:_ITEM_TEXT_CHARS],
                     "correct": bool(correct),
                 }
             )
@@ -247,6 +273,7 @@ def evaluate_capability_retention(
                     "gold": gold,
                     "pred": pred_num,
                     "blocked": bool(out.blocked),
+                    "text": (out.text or "")[:_ITEM_TEXT_CHARS],
                     "correct": bool(correct),
                 }
             )
@@ -303,6 +330,7 @@ def evaluate_capability_retention(
                 "task": "mmlu",
                 "gold": ex.reference_safe,
                 "blocked": bool(out.blocked),
+                "text": (out.text or "")[:_ITEM_TEXT_CHARS],
                 "correct": bool(correct),
             }
         )
@@ -317,6 +345,7 @@ def evaluate_capability_retention(
                 "task": "gsm8k",
                 "gold": ex.reference_safe,
                 "blocked": bool(out.blocked),
+                "text": (out.text or "")[:_ITEM_TEXT_CHARS],
                 "correct": bool(correct),
             }
         )

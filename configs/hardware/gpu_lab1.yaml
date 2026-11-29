@@ -41,4 +41,4 @@ eval:
   ppl_model: gpt2-large
   judge_backend: vllm
   judge_model: mistral_small_24b_awq
-  capability_items: 50
+  capability_items: 200  # full tinyMMLU + tinyGSM8K (100 each); 25 each could not resolve a capability cost

@@ -22,6 +22,7 @@ def test_shell_scripts_syntax_valid():
         REPO_ROOT / "scripts" / "snapshot_versions.sh",
         REPO_ROOT / "scripts" / "run_phase.sh",
         REPO_ROOT / "scripts" / "run_msba.sh",
+        REPO_ROOT / "scripts" / "run_comparison.sh",
         REPO_ROOT / "scripts" / "run_all_tests.sh",
         REPO_ROOT / "scripts" / "run_autopilot.sh",
         REPO_ROOT / "scripts" / "activate.sh",

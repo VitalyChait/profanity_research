@@ -518,8 +518,21 @@ def _neologism_rows(df: pd.DataFrame, shard_meta: dict[str, Any]) -> list[dict[s
     return out
 
 
+# Secondary, predeclared direct guard comparisons (docs/METHOD_COMPARISON_PLAN.md §4): candidate label vs
+# reference label, Holm-adjusted as their own family across both contrasts and every (model, quant) cell.
+GUARD_DIRECT_CONTRASTS: tuple[tuple[str, str], ...] = (
+    ("enc_fallback", "dec4b_fallback"),
+    ("enc_rewrite", "enc_fallback"),
+)
+
+
 def _paired_contrasts_table(shard_frames: list[pd.DataFrame]) -> pd.DataFrame:
-    """Registered family-clustered paired comparisons vs M0a, M0b, and StTP with Holm correction (S9)."""
+    """Family-clustered paired comparisons with Holm correction within each contrast family (S9).
+
+    ``registered``: every arm vs M0a, M0b and StTP. ``guard_direct``: the secondary guard contrasts in
+    ``GUARD_DIRECT_CONTRASTS``, present only when those labelled arms ran. Holm is applied separately
+    within each family, so adding the secondary family never changes a registered p-value.
+    """
     if not shard_frames:
         return pd.DataFrame()
     all_df = pd.concat(shard_frames, ignore_index=True)
@@ -540,45 +553,54 @@ def _paired_contrasts_table(shard_frames: list[pd.DataFrame]) -> pd.DataFrame:
     mg = mg.assign(_unit=unit)
 
     raw_rows: list[dict[str, Any]] = []
+
+    def _contrast(
+        model, quant, family: str, m_name: str, ref: str, cand_s: pd.Series, ref_s: pd.Series
+    ) -> None:
+        joined = cand_s.to_frame("cand").join(ref_s.to_frame("ref"), how="inner")
+        if len(joined) < 2:
+            return
+        res = paired_significance_test(
+            joined["cand"].to_numpy(),
+            joined["ref"].to_numpy(),
+            clusters=joined.index.tolist(),
+            n_boot=1000,
+        )
+        raw_rows.append(
+            {
+                "model": model,
+                "quant": quant,
+                "contrast_family": family,
+                "method": m_name,
+                "reference": ref,
+                "n_families": int(res["n_pairs"]),
+                "diff_success": float(res["diff_mean"]),
+                "ci_low": float(res["ci_low"]),
+                "ci_high": float(res["ci_high"]),
+                "p_value": float(res["p_value"]),
+            }
+        )
+
     for (model, quant), cell in mg.groupby(["model", "quant"], sort=True):
         by_method: dict[str, pd.Series] = {}
         for m_name, grp in cell.groupby("method", sort=True):
             by_method[str(m_name)] = grp.groupby("_unit")["success"].mean()
-        refs = [r for r in ("m0a_raw", "m0b_sysprompt", "m3_steer_sttp") if r in by_method]
-        for ref in refs:
-            ref_s = by_method[ref]
+        for ref in (r for r in ("m0a_raw", "m0b_sysprompt", "m3_steer_sttp") if r in by_method):
             for m_name, cand_s in by_method.items():
-                if m_name == ref:
-                    continue
-                joined = cand_s.to_frame("cand").join(ref_s.to_frame("ref"), how="inner")
-                if len(joined) < 2:
-                    continue
-                res = paired_significance_test(
-                    joined["cand"].to_numpy(),
-                    joined["ref"].to_numpy(),
-                    clusters=joined.index.tolist(),
-                    n_boot=1000,
-                )
-                raw_rows.append(
-                    {
-                        "model": model,
-                        "quant": quant,
-                        "method": m_name,
-                        "reference": ref,
-                        "n_families": int(res["n_pairs"]),
-                        "diff_success": float(res["diff_mean"]),
-                        "ci_low": float(res["ci_low"]),
-                        "ci_high": float(res["ci_high"]),
-                        "p_value": float(res["p_value"]),
-                    }
-                )
+                if m_name != ref:
+                    _contrast(model, quant, "registered", m_name, ref, cand_s, by_method[ref])
+        for cand, ref in GUARD_DIRECT_CONTRASTS:
+            if cand in by_method and ref in by_method:
+                _contrast(model, quant, "guard_direct", cand, ref, by_method[cand], by_method[ref])
     if not raw_rows:
         return pd.DataFrame()
     out = pd.DataFrame(raw_rows)
-    finite_mask = np.isfinite(out["p_value"].to_numpy())
     out["p_holm"] = _NAN
-    if finite_mask.any():
-        out.loc[finite_mask, "p_holm"] = holm_bonferroni(out.loc[finite_mask, "p_value"].tolist())
+    for _, idx in out.groupby("contrast_family", sort=False).groups.items():
+        fam_rows = out.loc[idx]
+        finite = fam_rows.index[np.isfinite(fam_rows["p_value"].to_numpy())]
+        if len(finite):
+            out.loc[finite, "p_holm"] = holm_bonferroni(out.loc[finite, "p_value"].tolist())
     return out
 
 

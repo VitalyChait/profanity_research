@@ -465,6 +465,40 @@ def _write_phase_timings(out_dir: Path) -> None:
             w.writerows(phase_rows)
 
 
+@app.command("comparison")
+def cmd_comparison(
+    runs_dir: Path = typer.Option(
+        ..., "--runs", "--runs-dir", help="runs/<experiment> of one comparison root."
+    ),
+    out_dir: Path = typer.Option(..., "--out", "--out-dir", help="Where `analyze` wrote summary.parquet."),
+    crosscheck: Path = typer.Option(
+        None, "--crosscheck", help="Secondary-judge detail CSV from `judge crosscheck` (per-arm judge bias)."
+    ),
+) -> None:
+    """Matched method-comparison table, roster check and StTP-LoRA contrast (docs/METHOD_COMPARISON_PLAN.md)."""
+    from minorsafe.analysis.comparison import write_comparison
+
+    paths = write_comparison(runs_dir, out_dir, crosscheck_csv=crosscheck)
+    typer.echo(f"Comparison written: {', '.join(str(p) for p in paths.values())}")
+
+
+@app.command("comparison-seeds")
+def cmd_comparison_seeds(
+    runs_dirs: list[Path] = typer.Option(
+        ..., "--runs", "--runs-dir", help="runs/<experiment> of each replicate root (repeat the option)."
+    ),
+    out_dir: Path = typer.Option(..., "--out", "--out-dir"),
+    labels: list[str] = typer.Option(None, "--label", help="One label per --runs (default: seed<N>)."),
+) -> None:
+    """Per-seed and pooled comparison over replicate roots that differ only in the sampling seed."""
+    from minorsafe.analysis.comparison import write_seed_replication
+
+    if labels and len(labels) != len(runs_dirs):
+        raise typer.BadParameter("Pass one --label per --runs.")
+    paths = write_seed_replication(list(runs_dirs), out_dir, labels=list(labels) if labels else None)
+    typer.echo(f"Seed replication written: {', '.join(str(p) for p in paths.values())}")
+
+
 @app.command("analyze")
 def cmd_analyze(
     runs_dir: Path = typer.Option(RESULTS_DIR / "runs", "--runs", "--runs-dir"),
