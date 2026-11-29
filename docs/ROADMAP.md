@@ -63,7 +63,13 @@ Open items:
 - **Paper corrections from checking it against the code:**
   - The StTP sweep used proxy metrics (M5); now stated in methods and limitations.
   - Phi-4 agreement is now computed on the paper's success rule.
-- **Concurrent review.** `issues_found.md` has an in-progress "submission risk review" not written by this session; its H1 runtime comparator and encoder-checkpoint items are not yet checked against the paper.
+- **Audit (`repo_and_paper_audit.md`) applied in `1c9beac`.** Each claim was verified first.
+  - Paper fixes P1–P10 are done.
+  - The registered Holm family is deduplicated (S1): 30 tests, not 36. Analyses were re-run and re-archived; 669 files are checksum-identical on lab2.
+  - Refusal-rule sensitivity (E1): under the judge's own flag, H1 on Qwen becomes unresolved; the paper says so.
+  - E2, E4, E5 and S2 are stated as limitations.
+  - The method bugs (M-A to M-D) and evaluation bugs (E1–E3) are for after Dec 4; changing them now would change results mid-write.
+  - Still open from the earlier review note: "H1 runtime comparator" and "encoder checkpoint" (no detail was ever written for either).
 
 | Day | Server (lab1) | Analysis and writing | Done when |
 |---|---|---|---|
