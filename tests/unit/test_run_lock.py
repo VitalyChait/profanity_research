@@ -103,6 +103,24 @@ def test_new_gpu_reservation_respects_existing_checkout_lock(tmp_path, monkeypat
             pytest.fail("A worker was admitted while the legacy lock was held")
 
 
+def test_host_gpu_leases_coordinate_across_checkouts(tmp_path, monkeypatch):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    monkeypatch.setenv("MINORSAFE_GPU_LOCK_DIR", str(shared))
+    monkeypatch.setattr(hw, "_gpu_uuid_map", lambda: {"GPU-a0": 0, "GPU-a1": 1})
+    with hw.reserve_gpu_runs([{0}, {1}], phase="paired", repo_root=tmp_path / "first") as leases:
+        with pytest.raises(RuntimeError, match="GPU 0 .*reserved"):
+            with hw.acquire_gpu_run_lock({0}, phase="other", repo_root=tmp_path / "second"):
+                pytest.fail("Host GPU 0 is reserved")
+        leases[0].close()
+        with hw.acquire_gpu_run_lock({0}, phase="other", repo_root=tmp_path / "second"):
+            with pytest.raises(RuntimeError, match="GPU 1 .*reserved"):
+                with hw.acquire_gpu_run_lock({1}, phase="other", repo_root=tmp_path / "second"):
+                    pytest.fail("Host GPU 1 is still reserved")
+    with hw.acquire_gpu_run_lock({1}, phase="other", repo_root=tmp_path / "second"):
+        pass
+
+
 def test_default_lock_path(monkeypatch, tmp_path: Path):
     monkeypatch.delenv("SLURM_JOB_ID", raising=False)
     assert default_lock_path(tmp_path) == tmp_path / ".minorsafe.lock"

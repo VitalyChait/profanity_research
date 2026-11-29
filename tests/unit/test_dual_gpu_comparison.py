@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
 from minorsafe.analysis.comparison import ARM_ORDER
+from minorsafe.hardware import acquire_gpu_run_lock
 from minorsafe.runner import shards
 from minorsafe.utils import REPO_ROOT
 
@@ -59,10 +62,35 @@ def _write_scored_block(root: Path, model: str) -> list[Path]:
 def test_parallel_launch_keeps_worker_outputs_and_publishes_only_valid_shards(tmp_path):
     scripts_dir = tmp_path / "scripts"
     scripts_dir.mkdir()
-    for name in ("run_comparison.sh", "publish_comparison.py"):
+    for name in ("run_comparison.sh", "publish_comparison.py", "env_sandbox.sh"):
         shutil.copy2(REPO_ROOT / "scripts" / name, scripts_dir / name)
+    shutil.copy2(REPO_ROOT / "scripts" / "launch_comparison.py", scripts_dir / "comparison_supervisor.py")
+    (scripts_dir / "launch_comparison.py").write_text(
+        """from pathlib import Path
+import comparison_supervisor as supervisor
+from minorsafe import hardware
+hardware.REPO_ROOT = Path.cwd()
+supervisor._verify_inputs = lambda *args: "frozen"
+supervisor._CUDA_PROBE = "import os, sys; assert os.environ['CUDA_VISIBLE_DEVICES'] == sys.argv[1]"
+supervisor.main()
+"""
+    )
     nvidia_smi = tmp_path / "nvidia-smi"
-    nvidia_smi.write_text('#!/usr/bin/env bash\ncase "$2" in 0) echo GPU-a0 ;; 1) echo GPU-a1 ;; esac\n')
+    nvidia_smi.write_text(
+        """#!/usr/bin/env bash
+case "$1" in
+  -i) case "$2" in 0) echo GPU-a0 ;; 1) echo GPU-a1 ;; esac ;;
+  --query-gpu=index,gpu_uuid) printf '0, GPU-a0\n1, GPU-a1\n' ;;
+  --query-gpu=index,name,*) printf '0, RTX 6000 Ada, 49152, 10, 0, 32\n1, RTX 6000 Ada, 49152, 10, 0, 32\n' ;;
+  --query-compute-apps*)
+    case "${TEST_OCCUPANCY:-}" in
+      busy) echo 'GPU-a1, 4242, other-agent, 12000' ;;
+      unknown) echo 'NVML unavailable' >&2; exit 5 ;;
+    esac ;;
+  *) exit 12 ;;
+esac
+"""
+    )
     nvidia_smi.chmod(0o755)
     (scripts_dir / "run_phase.sh").write_text(
         """#!/usr/bin/env bash
@@ -82,7 +110,17 @@ for ((i=0; i<100; i++)); do
   sleep .03
 done
 [[ -e "${SYNC_DIR}/${other}" ]]
+[[ "${MINORSAFE_EXPECTED_DATA_DIGEST}" == frozen ]]
+"${PYTHON}" -c '
+from pathlib import Path
+from minorsafe.hardware import acquire_gpu_run_lock, visible_gpu_indices
+with acquire_gpu_run_lock(visible_gpu_indices(), phase="worker", repo_root=Path.cwd()):
+    pass
+'
 if [[ "${FAIL_WORKER}" == "${CUDA_VISIBLE_DEVICES}" ]]; then exit 17; fi
+if [[ "${HOLD_SECOND:-0}" == 1 && "${CUDA_VISIBLE_DEVICES}" == GPU-a1 ]]; then
+  while [[ ! -e "${SYNC_DIR}/finish" ]]; do sleep .03; done
+fi
 """
     )
     root = tmp_path / "results" / "method_comparison_test_v1_dual"
@@ -90,7 +128,11 @@ if [[ "${FAIL_WORKER}" == "${CUDA_VISIBLE_DEVICES}" ]]; then exit 17; fi
         dirs = _write_scored_block(root, model)
     missing = dirs[0] / shards.RESPONSES
     original = missing.read_bytes()
-    env = {k: v for k, v in os.environ.items() if k not in ("COMPARISON_TAG", "SLURM_JOB_ID")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("COMPARISON_TAG", "SLURM_JOB_ID", "MINORSAFE_GPU_LOCK_DIR")
+    }
     env.update(
         PATH=f"{tmp_path}:{os.environ['PATH']}",
         PYTHON=sys.executable,
@@ -114,8 +156,22 @@ if [[ "${FAIL_WORKER}" == "${CUDA_VISIBLE_DEVICES}" ]]; then exit 17; fi
 
     denied = launch(CUDA_VISIBLE_DEVICES="0")
     assert denied.returncode == 2 and "outside the inherited" in denied.stderr
+    busy = launch(TEST_OCCUPANCY="busy")
+    assert busy.returncode == 1 and "WARNING: GPU 1" in busy.stderr and "pid=4242" in busy.stderr
+    assert not list(tmp_path.glob("GPU-*"))
+    assert not list((tmp_path / ".minorsafe.locks").glob("gpu_*.lock"))
+
+    unknown = launch(TEST_OCCUPANCY="unknown")
+    assert unknown.returncode == 1 and "GPU process usage could not be verified" in unknown.stderr
+    assert not list(tmp_path.glob("GPU-*"))
+
+    with acquire_gpu_run_lock({1}, phase="other job", repo_root=tmp_path):
+        reserved = launch()
+        assert reserved.returncode == 1 and "WARNING: GPU 1 is taken" in reserved.stderr
+    assert not list(tmp_path.glob("GPU-*"))
+
     failed = launch(fail_worker="GPU-a1")
-    assert failed.returncode == 1 and "llama32_1b failed with exit 17" in failed.stderr
+    assert failed.returncode == 1 and "llama32_1b failed with exit 17" in failed.stderr, failed.stderr
     assert not (root / "runs").exists()
     assert all((root / "workers" / model / "logs" / "started").exists() for model in MODELS)
 
@@ -125,9 +181,58 @@ if [[ "${FAIL_WORKER}" == "${CUDA_VISIBLE_DEVICES}" ]]; then exit 17; fi
     assert not (root / "runs").exists()
     missing.write_bytes(original)
 
-    ok = launch()
-    assert ok.returncode == 0, ok.stderr
+    for marker in tmp_path.glob("GPU-*"):
+        marker.unlink()
+    process = subprocess.Popen(
+        ["bash", str(scripts_dir / "run_comparison.sh"), "test", "gpu_lab1"],
+        env={**env, "FAIL_WORKER": "", "HOLD_SECOND": "1"},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    locks = tmp_path / ".minorsafe.locks"
+    try:
+        deadline = time.monotonic() + 20
+        while (
+            (not (tmp_path / "GPU-a1").exists() or (locks / "gpu_0.lock").exists())
+            and process.poll() is None
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.03)
+        assert process.poll() is None
+        assert (locks / "gpu_1.lock").exists()
+        with acquire_gpu_run_lock({0}, phase="other user", repo_root=tmp_path):
+            with pytest.raises(RuntimeError, match="GPU 1 is taken"):
+                with acquire_gpu_run_lock({1}, phase="other user", repo_root=tmp_path):
+                    pytest.fail("The second worker is still running")
+        assert not (root / "runs").exists()
+    finally:
+        (tmp_path / "finish").touch()
+        output, error = process.communicate(timeout=30)
+    assert process.returncode == 0, error
+    assert "GPU 0 reservation released" in output and "GPU 1 reservation released" in output
+    assert not list(locks.glob("gpu_*.lock"))
     admitted, rejected = shards.load_shards(root / "runs" / "main_grid")
     assert not rejected
     assert len(admitted) == 2 * len(ARM_ORDER)
     assert missing.exists()  # Checkpoints remain in the worker directory.
+
+
+def test_cache_preflight_rejects_a_partially_cached_weight_index(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts"))
+    from launch_comparison import _cached_weights
+
+    def local_snapshot(repo_id, *, revision, local_files_only):
+        assert (repo_id, revision, local_files_only) == ("org/model", "pinned", True)
+        return str(tmp_path)
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", local_snapshot)
+    (tmp_path / "config.json").write_text("{}")
+    (tmp_path / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": {"layer1": "first.safetensors", "layer2": "second.safetensors"}})
+    )
+    (tmp_path / "first.safetensors").write_text("fixture")
+    with pytest.raises(ValueError, match="incomplete checkpoint"):
+        _cached_weights("org/model", "pinned")
+    (tmp_path / "second.safetensors").write_text("fixture")
+    _cached_weights("org/model", "pinned")

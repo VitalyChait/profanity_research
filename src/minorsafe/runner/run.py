@@ -228,6 +228,7 @@ def run_experiment(
             max_idle_mem_mb=1024 if profile.shared_host else 500,
             gpu_indices=gpu_indices,
             shared_host=profile.shared_host,
+            require_gpu_monitor=profile.shared_host,
         )
         if not excl.exclusive:
             raise RuntimeError(f"Server/GPU is not exclusive: {'; '.join(excl.reasons)}")
@@ -246,6 +247,12 @@ def run_experiment(
 
     all_examples = load_examples(proc_dir / "examples.parquet")
     all_pairs = load_pairs(proc_dir / "pairs.parquet")
+    if expected_digest := os.environ.get("MINORSAFE_EXPECTED_DATA_DIGEST"):
+        if (
+            data_digest != expected_digest
+            or ensure_dataset(base_data_dir, strict=True).data_digest != expected_digest
+        ):
+            raise RuntimeError("The frozen corpus changed after comparison preflight.")
 
     if exp.eval_set == "multiturn_drift":
         eval_pool = build_multiturn_drift_dialogues()

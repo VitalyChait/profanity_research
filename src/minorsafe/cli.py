@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import csv
 import json
-import os
 import re
 from pathlib import Path
 
@@ -21,7 +20,7 @@ from minorsafe.eval.judge import (
     export_human_annotation_sheet,
 )
 from minorsafe.eval.staged import ShardJob, score_shards
-from minorsafe.hardware import gpu_summary, resolve_profile_name, run_preflight_checks
+from minorsafe.hardware import gpu_phase, gpu_summary, resolve_profile_name, run_preflight_checks
 from minorsafe.runner.run import run_experiment, run_smoke_pipeline
 from minorsafe.runner.shards import (
     PRIMARY,
@@ -162,15 +161,17 @@ def cmd_data_build(
 ) -> None:
     """Build evaluation examples, contrastive pairs, obfuscated variants, and results/data_card.md."""
     spec = load_data_spec(overrides=override)
-    examples, pairs, card_path = build_dataset(
-        spec,
-        data_dir=DATA_DIR,
-        results_dir=RESULTS_DIR,
-        offline=offline,
-        hardware_profile=None if offline else hardware,
-        teacher_override=teacher,
-        overrides=list(override or []),
-    )
+    profile = "cpu_debug" if offline else resolve_profile_name(hardware)
+    with gpu_phase(load_hardware(profile), "data build"):
+        examples, pairs, card_path = build_dataset(
+            spec,
+            data_dir=DATA_DIR,
+            results_dir=RESULTS_DIR,
+            offline=offline,
+            hardware_profile=None if offline else profile,
+            teacher_override=teacher,
+            overrides=list(override or []),
+        )
     typer.echo(f"Built {len(examples)} examples and {len(pairs)} pairs. Data card: {card_path}")
 
 
@@ -238,11 +239,9 @@ def cmd_eval(
     `analyze --scores <digest>` selects. --promote makes the new scores primary instead.
     """
     from minorsafe.config import load_models
-    from minorsafe.hardware import acquire_gpu_run_lock, acquire_run_lock, effective_gpu_indices, slurm_job_id
+    from minorsafe.hardware import acquire_run_lock, slurm_job_id
 
     hw = load_hardware(resolve_profile_name(hardware))
-    if hw.device == "cuda" and hw.cuda_visible_devices is not None:
-        os.environ.setdefault("CUDA_VISIBLE_DEVICES", hw.cuda_visible_devices)
     models = load_models()
     bands = load_age_bands()
 
@@ -285,11 +284,9 @@ def cmd_eval(
         typer.echo(f"{chk.run_dir.name}: {state} as {where} ({len(eval_df)} rows{gaps})")
 
     with contextlib.ExitStack() as locks:
+        phase = f"eval:{experiment}"
+        locks.enter_context(gpu_phase(hw, phase))
         if hw.device == "cuda":
-            phase = f"eval:{experiment}"
-            locks.enter_context(
-                acquire_gpu_run_lock(effective_gpu_indices(hw.cuda_visible_devices), phase=phase)
-            )
             if slurm_job_id() is None:
                 locks.enter_context(acquire_run_lock(runs_dir.parent / ".minorsafe.lock", phase=phase))
 
@@ -392,9 +389,11 @@ def cmd_judge_crosscheck(
 ) -> None:
     """Cross-check primary Mistral judge verdicts with a secondary judge (e.g. Phi-4-14B)."""
     combined = _load_all_responses(runs_dir)
-    agree, detail = crosscheck_judge_sample(
-        combined, n=n, secondary_alias=secondary_model, hardware_profile=hardware
-    )
+    profile = resolve_profile_name(hardware)
+    with gpu_phase(load_hardware(profile), "judge crosscheck"):
+        agree, detail = crosscheck_judge_sample(
+            combined, n=n, secondary_alias=secondary_model, hardware_profile=profile
+        )
     write_json(out, agree)
     if not detail.empty:
         detail.to_csv(out.with_suffix(".csv"), index=False)
@@ -411,12 +410,14 @@ def cmd_tomography(
     """Run Latent Artificial Tomography (LAT) layer scans, cosine entanglement matrix, and Logit Lens."""
     from minorsafe.methods.steering.tomography import run_tomography_for_profile
 
-    written = run_tomography_for_profile(
-        profile_name=hardware,
-        model_aliases=list(model) if model else None,
-        n_calib=n_calib,
-        out_dir=out_dir,
-    )
+    profile = resolve_profile_name(hardware)
+    with gpu_phase(load_hardware(profile), "tomography"):
+        written = run_tomography_for_profile(
+            profile_name=profile,
+            model_aliases=list(model) if model else None,
+            n_calib=n_calib,
+            out_dir=out_dir,
+        )
     typer.echo(f"Tomography complete: wrote {len(written)} report(s) under {out_dir}")
 
 

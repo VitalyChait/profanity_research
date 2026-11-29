@@ -38,6 +38,11 @@ def publish(root: Path, stage: str, models: list[str]) -> Path:
         destination = root / "runs"
         if destination.exists():
             raise FileExistsError(f"{destination} already exists. Pick a new COMPARISON_TAG.")
+        needed = sum(
+            file.stat().st_size for source in sources.values() for file in source.rglob("*") if file.is_file()
+        )
+        if shutil.disk_usage(root).free < needed:
+            raise OSError(f"Insufficient disk space to publish the validated shards in {root}.")
         with tempfile.TemporaryDirectory(prefix=".publish-", dir=root) as tmp:
             staged = Path(tmp) / "runs"
             (staged / experiment).mkdir(parents=True)

@@ -15,9 +15,9 @@ set -euo pipefail
 #   preflight [profile]          Run `minorsafe preflight` on the remote host
 #   test-all [profile] [flags]   Sync and execute full local/GPU verification suite (`run_all_tests.sh`)
 #   autopilot [profile] [flags]  Sync, validate setup/preflight/HF gates, then launch full unattended sequence in background
-#   run <phase> [profile] [--detach]
+#   run <phase> [profile] [--detach] [--no-sync]
 #                                phase may also be comparison_<dev|test|ext|crosscheck|latency>[_<model>] (scripts/run_comparison.sh)
-#                                Sync and execute a phase via scripts/run_phase.sh (optionally in tmux/nohup)
+#                                Sync and execute a phase, or use the deployed checkout with --no-sync
 #   stop                         Stop MinorSafe tmux sessions/processes running inside REMOTE_DIR and clear locks
 #                                (other folders' runs and unrelated vLLM workers are never touched)
 #   reset [--wipe-data]          Stop remote jobs and wipe stale runs/tomography/pilot. data/processed (the frozen
@@ -97,7 +97,7 @@ if command -v git >/dev/null 2>&1 && [[ -d "${REPO_ROOT}/.git" ]]; then
 fi
 
 CLI_OVERRIDES=()
-for _var in REQUIRE_EXCLUSIVE MAX_IDLE_GPU_MEM_MB MAX_IDLE_GPU_UTIL_PCT REMOTE_PROFILE VPN_CHECK_TIMEOUT; do
+for _var in REQUIRE_EXCLUSIVE MAX_IDLE_GPU_MEM_MB MAX_IDLE_GPU_UTIL_PCT REMOTE_PROFILE VPN_CHECK_TIMEOUT COMPARISON_GPUS MINORSAFE_GPU_LOCK_DIR; do
     if [[ -n "${!_var+set}" ]]; then
         CLI_OVERRIDES+=("${_var}=${!_var}")
     fi
@@ -330,9 +330,10 @@ pull_remote_logs() {
 # Build safe remote env exports without passing secrets on any remote command line (H7)
 remote_env_prefix() {
     local prof="${1:-${REMOTE_PROFILE:-auto}}"
+    local dual="${2:-0}" no_sync="${3:-0}"
     local parts="export PYTHONNOUSERSITE=1 UV_NO_MODIFY_PATH=1 TOKENIZERS_PARALLELISM=false"
     local vis_gpus="${CUDA_VISIBLE_DEVICES:-${REMOTE_CUDA_VISIBLE_DEVICES:-}}"
-    if [[ -z "${vis_gpus}" ]] && [[ -f "${REPO_ROOT}/configs/hardware/${prof}.yaml" ]]; then
+    if [[ "${dual}" == "0" && -z "${vis_gpus}" && -f "${REPO_ROOT}/configs/hardware/${prof}.yaml" ]]; then
         vis_gpus="$(sed -n 's/^cuda_visible_devices:[[:space:]]*["'\'']*\([^"'\''# ]*\).*/\1/p' "${REPO_ROOT}/configs/hardware/${prof}.yaml" | head -n 1)"
     fi
     if [[ -n "${vis_gpus}" ]]; then
@@ -341,10 +342,13 @@ remote_env_prefix() {
     if [[ -n "${HF_HOME:-}" ]]; then
         parts+=" HF_HOME=$(printf '%q' "${HF_HOME}")"
     fi
+    if [[ -n "${MINORSAFE_GPU_LOCK_DIR:-}" ]]; then
+        parts+=" MINORSAFE_GPU_LOCK_DIR=$(printf '%q' "${MINORSAFE_GPU_LOCK_DIR}")"
+    fi
     if [[ "${REQUIRE_EXCLUSIVE}" == "0" ]]; then
         parts+=" MINORSAFE_ALLOW_BUSY=1"
     fi
-    if [[ -n "${HF_TOKEN:-}" ]]; then
+    if [[ "${no_sync}" == "0" && -n "${HF_TOKEN:-}" ]]; then
         parts+="; if [ -f ~/.cache/minorsafe/.hf_token.env ]; then . ~/.cache/minorsafe/.hf_token.env && rm -f ~/.cache/minorsafe/.hf_token.env; fi"
     fi
     echo "${parts};"
@@ -528,42 +532,74 @@ EOF
 
     run)
         PHASE="${1:-}"
-        if [[ -z "${PHASE}" ]]; then
-            echo "Usage: bash scripts/remote.sh run <phase> [profile] [--detach]" >&2
+        if [[ ! "${PHASE}" =~ ^[a-z0-9_]+$ ]]; then
+            echo "Usage: bash scripts/remote.sh run <phase> [profile] [--detach] [--no-sync]" >&2
             exit 1
         fi
         shift
         RUN_PROFILE="${REMOTE_PROFILE}"
         DETACH_MODE="${DETACH:-0}"
+        NO_SYNC=0
         while [[ $# -gt 0 ]]; do
             case "$1" in
                 --detach) DETACH_MODE="1" ;;
+                --no-sync) NO_SYNC=1 ;;
                 *) RUN_PROFILE="$1" ;;
             esac
             shift
         done
-        run_rsync_push
-        stage_remote_hf_token
-        ENV_PRE="$(remote_env_prefix "${RUN_PROFILE}")"
+        if [[ ! "${RUN_PROFILE}" =~ ^[a-z0-9_]+$ ]]; then
+            echo "[remote] ERROR: Invalid hardware profile '${RUN_PROFILE}'." >&2
+            exit 2
+        fi
+        CMP_STAGE=""
+        CMP_MODEL=""
+        DUAL=0
+        if [[ "${PHASE}" =~ ^comparison_(dev|test|ext|crosscheck|latency)(_([a-z0-9_]+))?$ ]]; then
+            CMP_STAGE="${BASH_REMATCH[1]}"
+            CMP_MODEL="${BASH_REMATCH[3]}"
+        fi
+        if [[ -n "${COMPARISON_GPUS:-}" && -n "${CMP_STAGE}" ]]; then
+            if [[ -n "${CMP_MODEL}" || "${CMP_STAGE}" == crosscheck || "${RUN_PROFILE}" != gpu_lab1 ||
+                  ! "${COMPARISON_GPUS}" =~ ^(0|[1-9][0-9]*),(0|[1-9][0-9]*)$ ||
+                  "${BASH_REMATCH[1]}" == "${BASH_REMATCH[2]}" ]]; then
+                echo "[remote] ERROR: COMPARISON_GPUS requires two distinct indices and a dual GPU comparison stage on gpu_lab1." >&2
+                exit 2
+            fi
+            DUAL=1
+        fi
+        SESSION="minorsafe_${PHASE}"
+        [[ "${DUAL}" == "1" ]] && SESSION+="_dual"
+        if [[ "${NO_SYNC}" == "0" ]]; then
+            if [[ "${DETACH_MODE}" == "1" ]]; then
+                run_ssh "${REMOTE_LIB}"$'\n'"ms_check_not_running '${REMOTE_DIR}' '${SESSION}'"
+            fi
+            run_ssh "${REMOTE_LIB}"$'\n'"if [ -n \"\$(ms_project_pids '${REMOTE_DIR}')\" ]; then echo '[remote] WARNING: Jobs are active in the checkout. Use run --no-sync.' >&2; exit 4; fi"
+            run_rsync_push
+            stage_remote_hf_token
+        fi
+        ENV_PRE="$(remote_env_prefix "${RUN_PROFILE}" "${DUAL}" "${NO_SYNC}")"
         if [[ "${PHASE}" == "msba" ]]; then
             RUN_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_msba.sh '${RUN_PROFILE}'"
-        elif [[ "${PHASE}" =~ ^comparison_(dev|test|ext|crosscheck|latency)(_([a-z0-9_]+))?$ ]]; then
-            # Method comparison (docs/METHOD_COMPARISON_PLAN.md): comparison_dev, comparison_test, or one
-            # backbone with comparison_test_<model>. COMPARISON_TAG picks a new output root and
-            # COMPARISON_COUNT overrides the prompt count (dev 12, test 300).
-            CMP_ENV="export COMPARISON_TAG='${COMPARISON_TAG:-v1}';"
-            [[ -n "${COMPARISON_COUNT:-}" ]] && CMP_ENV+=" export COMPARISON_COUNT='${COMPARISON_COUNT}';"
-            [[ -n "${COMPARISON_SEED:-}" ]] && CMP_ENV+=" export COMPARISON_SEED='${COMPARISON_SEED}';"
-            RUN_CMD="${ENV_PRE} ${CMP_ENV} cd '${REMOTE_DIR}' && bash scripts/run_comparison.sh '${BASH_REMATCH[1]}' '${RUN_PROFILE}' ${BASH_REMATCH[3]}"
+        elif [[ -n "${CMP_STAGE}" ]]; then
+            CMP_ENV=""
+            for var in COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_GPUS; do
+                [[ -n "${!var:-}" ]] && CMP_ENV+=" export ${var}=$(printf '%q' "${!var}");"
+            done
+            REQUIRE_LAUNCHER=""
+            if [[ "${DUAL}" == "1" ]]; then
+                REQUIRE_LAUNCHER="(test -f scripts/launch_comparison.py || { echo '[remote] ERROR: Deploy the updated dual-GPU launcher before running.' >&2; exit 3; }) && "
+            fi
+            RUN_CMD="${ENV_PRE} ${CMP_ENV} cd '${REMOTE_DIR}' && ${REQUIRE_LAUNCHER}bash scripts/run_comparison.sh '${CMP_STAGE}' '${RUN_PROFILE}' ${CMP_MODEL}"
         else
             RUN_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_phase.sh '${PHASE}' '${RUN_PROFILE}'"
         fi
         if [[ "${DETACH_MODE}" == "1" ]]; then
-            SESSION="minorsafe_${PHASE}"
             DETACH_SCRIPT="$(cat <<EOF
 ${REMOTE_LIB}
-mkdir -p '${REMOTE_DIR}/results/logs'
+test -d '${REMOTE_DIR}' || { echo '[remote] ERROR: checkout is missing at ${REMOTE_DIR}.' >&2; exit 3; }
 ms_check_not_running '${REMOTE_DIR}' '${SESSION}' || exit 4
+mkdir -p '${REMOTE_DIR}/results/logs'
 PIDFILE="\$(ms_launch_pidfile '${REMOTE_DIR}' '${SESSION}')"
 if command -v tmux >/dev/null 2>&1; then
     tmux new-session -d -s '${SESSION}' bash -lc $(printf '%q' "${RUN_CMD}")
