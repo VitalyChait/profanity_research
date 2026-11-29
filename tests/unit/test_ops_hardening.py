@@ -169,6 +169,8 @@ def test_preflight_requires_20gb_free_on_cuda(tmp_path: Path, monkeypatch):
     # 10 GiB free -> passes default cpu_debug (5 GB) but must fail default CUDA profile (20 GB).
     monkeypatch.setattr(hw_mod.shutil, "disk_usage", lambda _p: _Usage(free=10 * 1024**3))
     monkeypatch.setattr(hw_mod, "resolve_profile_name", lambda _p: "gpu_lab1")
+    # The host's real model cache must not add download space to the floor under test.
+    monkeypatch.setattr(hw_mod, "estimated_downloads_gb", lambda _specs: (0.0, []))
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
     monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: True)
