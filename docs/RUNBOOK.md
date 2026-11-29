@@ -35,6 +35,8 @@ make remote-pull
 
 `scripts/remote.sh` enforces `.remote.env` gitignore/untracked status and `chmod 600`, checks TCP reachability within `VPN_CHECK_TIMEOUT`, validates server exclusivity (`REQUIRE_EXCLUSIVE=1` aborts if other users or GPU compute apps are active), supports password auth without requiring `sshpass` (via OpenSSH `SSH_ASKPASS_REQUIRE=force`), excludes `.remote.env*`/`.secrets/`/`*.pem`/`*.key` from `rsync`, and writes smart JSONL + ETA logs remotely under `results/logs/`.
 
+**Remote folder safety (O2, `scripts/remote_lib.sh`).** `sync` uses `rsync --delete`, so `REMOTE_DIR` must be a dedicated project folder: an absolute path at least two levels deep that is not your home directory or one of its parents. The first sync writes a `.minorsafe_project` marker into a new or empty folder, or into an existing MinorSafe checkout, and refuses any other non-empty folder. `reset` refuses a folder without the marker. `stop` and `reset` only signal MinorSafe/vLLM processes and `minorsafe_*` tmux sessions whose working directory is inside `REMOTE_DIR`, so runs in other folders and unrelated vLLM workers on a shared account are left alone. `run --detach` and `autopilot` refuse to start while the same launch is still running (they no longer kill it); run `stop` first if you mean to replace it.
+
 ---
 
 ## 1. Manual Activation & Pre-Flight Verification (Directly on Server or Local)
@@ -76,6 +78,17 @@ minorsafe data report      # prints results/data_card.md
 - Writes `data/processed/examples.parquet`, `data/processed/pairs.parquet`, and `results/data_card.md`.
 - **Locked Age Group**: `12–18` (`teen_12_18`, target Flesch-Kincaid grade ≤ 8.0).
 - **Unicode & Emoji Policy**: `NFC` normalization only; all emojis, symbols, and special characters are preserved end to end.
+- **Production acceptance (D7)**: every build records a verdict in `data/processed/build_meta.json` and section 0 of
+  the data card. It checks the teacher, Detoxify filter, label judge, a recorded commit with no local changes, pinned
+  upstream revisions (D9), and the minimums in `configs/data.yaml` (`min_items` per source, `acceptance:`). Production
+  GPU runs refuse a corpus that was not accepted (`MINORSAFE_ACCEPT_STALE_DATA=1` overrides);
+  `minorsafe data status` prints the verdict. Commit before `remote.sh sync`: the remote copy has no `.git`, so sync
+  writes `.minorsafe_source.json` (commit and local-change count) and the build reads it.
+- **Calibration budget (D6)**: `n_calib` is contrastive pairs per target concept from `calib`, in one shared order
+  (`minorsafe.methods.budget`); setup reports record what each method actually trained on.
+- **Disk (O14)**: `run_phase.sh data` runs `minorsafe preflight --data-only`, which checks every mount the build writes
+  to (repo, `data`, `results`, `HF_HOME`, `HF_HUB_CACHE`, `HF_DATASETS_CACHE`) and adds the estimated size of the
+  teacher and judge checkpoints that are not cached yet.
 
 ---
 

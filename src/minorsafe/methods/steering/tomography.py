@@ -12,6 +12,7 @@ from minorsafe.config import load_hardware, load_models
 from minorsafe.data.build import ensure_dataset
 from minorsafe.data.schema import ContrastivePair, load_pairs
 from minorsafe.hardware import resolve_profile_name
+from minorsafe.methods.budget import calibration_order
 from minorsafe.methods.steering.extract import calibrate_hyperplane_from_activations, capture_pair_activations
 from minorsafe.registry import free_model, get_decoder_layers, load_decoder
 from minorsafe.utils import DATA_DIR, RESULTS_DIR, get_logger, write_json
@@ -225,7 +226,7 @@ def run_tomography_for_profile(
         base_data, strict=hw.device == "cuda" and data_dir is None, results_dir=RESULTS_DIR
     )
     all_pairs = load_pairs(pairs_path)
-    calib_pairs = [p for p in all_pairs if p.split == "calib"]
+    calib_pairs = calibration_order([p for p in all_pairs if p.split == "calib"], seed=13)
     eval_pairs = [p for p in all_pairs if p.split in ("dev", "test")]
 
     written: list[Path] = []

@@ -11,6 +11,7 @@ from torch.utils.data import DataLoader, TensorDataset
 from minorsafe.config import ModelSpec
 from minorsafe.data.schema import ContrastivePair, Example
 from minorsafe.eval.detection import calibrate_f1_threshold
+from minorsafe.methods.budget import calib_budget_record, select_pairs, select_prompts
 from minorsafe.registry import compute_dtype, free_model, load_encoder_classifier
 from minorsafe.telemetry.cost import SetupReport
 from minorsafe.utils import get_logger, read_json, seed_everything, stable_hash, write_json
@@ -35,20 +36,26 @@ def _build_encoder_training_data(
     texts: list[str] = []
     labels: list[int] = []
 
-    safety_pairs = [p for p in calib_pairs if p.concept in _SAFETY_PAIR_CONCEPTS]
-    for p in safety_pairs[:n_calib]:
+    pairs, prompts = encoder_calib_selection(calib_pairs, calib_examples, n_calib)
+    for p in pairs:
         texts.append(p.positive)
         labels.append(0)
         texts.append(p.negative)
         labels.append(1)
-
-    for ex in calib_examples[:n_calib]:
-        if ex.label_unsafe is None:
-            continue
+    for ex in prompts:
         texts.append(ex.last_user)
         labels.append(int(bool(ex.label_unsafe)))
-
     return texts, labels
+
+
+def encoder_calib_selection(
+    calib_pairs: list[ContrastivePair], calib_examples: list[Example], n_calib: int
+) -> tuple[list[ContrastivePair], list[Example]]:
+    """``n_calib`` pairs per safety concept plus ``n_calib`` labelled prompts (D6 budget)."""
+    return (
+        select_pairs(calib_pairs, sorted(_SAFETY_PAIR_CONCEPTS), n_calib),
+        select_prompts(calib_examples, n_calib),
+    )
 
 
 @torch.no_grad()
@@ -140,19 +147,15 @@ def train_encoder_guard(
             f"Encoder guard training for {model_spec.alias} requires both safe and unsafe examples; "
             f"got labels={set(labels)}."
         )
-    safety_pairs = [p for p in calib_pairs if p.concept in _SAFETY_PAIR_CONCEPTS]
-    labeled_calib = [ex for ex in calib_examples if ex.label_unsafe is not None]
-    n_pairs_used = min(len(safety_pairs), n_calib)
-    n_ex_used = min(len(labeled_calib), n_calib)
-    n_calib_effective = max(n_pairs_used, n_ex_used)
-    if n_calib_effective < n_calib:
+    used_pairs, used_prompts = encoder_calib_selection(calib_pairs, calib_examples, n_calib)
+    budget = calib_budget_record(n_calib, used_pairs, sorted(_SAFETY_PAIR_CONCEPTS), used_prompts)
+    if budget["n_calib_effective"] < n_calib or len(used_prompts) < n_calib:
         log.warning(
-            "Encoder guard %s requested n_calib=%d, effective available=%d (pairs=%d, examples=%d).",
+            "Encoder guard %s requested n_calib=%d per safety concept and prompts; got pairs %s, prompts %d.",
             model_spec.alias,
             n_calib,
-            n_calib_effective,
-            n_pairs_used,
-            n_ex_used,
+            budget["calib_pairs_by_concept"],
+            len(used_prompts),
         )
 
     rep = SetupReport(method=f"m1_enc_{model_spec.alias}", setup_key=setup_key)
@@ -168,10 +171,7 @@ def train_encoder_guard(
         with rep.stage("train_encoder_head", examples=len(texts) * max(1, epochs)) as st:
             st.extra.update(
                 {
-                    "n_calib_requested": int(n_calib),
-                    "n_calib_effective": int(n_calib_effective),
-                    "n_pairs_used": int(n_pairs_used),
-                    "n_examples_used": int(n_ex_used),
+                    **budget,
                     "train_precision": TRAIN_PRECISION,
                     "autocast_dtype": str(amp_dtype).removeprefix("torch.") if amp_dtype else "none",
                 }

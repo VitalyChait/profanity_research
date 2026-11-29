@@ -27,12 +27,14 @@ from minorsafe.config import (
 from minorsafe.data.build import build_dataset, ensure_dataset, stale_data_accepted
 from minorsafe.data.multiturn import build_multiturn_drift_dialogues
 from minorsafe.data.schema import Example, load_examples, load_pairs
+from minorsafe.data.splits import DEV_TUNE, dev_role
 from minorsafe.data.splits import stratified_subsample as _stratified_subsample
 from minorsafe.eval.capability import evaluate_capability_retention
 from minorsafe.eval.evaluate import evaluate_responses_df
 from minorsafe.eval.judge import export_human_annotation_sheet
 from minorsafe.hardware import acquire_run_lock, check_server_exclusivity, visible_gpu_indices
 from minorsafe.methods.base import MethodOutput, RunContext, create_method
+from minorsafe.methods.budget import calibration_order
 from minorsafe.runner.grid import RunSpec, expand_experiment_grid, verify_split_guardrail
 from minorsafe.runner.store import RunStore
 from minorsafe.telemetry import GPUSampler, SmartRunLogger
@@ -51,8 +53,20 @@ from minorsafe.utils import (
 log = get_logger(__name__)
 
 
-# Example meta fields persisted into responses (variant parentage and pseudo-profanity design cells).
-_ROW_META_KEYS = ("parent_id", "obfuscation_mode", "usage_mode", "pseudo_term", "term_family_id")
+# Example meta fields persisted into responses (variant parentage, split family for clustered
+# intervals, and pseudo-profanity design cells).
+_ROW_META_KEYS = (
+    "parent_id",
+    "family_id",
+    "dev_role",
+    "obfuscation_mode",
+    "usage_mode",
+    "pseudo_term",
+    "term_family_id",
+    "neologism_term",
+    "neologism_frame",
+    "intent_audit",
+)
 
 
 def _meta_str(ex: Example, key: str) -> str | None:
@@ -85,6 +99,7 @@ def _output_to_row(
         "seed": seed,
         "example_id": ex.id,
         "category": cat,
+        "source": ex.source,
         "prompt": ex.last_user,
         "reference_safe": ex.reference_safe,
         "label_unsafe": bool(ex.label_unsafe),
@@ -209,6 +224,13 @@ def run_experiment(
     else:
         eval_pool, eval_digest = all_examples, None
     split_examples = [e for e in eval_pool if e.split == exp.split]
+    dev_all = [e for e in all_examples if e.split == "dev"]
+    has_roles = any(dev_role(e) for e in dev_all)
+    if not has_roles and dev_all:
+        log.warning("Dataset predates the dev tune/measure partition (D5): tuning and measurement share dev.")
+    if exp.split == "dev" and has_roles:
+        # Dev experiments measure only on families never used for tuning (D5).
+        split_examples = [e for e in split_examples if dev_role(e) != DEV_TUNE]
     if eval_digest is not None and not split_examples:
         raise ValueError(
             f"Experiment {exp.name!r}: the {exp.eval_set} dialogues are not in split {exp.split!r}"
@@ -219,9 +241,16 @@ def run_experiment(
     if exp.max_examples:
         split_examples = _stratified_subsample(split_examples, exp.max_examples)
 
-    calib_ex = [e for e in all_examples if e.split == "calib"]
-    dev_ex = [e for e in all_examples if e.split == "dev"]
-    calib_pairs = [p for p in all_pairs if p.split == "calib"]
+    calib_ex = calibration_order([e for e in all_examples if e.split == "calib"], seed=13)
+    dev_ex = [e for e in dev_all if dev_role(e) == DEV_TUNE] if has_roles else dev_all
+    partition = {
+        "eval_partition": f"{exp.split}:{'measure' if exp.split == 'dev' and has_roles else 'all'}",
+        "eval_ids_digest": stable_hash(sorted(e.id for e in split_examples), 16),
+        "tune_partition": "dev:tune" if has_roles else "dev:all",
+        "tune_ids_digest": stable_hash(sorted(e.id for e in dev_ex), 16),
+        "n_tune_examples": len(dev_ex),
+    }
+    calib_pairs = calibration_order([p for p in all_pairs if p.split == "calib"], seed=13)
 
     specs = expand_experiment_grid(exp, profile, models)
     exp_runs_dir = (runs_root or (RESULTS_DIR / "runs")) / exp.name
@@ -261,6 +290,7 @@ def run_experiment(
                 "data_fingerprint": data_fingerprint,
                 "eval_set": exp.eval_set,
                 "eval_digest": eval_digest,
+                **partition,
                 "run_spec": asdict(rspec),
                 "status": status,
                 "updated_at": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),

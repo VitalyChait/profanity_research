@@ -9,15 +9,20 @@ set -euo pipefail
 # Subcommands:
 #   check | users                Verify VPN reachability, user activity (`w`/`ps`), GPU idle status, and exclusivity
 #   setup-ssh-key                Generate (if needed) and install an SSH key onto the remote host
-#   sync                         Rsync code/configs to REMOTE_DIR (never uploads .remote.env or secrets)
+#   sync                         Rsync code/configs to REMOTE_DIR (never uploads .remote.env or secrets). Uses
+#                                --delete, so REMOTE_DIR must be a dedicated project folder (marker guard, O2)
 #   setup                        Sync repo, bootstrap .venv + GPU deps, and run remote preflight
 #   preflight [profile]          Run `minorsafe preflight` on the remote host
 #   test-all [profile] [flags]   Sync and execute full local/GPU verification suite (`run_all_tests.sh`)
 #   autopilot [profile] [flags]  Sync, validate setup/preflight/HF gates, then launch full unattended sequence in background
 #   run <phase> [profile] [--detach]
 #                                Sync and execute a phase via scripts/run_phase.sh (optionally in tmux/nohup)
-#   stop                         Stop running remote MinorSafe tmux sessions/processes and clear locks
+#   stop                         Stop MinorSafe tmux sessions/processes running inside REMOTE_DIR and clear locks
+#                                (other folders' runs and unrelated vLLM workers are never touched)
 #   reset [--keep-data]          Stop remote jobs and wipe stale runs/tomography/pilot (and data/processed)
+#
+# Safety rules live in scripts/remote_lib.sh (O2): path validation, the .minorsafe_project marker,
+# owned-process matching and the duplicate-launch check.
 #   status                       Show remote live status, autopilot state, GPU utilization, and log tail
 #   logs                         Stream remote results/logs/latest.log
 #   pull                         Rsync results/ back from the remote server (excluding weights)
@@ -75,6 +80,12 @@ if [[ -z "${REMOTE_HOME:-}" ]]; then
     fi
 fi
 REMOTE_DIR="${REMOTE_DIR:-${REMOTE_HOME}/profanity_research}"
+# shellcheck source=scripts/remote_lib.sh
+source "${REPO_ROOT}/scripts/remote_lib.sh"
+ms_check_dir_path "${REMOTE_DIR}" "${REMOTE_HOME}" || exit 1
+REMOTE_DIR="${REMOTE_DIR%/}"
+# Remote copy of the safety helpers, comment lines stripped, prepended to remote commands that need them.
+REMOTE_LIB="$(grep -v '^[[:space:]]*#' "${REPO_ROOT}/scripts/remote_lib.sh")"
 HF_HOME="${HF_HOME:-${REMOTE_HOME}/.cache/huggingface}"
 REMOTE_PROFILE="${REMOTE_PROFILE:-auto}"
 VPN_CHECK_TIMEOUT="${VPN_CHECK_TIMEOUT:-5}"
@@ -170,6 +181,25 @@ run_ssh() {
     "${cmd[@]}"
 }
 
+# Record which commit is being synced, and whether the tree has local changes: the remote copy has no .git,
+# so builds and runs read this stamp instead (D7, src/minorsafe/utils.py:source_tree).
+write_source_stamp() {
+    local sha n dirty
+    sha="$(git -C "${REPO_ROOT}" rev-parse HEAD 2>/dev/null || echo unknown)"
+    if n="$(git -C "${REPO_ROOT}" status --porcelain 2>/dev/null | wc -l | tr -d '[:space:]')"; then
+        dirty=$([[ "${n}" == "0" ]] && echo false || echo true)
+    else
+        n=null
+        dirty=null
+    fi
+    [[ "${sha}" == "unknown" ]] && { n=null; dirty=null; }
+    printf '{"git_sha": "%s", "dirty": %s, "dirty_paths": %s, "synced_at": "%s"}\n' \
+        "${sha}" "${dirty}" "${n}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"${REPO_ROOT}/.minorsafe_source.json"
+    if [[ "${dirty}" != "false" ]]; then
+        echo "[remote] Note: syncing ${sha:0:8} with ${n} uncommitted path(s); a build from it cannot be the frozen corpus." >&2
+    fi
+}
+
 run_rsync_push() {
     local cmd=(
         "${AUTH_PREFIX[@]}" rsync -az --delete
@@ -187,6 +217,7 @@ run_rsync_push() {
         --exclude='id_rsa*'
         --exclude=.minorsafe.lock
         --exclude=.minorsafe.locks
+        --exclude=/.minorsafe_project
         --exclude=/data/
         --exclude=/results/
         --exclude=/models_cache/
@@ -196,13 +227,18 @@ run_rsync_push() {
         "${REPO_ROOT}/" "${REMOTE_TARGET}:${REMOTE_DIR}/"
     )
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
+        echo "[remote] DRY_RUN: source stamp .minorsafe_source.json (commit and local changes)"
+        echo "[remote] DRY_RUN: project-folder guard (adopt) on ${REMOTE_DIR}"
         printf '[remote] DRY_RUN: '
         printf '%q ' "${cmd[@]}"
         echo
         return 0
     fi
     check_vpn_reachable
-    "${AUTH_PREFIX[@]}" ssh "${SSH_OPTS[@]}" "${REMOTE_TARGET}" "mkdir -p '${REMOTE_DIR}'"
+    write_source_stamp
+    # rsync --delete only into a folder that is (or becomes) a marked MinorSafe project folder (O2).
+    "${AUTH_PREFIX[@]}" ssh "${SSH_OPTS[@]}" "${REMOTE_TARGET}" \
+        "${REMOTE_LIB}"$'\n'"ms_project_guard '${REMOTE_DIR}' adopt"
     "${cmd[@]}"
 }
 
@@ -254,30 +290,8 @@ stage_remote_hf_token() {
 }
 
 _remote_stop_cmd() {
-    cat <<EOF
-set +e
-if command -v tmux >/dev/null 2>&1; then
-    for sess in \$(tmux ls -F '#{session_name}' 2>/dev/null | grep -E '^minorsafe_' || true); do
-        tmux kill-session -t "\${sess}" 2>/dev/null || true
-        echo "[remote] Killed tmux session \${sess}"
-    done
-fi
-PATTERN='[r]un_autopilot\.sh|[m]inorsafe\.cli|[r]un_msba\.sh|[r]un_all_tests\.sh|[r]un_phase\.sh|[V]LLM::EngineCore|[v]llm\.worker'
-SELF_PID="\$\$"
-PIDS="\$(pgrep -u "\$(whoami)" -f "\${PATTERN}" 2>/dev/null | grep -vx "\${SELF_PID}" || true)"
-if [ -n "\${PIDS}" ]; then
-    echo "[remote] Stopping PIDs: \${PIDS}"
-    kill -TERM \${PIDS} 2>/dev/null || true
-    sleep 3
-    REM="\$(pgrep -u "\$(whoami)" -f "\${PATTERN}" 2>/dev/null | grep -vx "\${SELF_PID}" || true)"
-    if [ -n "\${REM}" ]; then
-        kill -KILL \${REM} 2>/dev/null || true
-        sleep 1
-    fi
-fi
-rm -f '${REMOTE_DIR}/.minorsafe.lock' '${REMOTE_DIR}/results/logs/autopilot.pid'
-echo "[remote] Remote MinorSafe processes stopped and locks cleared."
-EOF
+    # Only processes and tmux sessions running inside REMOTE_DIR are stopped (O2).
+    printf '%s\nset +e\nms_stop %q\n' "${REMOTE_LIB}" "${REMOTE_DIR}"
 }
 
 case "${SUBCMD}" in
@@ -464,14 +478,18 @@ EOF
         if [[ "${DETACH_MODE}" == "1" ]]; then
             SESSION="minorsafe_${PHASE}"
             DETACH_SCRIPT="$(cat <<EOF
+${REMOTE_LIB}
 mkdir -p '${REMOTE_DIR}/results/logs'
+ms_check_not_running '${REMOTE_DIR}' '${SESSION}' || exit 4
+PIDFILE="\$(ms_launch_pidfile '${REMOTE_DIR}' '${SESSION}')"
 if command -v tmux >/dev/null 2>&1; then
-    tmux kill-session -t '${SESSION}' 2>/dev/null || true
     tmux new-session -d -s '${SESSION}' bash -lc $(printf '%q' "${RUN_CMD}")
+    tmux display-message -p -t '=${SESSION}:' '#{pane_pid}' > "\${PIDFILE}" 2>/dev/null || true
     echo "[remote] Started detached tmux session '${SESSION}'. Monitor with: bash scripts/remote.sh logs"
 else
     setsid nohup bash -lc $(printf '%q' "${RUN_CMD}") > '${REMOTE_DIR}/results/logs/${PHASE}_detached.log' 2>&1 < /dev/null &
     DETACH_PID="\$!"
+    echo "\${DETACH_PID}" > "\${PIDFILE}"
     sleep 1
     kill -0 "\${DETACH_PID}" 2>/dev/null || { echo "[remote] ERROR: Detached process exited immediately." >&2; exit 1; }
     echo "[remote] Started detached PID \${DETACH_PID}. Safe to disconnect; monitor with: bash scripts/remote.sh status"
@@ -509,7 +527,9 @@ EOF
             esac
             shift
         done
-        RESET_CMD="$(_remote_stop_cmd)"
+        # Nothing is stopped or deleted unless REMOTE_DIR already carries the project marker (O2).
+        RESET_CMD="${REMOTE_LIB}"$'\n'"ms_project_guard '${REMOTE_DIR}' require || exit 3"
+        RESET_CMD+=$'\n'"set +e"$'\n'"ms_stop '${REMOTE_DIR}'"
         RESET_CMD+=$'\n'"rm -rf '${REMOTE_DIR}/results/runs' '${REMOTE_DIR}/results/tomography' '${REMOTE_DIR}/results/pilot_archive' '${REMOTE_DIR}/results/REPORT.md' '${REMOTE_DIR}/results/cost_table.csv' '${REMOTE_DIR}/results/summary.parquet' '${REMOTE_DIR}/results/figures' '${REMOTE_DIR}/results/tables'"
         if [[ "${KEEP_DATA}" == "0" ]]; then
             RESET_CMD+=$'\n'"rm -rf '${REMOTE_DIR}/data/processed' '${REMOTE_DIR}/results/data_card.md' '${REMOTE_DIR}/results/data_synth_setup.json'"
@@ -623,8 +643,10 @@ EOF
         fi
 
         LAUNCH_SCRIPT="$(cat <<EOF
+${REMOTE_LIB}
 set -euo pipefail
 mkdir -p '${REMOTE_DIR}/results/logs'
+ms_check_not_running '${REMOTE_DIR}' 'minorsafe_autopilot' || exit 4
 PID_FILE='${REMOTE_DIR}/results/logs/autopilot.pid'
 if [ -f "\${PID_FILE}" ]; then
     OLD_PID="\$(cat "\${PID_FILE}" 2>/dev/null || true)"
@@ -634,7 +656,6 @@ if [ -f "\${PID_FILE}" ]; then
     fi
 fi
 if command -v tmux >/dev/null 2>&1; then
-    tmux kill-session -t 'minorsafe_autopilot' 2>/dev/null || true
     tmux new-session -d -s 'minorsafe_autopilot' bash -lc $(printf '%q' "${AUTO_CMD}")
     echo "[remote] Started detached tmux session 'minorsafe_autopilot'."
 else

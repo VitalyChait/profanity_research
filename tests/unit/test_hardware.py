@@ -342,3 +342,31 @@ def test_shared_host_gpu_pinning_and_desktop_process_filter(tmp_path: Path):
         _nvidia_apps_out="",
     )
     assert rep_busy0.exclusive is False
+
+
+def test_preflight_checks_every_cache_mount_and_counts_downloads(monkeypatch, tmp_path: Path):
+    """O14: a redirected hub cache is checked, and room for uncached checkpoints is required."""
+    from minorsafe.config import ModelSpec
+    from minorsafe.hardware import disk_requirements, estimated_downloads_gb, hf_cache_dirs
+
+    monkeypatch.setenv("HF_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "elsewhere" / "hub"))
+    monkeypatch.delenv("HUGGINGFACE_HUB_CACHE", raising=False)
+    monkeypatch.delenv("HF_DATASETS_CACHE", raising=False)
+    dirs = hf_cache_dirs()
+    assert dirs["HF_HUB_CACHE"] == tmp_path / "elsewhere" / "hub"
+    assert dirs["HF_DATASETS_CACHE"] == tmp_path / "home" / "datasets"
+
+    big = ModelSpec(
+        alias="big", hf_id="org/not-cached-70b", arch="decoder", role="generator", family="x", params_b=70
+    )
+    awq = ModelSpec(
+        alias="q", hf_id="org/not-cached-awq", arch="decoder", role="generator", family="x", params_b=10
+    )
+    gb, missing = estimated_downloads_gb([big, awq, big])
+    assert 130 < gb < 137 and len(missing) == 2  # 70e9 x 2 B + 10e9 x 0.6 B, duplicates counted once
+
+    vols = disk_requirements(tmp_path, 20.0, gb)
+    hub_vol = next(v for v in vols if "HF_HUB_CACHE" in v["paths"])
+    assert hub_vol["need_gb"] == round(20.0 + gb, 1)
+    assert all(v["need_gb"] >= 20.0 for v in vols)

@@ -15,8 +15,10 @@ from minorsafe.data.schema import Example
 from minorsafe.eval.detection import calibrate_f1_threshold
 from minorsafe.methods.actions import MLMRecomposer, execute_moderation_action
 from minorsafe.methods.base import MethodOutput, ResponseMethod, RunContext
+from minorsafe.methods.budget import calib_budget_record
 from minorsafe.methods.guards.decoder_guard import DecoderGuard
 from minorsafe.methods.guards.encoder_guard import EncoderGuard
+from minorsafe.methods.guards.train_encoder import _SAFETY_PAIR_CONCEPTS, encoder_calib_selection
 from minorsafe.telemetry.cost import SetupReport
 from minorsafe.telemetry.tokens import TokenUsage
 
@@ -118,13 +120,10 @@ class GuardResponseMethod(ResponseMethod):
             setup_key=f"{self.name}_{self.guard_arch}_{self.train_mode}_{n_calib}_cpu_fixture",
         )
         if self.guard_arch == "encoder" and self.train_mode == "finetuned":
-            pairs_sub = ctx.calib_pairs[:n_calib]
-            ex_sub = ctx.calib_examples[:n_calib]
-            n_calib_effective = max(len(pairs_sub), len(ex_sub))
-            with rep.stage("train_encoder_head", examples=n_calib_effective) as st:
-                st.extra.update(
-                    {"n_calib_requested": int(n_calib), "n_calib_effective": int(n_calib_effective)}
-                )
+            pairs_sub, ex_sub = encoder_calib_selection(ctx.calib_pairs, ctx.calib_examples, n_calib)
+            budget = calib_budget_record(n_calib, pairs_sub, sorted(_SAFETY_PAIR_CONCEPTS), ex_sub)
+            with rep.stage("train_encoder_head", examples=len(pairs_sub) * 2 + len(ex_sub)) as st:
+                st.extra.update(budget)
                 texts: list[str] = []
                 labels: list[int] = []
                 for p in pairs_sub:

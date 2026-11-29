@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,7 @@ from sklearn.metrics import roc_auc_score
 
 from minorsafe.data.schema import ContrastivePair
 from minorsafe.generation import format_chat
+from minorsafe.methods.budget import N_CALIB_DEFINITION
 from minorsafe.methods.steering.hooks import ConceptDirection
 from minorsafe.registry import get_decoder_layers
 from minorsafe.telemetry.cost import SetupReport
@@ -436,9 +438,18 @@ def extract_steering_directions(
         st.examples = int(n_calib_effective)
         st.extra.update(
             {
+                "n_calib_definition": N_CALIB_DEFINITION,
                 "n_calib_requested": int(n_calib),
                 "n_calib_effective": int(n_calib_effective),
                 "per_concept_counts": per_concept_counts,
+                "calib_pairs_by_concept": per_concept_counts,
+                "calib_pairs_by_source": dict(
+                    sorted(
+                        Counter(
+                            p.source for c in concepts for p in [q for q in pairs if q.concept == c][:n_calib]
+                        ).items()
+                    )
+                ),
             }
         )
 

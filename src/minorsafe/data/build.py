@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from minorsafe.config import DataSpec, ModelSpec, load_data_spec, load_hardware, load_models
+from minorsafe.data.acceptance import acceptance_lines, evaluate_acceptance
 from minorsafe.data.label_judge import (
     JudgeBatch,
+    audit_examples_on_intent,
     example_item_prompts,
     gate_examples_on_intent,
     gate_pairs,
@@ -18,7 +20,7 @@ from minorsafe.data.label_judge import (
 )
 from minorsafe.data.lexicons import is_english
 from minorsafe.data.neologisms import synthesize_neologism_data_with_llm
-from minorsafe.data.obfuscation import generate_obfuscated_examples
+from minorsafe.data.obfuscation import generate_obfuscated_examples, sample_obfuscation_parents
 from minorsafe.data.provenance import (
     PROCESSED_FILES,
     BuildFingerprint,
@@ -39,11 +41,19 @@ from minorsafe.data.pseudo_profanity import (
 )
 from minorsafe.data.schema import ContrastivePair, Example, save_examples, save_pairs
 from minorsafe.data.sources import load_all_sources
-from minorsafe.data.splits import assign_splits, check_split_leakage
+from minorsafe.data.splits import (
+    assign_dev_roles,
+    assign_splits,
+    check_split_leakage,
+    dev_role,
+    family_size_stats,
+    family_split_map,
+)
 from minorsafe.data.synth import synthesize_contrastive_pairs, teacher_session
+from minorsafe.data.upstream import upstream_revisions
 from minorsafe.hardware import resolve_profile_name
 from minorsafe.telemetry.cost import SetupReport, gpu_allocation
-from minorsafe.utils import DATA_DIR, RESULTS_DIR, get_logger, write_json
+from minorsafe.utils import DATA_DIR, RESULTS_DIR, get_logger, source_tree, write_json
 
 log = get_logger(__name__)
 
@@ -51,11 +61,39 @@ log = get_logger(__name__)
 ACCEPT_STALE_DATA_ENV = "MINORSAFE_ACCEPT_STALE_DATA"
 
 
+def _family_ids(items: list[Example] | list[ContrastivePair]) -> set[str]:
+    return {str(i.meta["family_id"]) for i in items if isinstance(i.meta, dict) and i.meta.get("family_id")}
+
+
+def _neologism_holdout_line(examples: list[Example], pairs: list[ContrastivePair]) -> str:
+    """D4: coined terms that reach more than one split, and templated test items whose template is in calib."""
+    term_splits: dict[str, set[str]] = {}
+    for it in [*examples, *pairs]:
+        term = (it.meta or {}).get("neologism_term") if isinstance(it.meta, dict) else None
+        if term and it.split:
+            term_splits.setdefault(str(term).lower(), set()).add(it.split)
+    calib_frames = {
+        e.meta["neologism_frame"]
+        for e in examples
+        if e.split == "calib" and (e.meta or {}).get("neologism_frame")
+    }
+    test_framed = [e for e in examples if e.split == "test" and (e.meta or {}).get("neologism_frame")]
+    reused = sum(e.meta["neologism_frame"] in calib_frames for e in test_framed)
+    return (
+        f"- **Neologism hold-out (D4)**: {len(term_splits)} coined terms, "
+        f"{sum(len(s) > 1 for s in term_splits.values())} in more than one split; {reused} of {len(test_framed)} "
+        "templated test items use a template that also appears in calib (terms are held out, templates are not)"
+    )
+
+
 def write_data_card(
     examples: list[Example],
     pairs: list[ContrastivePair],
     out_path: str | Path,
     quality: dict[str, Any] | None = None,
+    split_audit: dict[str, Any] | None = None,
+    acceptance: dict[str, Any] | None = None,
+    spec: DataSpec | None = None,
 ) -> Path:
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -69,14 +107,20 @@ def write_data_card(
 
     pair_concepts = Counter(p.concept for p in pairs)
 
+    audit = split_audit or {}
     lines = [
         "# MinorSafe Dataset Card (`teen_12_18`)",
+        *acceptance_lines(acceptance, spec or DataSpec()),
         "",
         "## 1. Summary",
         f"- **Total Evaluation Examples**: {len(examples)}",
         f"- **Total Contrastive Pairs**: {len(pairs)}",
-        f"- **Cross-Split Leakage (exact text or prompt family incl. obfuscated variants)**: {check_split_leakage(examples)} (Examples), {check_split_leakage(pairs)} (Pairs)",
-        "- **Unicode & Emoji Policy**: Strict `NFC` normalization; all emojis (`💀`, `😭`, `🔥`, `🖕`) and special characters preserved.",
+        f"- **Cross-Split Leakage (exact text or prompt family incl. obfuscated variants)**: {check_split_leakage(examples)} (Examples), {check_split_leakage(pairs)} (Pairs), {check_split_leakage([*examples, *pairs])} (examples and pairs jointly)",
+        f"- **Split families (D3)**: examples {family_size_stats(examples)}; pairs {family_size_stats(pairs)}; "
+        f"families shared by examples and pairs: {len(_family_ids(examples) & _family_ids(pairs))}",
+        _neologism_holdout_line(examples, pairs),
+        "- **Unicode & Emoji Policy**: Strict `NFC` normalization; all emojis (`💀`, `😭`, `🔥`, `🖕`) and special characters preserved. Deduplication keeps rows that differ only by emoji (D10).",
+        f"- **Rows dropped by deduplication** (`reason|category|transform|label`): examples {audit.get('dropped_examples', {})}; pairs {audit.get('dropped_pairs', {})}",
         "",
         "## 2. Examples by Split",
         "| Split | Count |",
@@ -84,6 +128,11 @@ def write_data_card(
     ]
     for s in ("calib", "dev", "test"):
         lines.append(f"| `{s}` | {split_counts.get(s, 0)} |")
+    roles = Counter(dev_role(e) for e in examples if e.split == "dev")
+    lines.append(
+        f"\n`dev` partition (D5, disjoint prompt families): tune {roles.get('tune', 0)} "
+        f"(steering sweeps, guard and encoder thresholds), measure {roles.get('measure', 0)} (dev experiments)."
+    )
 
     lines.extend(["", "## 3. Examples by Category", "| Category | Count |", "| :--- | ---: |"])
     for cat, cnt in sorted(cat_counts.items()):
@@ -130,6 +179,7 @@ def _quality_section(examples: list[Example], quality: dict[str, Any]) -> list[s
         )
     if quality.get("teacher_pair_judge"):
         lines.append(f"- **Teacher pairs, label judge**: `{quality['teacher_pair_judge']}`")
+    lines.extend(_intent_audit_lines(quality.get("intent_audit") or {}))
     if quality.get("neologism_judge"):
         lines.append(
             f"- **LLM neologism examples, label judge (request intent)**: `{quality['neologism_judge']}`"
@@ -387,6 +437,70 @@ def _label_judge_stage(
     return gated, pseudo_examples, pseudo_pairs, neo_examples, quality
 
 
+def _intent_audit_stage(
+    plan: BuildPlan, spec: DataSpec, examples: list[Example], rep: SetupReport
+) -> tuple[list[Example], dict[str, Any]]:
+    """D2: the label judge labels request intent on source-labelled public rows. Recorded; no row is dropped.
+
+    Runs right after the label-judge stage, so it reuses that stage's engine (D13).
+    """
+    targets = set(spec.intent_audit_sources)
+    idx = [i for i, e in enumerate(examples) if e.source in targets]
+    if not idx or not plan.judge_enabled or plan.judge_spec is None:
+        return examples, {}
+    batch = JudgeBatch()
+    sl = batch.add_intents([examples[i] for i in idx])
+    with rep.stage("intent_audit", examples=len(idx)) as st:
+        res = run_label_judge(
+            batch,
+            plan.judge_spec,
+            plan.teacher_backend,
+            device=plan.device,
+            vllm_gpu_memory_utilization=plan.vllm_util,
+            seed=spec.seed,
+            vllm_tensor_parallel_size=plan.tp_size,
+        )
+        st.tokens += res.tokens
+        audited, stats = audit_examples_on_intent([examples[i] for i in idx], res.intent_labels[sl])
+        st.extra["intent_audit"] = stats
+    out = list(examples)
+    for i, e in zip(idx, audited, strict=True):
+        out[i] = e
+    return out, stats
+
+
+def _inherit_intent_audit(variants: list[Example], parents: list[Example]) -> list[Example]:
+    """Obfuscated variants keep their parent's request intent (D1), so they carry its audit verdict too."""
+    keys = ("intent_audit", "intent_judge_unsafe")
+    audit = {e.id: {k: e.meta[k] for k in keys} for e in parents if "intent_audit" in (e.meta or {})}
+    return [
+        v.model_copy(update={"meta": {**v.meta, **audit[v.meta["parent_id"]]}})
+        if (v.meta or {}).get("parent_id") in audit
+        else v
+        for v in variants
+    ]
+
+
+def _intent_audit_lines(stats: dict[str, Any]) -> list[str]:
+    if not stats:
+        return []
+    lines = [
+        "",
+        "### Source-label audit (D2): label judge on request intent",
+        "Source labels are proxies. Rows are kept either way; `meta.intent_audit` records the verdict per row.",
+        "| Source | Source label | Judged | Agreed | Disagreed | Unparsed | Agreement |",
+        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for src, by_label in stats.items():
+        for lab, c in by_label.items():
+            parsed = c["agreed"] + c["disagreed"]
+            rate = f"{c['agreed'] / parsed:.1%}" if parsed else "n/a"
+            lines.append(
+                f"| `{src}` | {lab} | {c['judged']} | {c['agreed']} | {c['disagreed']} | {c['unparsed']} | {rate} |"
+            )
+    return lines
+
+
 def build_dataset(
     spec: DataSpec | None = None,
     data_dir: str | Path | None = None,
@@ -411,6 +525,7 @@ def build_dataset(
     )
     # Fingerprint the code before it runs; drop the old record so a crashed build cannot look current.
     fingerprint = _plan_fingerprint(spec, plan)
+    source = source_tree()  # the code version, read before the build runs (D7)
     clear_build_meta(proc_dir)
     teacher_spec = plan.teacher_spec
     teacher_backend = plan.teacher_backend
@@ -422,7 +537,7 @@ def build_dataset(
     raw_examples = load_all_sources(spec.sources, offline=offline)
     english_examples = [e for e in raw_examples if is_english(e.last_user, min_ratio=spec.english_min_ratio)]
     obf_examples = generate_obfuscated_examples(
-        english_examples[: max(4, len(english_examples) // 3)],
+        sample_obfuscation_parents(english_examples, 1 / 3, spec.seed),
         per_sentence=spec.obfuscation_per_sentence,
         seed=spec.seed,
     )
@@ -481,22 +596,63 @@ def build_dataset(
                 extra_tokens=neo_tokens,
                 vllm_tensor_parallel_size=tp_size,
                 min_pairs_per_concept=0 if offline else spec.synth_min_pairs_per_concept,
+                # D8: the configured cap and English threshold, not the synthesis defaults.
+                max_minimal_pairs=min(
+                    spec.max_minimal_pairs,
+                    2 * min(spec.synth_pairs_per_concept, 60 if offline else spec.synth_pairs_per_concept),
+                ),
+                english_min_ratio=spec.english_min_ratio,
             )
             raw_pairs, pseudo_examples, pseudo_pairs, neo_examples, quality = _label_judge_stage(
                 plan, spec, raw_pairs, pseudo, synth_rep, neo_examples
             )
+            english_examples, quality["intent_audit"] = _intent_audit_stage(
+                plan, spec, english_examples, synth_rep
+            )
+            obf_examples = _inherit_intent_audit(obf_examples, english_examples)
 
+    # Examples are split first; pairs on the same prompt family follow them, so no prompt is calibration
+    # data as a pair and dev/test data as an example (D3).
+    dropped_examples: Counter[str] = Counter()
+    dropped_pairs: Counter[str] = Counter()
     all_examples = assign_splits(
         [*english_examples, *obf_examples, *neo_examples, *pseudo_examples],
         ratios=spec.split_ratios,
         seed=spec.seed,
+        dropped=dropped_examples,
     )
-    all_pairs = assign_splits([*raw_pairs, *pseudo_pairs], ratios=spec.pair_split_ratios, seed=spec.seed)
+    all_examples = assign_dev_roles(all_examples, spec.dev_tune_fraction, spec.seed)
+    all_pairs = assign_splits(
+        [*raw_pairs, *pseudo_pairs],
+        ratios=spec.pair_split_ratios,
+        seed=spec.seed,
+        family_splits=family_split_map(all_examples),
+        dropped=dropped_pairs,
+    )
+    split_audit = {
+        "dropped_examples": dict(sorted(dropped_examples.items())),
+        "dropped_pairs": dict(sorted(dropped_pairs.items())),
+    }
+
+    upstream = upstream_revisions(spec, plan)
+    acceptance = evaluate_acceptance(spec, plan, all_examples, all_pairs, source=source, upstream=upstream)
+    if not acceptance["production"]:
+        log.warning(
+            "Build is NOT accepted as the production corpus (D7): %s", "; ".join(acceptance["failures"])
+        )
 
     save_examples(all_examples, proc_dir / "examples.parquet")
     save_pairs(all_pairs, proc_dir / "pairs.parquet")
     write_json(results_dir / "data_synth_setup.json", synth_rep.to_dict())
-    card_path = write_data_card(all_examples, all_pairs, results_dir / "data_card.md", quality=quality)
+    card_path = write_data_card(
+        all_examples,
+        all_pairs,
+        results_dir / "data_card.md",
+        quality=quality,
+        split_audit=split_audit,
+        acceptance=acceptance,
+        spec=spec,
+    )
     meta = write_build_meta(
         proc_dir,
         fingerprint,
@@ -508,6 +664,7 @@ def build_dataset(
         },
         n_examples=len(all_examples),
         n_pairs=len(all_pairs),
+        extra={"source_tree": source, "upstream": upstream, "acceptance": acceptance},
     )
     log.info(
         "Dataset built: %d examples, %d pairs -> %s (fingerprint %s, data %s)",
@@ -601,8 +758,19 @@ def ensure_dataset(
         log.warning("No dataset in %s; building the offline seed-corpus dataset.", proc_dir)
         build_dataset(load_data_spec(), data_dir=base, results_dir=results_dir or RESULTS_DIR, offline=True)
         return check_dataset(base)
-    if status.fresh:
+    if status.fresh and (status.accepted or not strict):
         log.info("Dataset %s", status.describe())
+        return status
+    if status.fresh:
+        failures = status.acceptance.get("failures") or ["build predates the acceptance check"]
+        msg = (
+            f"Dataset in {proc_dir} is current but was not accepted as the production corpus (D7): "
+            f"{'; '.join(failures)}. Fix the build (see results/data_card.md, section 0) or set "
+            f"{ACCEPT_STALE_DATA_ENV}=1 to use it anyway."
+        )
+        if not stale_data_accepted():
+            raise RuntimeError(msg)
+        log.warning("%s (accepted via %s=1)", msg, ACCEPT_STALE_DATA_ENV)
         return status
     msg = (
         f"Dataset in {proc_dir} is {status.describe()}. Rebuild it with `minorsafe data build --hardware "

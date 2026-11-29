@@ -9,6 +9,7 @@ import torch
 from minorsafe.data.schema import Example
 from minorsafe.generation import format_chat
 from minorsafe.methods.base import MethodOutput, ResponseMethod, RunContext
+from minorsafe.methods.budget import calib_budget_record, select_pairs
 from minorsafe.methods.lora.train import train_lora_adapter
 from minorsafe.telemetry.cost import SetupReport
 from minorsafe.telemetry.tokens import TokenUsage
@@ -27,9 +28,10 @@ class LoRAResponseMethod(ResponseMethod):
             method=self.name,
             setup_key=f"{self.name}_{ctx.generator_spec.alias}_N{n_calib}_cpu_fixture",
         )
-        pairs = ctx.calib_pairs[:n_calib]
+        concepts = list(self.spec.params.get("concepts") or sorted({p.concept for p in ctx.calib_pairs}))
+        pairs = select_pairs(ctx.calib_pairs, concepts, n_calib)
         with rep.stage("train_lora_adapter", examples=len(pairs) * epochs) as st:
-            st.extra.update({"n_calib_requested": int(n_calib), "n_calib_effective": len(pairs)})
+            st.extra.update(calib_budget_record(n_calib, pairs, concepts))
             dev = next(self.model.parameters()).device
             trainable = [p for p in self.model.parameters() if p.requires_grad]
             if trainable and pairs:

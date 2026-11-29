@@ -1,0 +1,217 @@
+"""O2: remote.sh only syncs into, stops and resets a dedicated, marked project folder.
+
+The helpers in scripts/remote_lib.sh run unchanged on the remote host, so they are exercised here against
+temporary folders and real (harmless) processes.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+LIB = REPO / "scripts" / "remote_lib.sh"
+REMOTE_SH = REPO / "scripts" / "remote.sh"
+LINUX_PROC = sys.platform.startswith("linux") and Path("/proc/self/cwd").exists() and shutil.which("pgrep")
+
+
+def lib(cmd: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", "-c", f"source {LIB}\n{cmd}"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, **env},
+        timeout=60,
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "ok"),
+    [
+        ("/home/tester/profanity_research", True),
+        ("/home/tester/profanity_research/", True),
+        ("/data/minorsafe", True),
+        ("/", False),
+        ("/home", False),
+        ("/data", False),
+        ("/home/tester", False),  # the home directory itself
+        ("/home/tester/", False),
+        ("relative/dir", False),
+        ("~/profanity_research", False),
+        ("/home/tester/../other", False),
+        ("/home//tester/x", False),
+        ("/home/tester/it's", False),
+        ("/home/tester/a b", False),
+    ],
+)
+def test_remote_dir_paths_must_be_dedicated_folders(path: str, ok: bool):
+    r = lib(f"ms_check_dir_path {path!r} /home/tester")
+    assert (r.returncode == 0) is ok, r.stderr
+
+
+def test_project_guard_adopts_only_new_empty_or_minorsafe_folders(tmp_path: Path):
+    marker = ".minorsafe_project"
+    new = tmp_path / "new" / "proj"
+    assert lib(f"ms_project_guard '{new}' adopt").returncode == 0
+    assert (new / marker).is_file()
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert lib(f"ms_project_guard '{empty}' adopt").returncode == 0 and (empty / marker).is_file()
+
+    checkout = tmp_path / "checkout"
+    (checkout / "src" / "minorsafe").mkdir(parents=True)
+    (checkout / "pyproject.toml").write_text('[project]\nname = "minorsafe"\n')
+    r = lib(f"ms_project_guard '{checkout}' adopt")
+    assert r.returncode == 0 and (checkout / marker).is_file() and "Adopting" in r.stderr
+
+    home_like = tmp_path / "home"
+    home_like.mkdir()
+    (home_like / ".bashrc").write_text("# user file\n")
+    r = lib(f"ms_project_guard '{home_like}' adopt")
+    assert r.returncode == 3 and not (home_like / marker).exists() and "refusing" in r.stderr
+
+    # Destructive commands never create the marker.
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    assert lib(f"ms_project_guard '{bare}' require").returncode == 3
+    assert not (bare / marker).exists()
+    assert lib(f"ms_project_guard '{new}' require").returncode == 0
+
+
+def _fake_job(cwd: Path) -> subprocess.Popen:
+    """A process whose command line matches the MinorSafe pattern (`bash run_phase.sh`)."""
+    script = cwd / "run_phase.sh"
+    script.write_text("while true; do sleep 0.2; done\n")
+    return subprocess.Popen(["bash", "run_phase.sh"], cwd=cwd)
+
+
+@pytest.mark.skipif(not LINUX_PROC, reason="needs /proc and pgrep")
+def test_stop_only_touches_processes_inside_the_project(tmp_path: Path):
+    proj, other = tmp_path / "proj", tmp_path / "other"
+    (proj / "results" / "logs").mkdir(parents=True)
+    other.mkdir()
+    (proj / ".minorsafe.lock").write_text("1")
+    mine, theirs = _fake_job(proj), _fake_job(other)
+    try:
+        time.sleep(0.3)
+        pids = lib(f"ms_project_pids '{proj}'").stdout.split()
+        assert str(mine.pid) in pids and str(theirs.pid) not in pids
+
+        r = lib(f"set +e\nms_stop '{proj}'", MS_STOP_GRACE="0.3")
+        assert r.returncode == 0, r.stderr
+        assert mine.wait(timeout=5) is not None
+        assert theirs.poll() is None, "a run in another folder was stopped"
+        assert not (proj / ".minorsafe.lock").exists()
+    finally:
+        for p in (mine, theirs):
+            if p.poll() is None:
+                p.kill()
+                p.wait(timeout=5)
+
+
+@pytest.mark.skipif(not LINUX_PROC, reason="needs /proc and pgrep")
+def test_duplicate_detached_launch_is_refused_not_killed(tmp_path: Path):
+    proj, other = tmp_path / "proj", tmp_path / "other"
+    (proj / "results" / "logs").mkdir(parents=True)
+    other.mkdir()
+    pidfile = proj / "results" / "logs" / "minorsafe_data.launch.pid"
+    check = f"set -euo pipefail\nms_check_not_running '{proj}' minorsafe_data\necho free"
+    assert lib(check).stdout.strip() == "free"  # no pidfile yet
+
+    job = _fake_job(proj)
+    try:
+        time.sleep(0.3)
+        pidfile.write_text(f"{job.pid}\n")
+        r = lib(check)
+        assert r.returncode == 4 and "already running" in r.stderr
+        assert job.poll() is None, "the running launch must not be killed"
+    finally:
+        job.kill()
+        job.wait(timeout=5)
+    assert lib(check).stdout.strip() == "free"  # stale pidfile
+
+    stranger = _fake_job(other)  # live PID, but not running in this project
+    try:
+        time.sleep(0.3)
+        pidfile.write_text(f"{stranger.pid}\n")
+        assert lib(check).stdout.strip() == "free"
+    finally:
+        stranger.kill()
+        stranger.wait(timeout=5)
+
+
+def _remote_sh(tmp_path: Path, *args: str, remote_dir: str | None = None) -> subprocess.CompletedProcess[str]:
+    env_file = tmp_path / "fake.remote.env"
+    lines = ["REMOTE_HOST=host.invalid", "REMOTE_USER=tester", "REMOTE_HOME=/home/tester"]
+    if remote_dir is not None:
+        lines.append(f"REMOTE_DIR={remote_dir}")
+    env_file.write_text("\n".join(lines) + "\n")
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "REMOTE_ENV_FILE": str(env_file),
+        "DRY_RUN": "1",
+    }
+    return subprocess.run(
+        ["bash", str(REMOTE_SH), *args], capture_output=True, text=True, env=env, cwd=REPO, timeout=60
+    )
+
+
+def test_remote_sh_sync_guards_the_folder_and_keeps_the_marker(tmp_path: Path):
+    r = _remote_sh(tmp_path, "sync")
+    assert r.returncode == 0, r.stderr
+    assert "project-folder guard (adopt) on /home/tester/profanity_research" in r.stdout
+    assert "--exclude=/.minorsafe_project" in r.stdout and "--delete" in r.stdout
+    assert "source stamp .minorsafe_source.json" in r.stdout  # D7: the remote copy has no .git
+
+    for bad in ("/", "/home/tester", "/home"):
+        r = _remote_sh(tmp_path, "sync", remote_dir=bad)
+        assert r.returncode == 1 and "REMOTE_DIR" in r.stderr and "rsync" not in r.stdout
+
+
+def test_remote_commands_never_match_their_own_process_pattern(tmp_path: Path):
+    """The stop command's own shell must not look like a MinorSafe job (it carries the pattern text)."""
+    pattern = re.search(r"^MS_PROC_PATTERN='([^']+)'", LIB.read_text(), re.M).group(1)
+    stripped = "\n".join(line for line in LIB.read_text().splitlines() if not line.lstrip().startswith("#"))
+    assert not re.search(pattern, stripped)
+    r = _remote_sh(tmp_path, "stop")
+    assert r.returncode == 0, r.stderr
+    assert "ms_stop" in r.stdout and not re.search(pattern, r.stdout)
+    for old in ("kill-session -t '${SESSION}'", "kill-session -t 'minorsafe_autopilot'"):
+        assert old not in REMOTE_SH.read_text()
+
+
+@pytest.mark.skipif(not (LINUX_PROC and shutil.which("tmux")), reason="needs tmux, /proc and pgrep")
+def test_tmux_sessions_are_matched_by_folder_and_never_duplicated(tmp_path: Path):
+    proj, other = tmp_path / "proj", tmp_path / "other"
+    for d in (proj, other):
+        (d / "results" / "logs").mkdir(parents=True)
+        (d / "run_phase.sh").write_text("while true; do sleep 0.2; done\n")
+    tag = f"minorsafe_pytest_{os.getpid()}"
+    mine, theirs = f"{tag}_a", f"{tag}_b"
+    try:
+        for name, d in ((mine, proj), (theirs, other)):
+            subprocess.run(
+                ["tmux", "new-session", "-d", "-s", name, f"cd {d} && bash run_phase.sh"], check=True
+            )
+        time.sleep(0.5)
+        found = lib(f"ms_project_tmux_sessions '{proj}'").stdout.split()
+        assert mine in found and theirs not in found
+        r = lib(f"set -euo pipefail\nms_check_not_running '{proj}' {mine}")
+        assert r.returncode == 4 and "already running" in r.stderr
+
+        assert lib(f"set +e\nms_stop '{proj}'", MS_STOP_GRACE="0.3").returncode == 0
+        alive = subprocess.run(["tmux", "has-session", "-t", f"={theirs}"]).returncode == 0
+        gone = subprocess.run(["tmux", "has-session", "-t", f"={mine}"]).returncode != 0
+        assert gone and alive, "stop must end this folder's session only"
+    finally:
+        for name in (mine, theirs):
+            subprocess.run(["tmux", "kill-session", "-t", f"={name}"], capture_output=True)

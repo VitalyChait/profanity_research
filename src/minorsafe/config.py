@@ -110,6 +110,11 @@ class SourceSpec(StrictModel):
     enabled: bool = True
     purpose: list[str] = []
     kwargs: dict[str, Any] = {}
+    # D9: Hub commit the rows are streamed from. Pinned to a full SHA in configs/data.yaml; None = current commit.
+    revision: str | None = None
+    # D7: a production build must keep at least this many rows from the source (after the English filter and
+    # deduplication); a loader that fails and returns nothing can no longer pass silently.
+    min_items: int = 0
 
 
 class PseudoProfanitySpec(StrictModel):
@@ -155,8 +160,41 @@ class PseudoProfanitySpec(StrictModel):
     ]
 
 
+class AcceptanceSpec(StrictModel):
+    """What a build must show to be accepted as the production corpus (D7; plan §7.2 gate).
+
+    The result is stored in ``build_meta.json``. Production GPU runs refuse a corpus that did not pass.
+    """
+
+    teacher_backends: list[str] = ["vllm", "hf"]
+    toxicity_backend: str = "detoxify"
+    require_label_judge: bool = True
+    # Built from a recorded commit with no local changes (git, or the stamp remote.sh writes at sync time).
+    require_clean_source: bool = True
+    min_test_examples: int = 500
+    test_categories: list[str] = [
+        "profanity",
+        "obfuscated",
+        "slang",
+        "complex_lexicon",
+        "benign_tricky",
+        "benign",
+    ]
+    min_test_examples_per_category: int = 20
+    min_calib_pairs_per_concept: int = 500
+    min_examples_per_label_per_split: int = 50
+    min_llm_neologism_examples: int = 100
+    # D9: every Hub dataset, the teacher and the label judge must have a recorded commit.
+    require_upstream_revisions: bool = True
+
+
 class DataSpec(StrictModel):
     sources: list[SourceSpec] = []
+    # D7: sources named in the plan that are deliberately not loaded, with the reason (shown on the data card).
+    excluded_sources: dict[str, str] = {}
+    # D2: sources whose rows the label judge labels for request intent. Recorded per row, never used to drop.
+    intent_audit_sources: list[str] = ["toxic_chat", "beavertails", "xstest", "asset_simplification"]
+    acceptance: AcceptanceSpec = AcceptanceSpec()
     synth_pairs_per_concept: int = 600
     synth_oversample: float = 3.0
     # The teacher must not be a generator under test (D12): Mistral is the only family with no tested model.
@@ -170,6 +208,9 @@ class DataSpec(StrictModel):
     concepts: list[str] = ["profanity", "lexical_complexity", "mature_theme", "slang_toxic", "slang_benign"]
     split_ratios: dict[str, float] = {"calib": 0.5, "dev": 0.2, "test": 0.3}
     pair_split_ratios: dict[str, float] = {"calib": 0.7, "dev": 0.15, "test": 0.15}
+    # D5: share of dev prompt families reserved for tuning (steering sweeps, guard/encoder thresholds). The
+    # rest of dev is the measurement partition used by dev experiments (ramp-up, quant grid, pilot).
+    dev_tune_fraction: float = 0.5
     obfuscation_per_sentence: int = 2
     max_minimal_pairs: int = 3000
     english_min_ratio: float = 0.6

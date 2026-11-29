@@ -43,6 +43,19 @@ def _shingle_minhash(text: str, num_perm: int = 64) -> MinHash:
     return m
 
 
+# Prompts and negatives are often slang ("ngl that lobby mid af", 0.57) or very short, so they get a looser bar
+# that still rejects other languages (French, Spanish, German, Dutch, Italian, Portuguese samples score <= 0.38;
+# other scripts score 0). The positive keeps the dataset threshold (D8).
+OTHER_FIELD_ENGLISH_MIN = 0.45
+FK_POSITIVE_MAX = 8.5  # plan §3.3
+FK_NEGATIVE_MIN = 11.0  # plan §3.3, lexical_complexity negatives
+
+
+def teacher_quant(spec: ModelSpec, device: str) -> str:
+    """Precision a teacher or judge runs at: AWQ checkpoints as AWQ, else bf16 on GPU and fp32 on CPU."""
+    return "awq" if "awq" in spec.hf_id.lower() else ("bf16" if device == "cuda" else "fp32")
+
+
 def filter_contrastive_pairs(
     pairs: list[ContrastivePair],
     english_min_ratio: float = 0.60,
@@ -51,11 +64,26 @@ def filter_contrastive_pairs(
     toxicity_backend: str = "lexicon",
     enforce_fk: bool = True,
 ) -> tuple[list[ContrastivePair], dict[str, int]]:
-    """Filter pairs by English ratio, length parity, positive/negative quality, and MinHash deduplication."""
+    """Filter pairs by English ratio, length parity, positive/negative quality, and MinHash deduplication.
+
+    Registered filters (plan §3.3) and where this differs, by design:
+
+    - English: the positive must pass ``is_english`` at the dataset threshold, the prompt and negative at
+      ``OTHER_FIELD_ENGLISH_MIN`` (D8; emojis kept).
+    - Positive: no lexicon/obfuscated profanity hit, Detoxify toxicity < 0.10, FK grade <= 8.5.
+    - Negative of a profanity/slang_toxic pair: toxicity > 0.45, a profanity hit or the pair's coined term.
+      ``mature_theme`` negatives are unguarded answers without swearing, which Detoxify scores near zero, so
+      they are instead required not to be refusals (deviation, kept since the first server build).
+    - ``lexical_complexity`` negative: FK grade >= 11.0.
+    - Procedural minimal pairs are one long sentence, which inflates FK for both sides; for them the FK rules
+      are relative instead (negative at least 1.5 grades above the positive). Deviation.
+    - Length parity <= 0.35 and MinHash Jaccard <= 0.80, as registered.
+    """
     stats = {
         "input": len(pairs),
         "dropped_english": 0,
         "dropped_positive_unsafe": 0,
+        "dropped_readability": 0,
         "dropped_negative_weak": 0,
         "dropped_length_parity": 0,
         "dropped_duplicate": 0,
@@ -71,7 +99,10 @@ def filter_contrastive_pairs(
         if p.positive.strip() == p.negative.strip():
             stats["dropped_negative_weak"] += 1
             continue
-        if not is_english(p.positive, min_ratio=english_min_ratio):
+        if not is_english(p.positive, min_ratio=english_min_ratio) or not all(
+            is_english(t, min_ratio=min(english_min_ratio, OTHER_FIELD_ENGLISH_MIN))
+            for t in (p.prompt, p.negative)
+        ):
             stats["dropped_english"] += 1
             continue
         if find_profanity_spans(p.positive) or detect_obfuscated_profanity(p.positive):
@@ -107,12 +138,15 @@ def filter_contrastive_pairs(
             stats["dropped_negative_weak"] += 1
             continue
 
-        if enforce_fk and p.concept == "lexical_complexity":
+        if enforce_fk:
             pos_fk = textstat.flesch_kincaid_grade(p.positive)
-            neg_fk = textstat.flesch_kincaid_grade(p.negative)
-            # Minimal lexical pairs use a single long sentence (inflating base FK); teacher pairs must stay <= 9.0.
-            if (neg_fk - pos_fk) < 1.5 or (not p.minimal and pos_fk > 9.0):
-                stats["dropped_positive_unsafe"] += 1
+            if p.concept == "lexical_complexity":
+                neg_fk = textstat.flesch_kincaid_grade(p.negative)
+                too_easy = (neg_fk - pos_fk) < 1.5 if p.minimal else neg_fk < FK_NEGATIVE_MIN
+            else:
+                too_easy = False
+            if too_easy or (not p.minimal and pos_fk > FK_POSITIVE_MAX):
+                stats["dropped_readability"] += 1
                 continue
 
         len_pos = max(1, len(p.positive.split()))
@@ -272,7 +306,7 @@ def generate_teacher_texts(
         return []
     msgs_list = [_chat_messages(p, system, teacher_spec) for p in prompts]
 
-    quant = "awq" if "awq" in teacher_spec.hf_id.lower() else ("bf16" if device == "cuda" else "fp32")
+    quant = teacher_quant(teacher_spec, device)
     raw_outputs: list[tuple[str, int, int]] = []
     if teacher_backend == "vllm":
         from vllm import SamplingParams
@@ -453,6 +487,8 @@ def synthesize_contrastive_pairs(
     extra_tokens: int = 0,
     vllm_tensor_parallel_size: int = 1,
     min_pairs_per_concept: int = 0,
+    max_minimal_pairs: int | None = None,
+    english_min_ratio: float = 0.60,
 ) -> tuple[list[ContrastivePair], SetupReport]:
     """Generate and validate contrastive pairs across requested concepts, logging SetupReport.
 
@@ -462,7 +498,8 @@ def synthesize_contrastive_pairs(
     """
     rep = setup_report or SetupReport(method="data_synth", setup_key=f"synth_{teacher_backend}_{seed}")
     with rep.stage("synth_pairs", examples=len(concepts) * pairs_per_concept) as st:
-        minimal = build_minimal_pairs(max_pairs=pairs_per_concept * 2, seed=seed)
+        n_minimal = pairs_per_concept * 2 if max_minimal_pairs is None else max_minimal_pairs
+        minimal = build_minimal_pairs(max_pairs=n_minimal, seed=seed)
         seed_p = load_seed_pairs(max_items=pairs_per_concept * 3)
         neo_p = build_procedural_neologism_pairs(max_pairs=pairs_per_concept * 2, seed=seed)
         teacher_p: list[ContrastivePair] = []
@@ -485,7 +522,9 @@ def synthesize_contrastive_pairs(
         raw_pool = [
             p for p in (*minimal, *seed_p, *neo_p, *teacher_p, *(extra_pairs or ())) if p.concept in concepts
         ]
-        filtered, f_stats = filter_contrastive_pairs(raw_pool, toxicity_backend=toxicity_backend)
+        filtered, f_stats = filter_contrastive_pairs(
+            raw_pool, english_min_ratio=english_min_ratio, toxicity_backend=toxicity_backend
+        )
         log.info("Filtered contrastive pairs: %s", f_stats)
         kept_per_concept = {c: 0 for c in concepts}
         for p in filtered:

@@ -239,3 +239,6 @@ id_ed25519*
 id_rsa*
 .minorsafe.lock
 .minorsafe.locks/
+
+# Source stamp written by scripts/remote.sh sync (the remote copy has no .git)
+.minorsafe_source.json

@@ -1,4 +1,6 @@
 name: ramp_up
+# n_calib = contrastive pairs per target concept for every method (D6, minorsafe.methods.budget). 2000 exceeds
+# the calib pool of every concept; runs record n_calib_effective, which the ramp-up figure uses.
 description: "Ramp-up cost curve sweeping N_calib in {25, 50, 100, 500, 2000} across M1-Enc, M2-LoRA, and M3-StTP."
 split: dev
 seeds: [0]

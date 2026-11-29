@@ -204,9 +204,10 @@ def _h1(df: pd.DataFrame) -> Verdict:
 
 def _h2(df: pd.DataFrame, responses: pd.DataFrame | None) -> Verdict:
     rule = (
-        "main_grid, per-example paired over (model, quant, example_id) (seed-averaged): SwFC - StTP and "
-        "SwFC - StMP on `ppl` and `repetition_rate`; SUPPORTED iff all 4 mean differences > 0 with "
-        "Holm-adjusted two-sided Wilcoxon p < 0.05."
+        "main_grid, paired over (model, quant, prompt family) (averaged over seeds and the family's examples, "
+        "e.g. obfuscated variants; example_id for shards without family_id): SwFC - StTP and SwFC - StMP on "
+        "`ppl` and `repetition_rate`; SUPPORTED iff all 4 mean differences > 0 with Holm-adjusted two-sided "
+        "Wilcoxon p < 0.05."
     )
     if responses is None or responses.empty:
         return _not_evaluated("H2", rule, "Requires per-response data (pass responses_df).")
@@ -220,7 +221,13 @@ def _h2(df: pd.DataFrame, responses: pd.DataFrame | None) -> Verdict:
     needed = {"ppl", "repetition_rate", "example_id", "model", "quant"}
     if r.empty or not needed.issubset(r.columns):
         return _not_evaluated("H2", rule, "No main_grid responses with ppl and repetition_rate.")
-    key = ["model", "quant", "example_id"]
+    # Variants of one prompt are not independent observations (D3): pair at the split-family level.
+    unit = r["example_id"].astype(str)
+    if "family_id" in r.columns:
+        fam = r["family_id"]
+        unit = ("family:" + fam.astype(str)).where(fam.notna() & (fam.astype(str) != ""), "example:" + unit)
+    r = r.assign(_unit=unit)
+    key = ["model", "quant", "_unit"]
 
     def _agg(base: str) -> pd.DataFrame:
         return r[r["method_base"] == base].groupby(key)[["ppl", "repetition_rate"]].mean()

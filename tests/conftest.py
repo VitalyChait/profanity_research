@@ -1,15 +1,83 @@
-"""Shared pytest fixtures: synthetic examples, contrastive pairs, and fast CPU dummy models."""
+"""Shared pytest fixtures: synthetic examples, contrastive pairs, and fast CPU dummy models.
+
+Output isolation (O9): ``minorsafe.utils`` binds ``DATA_DIR`` and ``RESULTS_DIR`` at import time, so this
+module points both at a session temp root *before* anything imports ``minorsafe``. An explicit
+``MINORSAFE_DATA_DIR`` / ``MINORSAFE_RESULTS_DIR`` is kept only when it is outside the repository's own
+``data/`` and ``results/`` (a scratch root can cache the offline build between runs). The session then
+fails if any file under the production ``results/`` or ``data/processed`` changed.
+"""
 
 from __future__ import annotations
 
-import pytest
-import torch
+import os
+import shutil
+import tempfile
+from pathlib import Path
 
-from minorsafe.config import ModelSpec
-from minorsafe.data.schema import ContrastivePair, Example, Turn
-from minorsafe.testing import BatchDict, DummyCausalLM, DummyDecoderLayer, DummyTokenizer
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_PRODUCTION = {"MINORSAFE_DATA_DIR": _REPO_ROOT / "data", "MINORSAFE_RESULTS_DIR": _REPO_ROOT / "results"}
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+_TMP_ROOT = Path(tempfile.mkdtemp(prefix="minorsafe-tests-"))
+for _var, _prod in _PRODUCTION.items():
+    _given = os.environ.get(_var)
+    if not _given or _inside(Path(_given), _prod):
+        os.environ[_var] = str(_TMP_ROOT / _prod.name)
+
+import pytest  # noqa: E402
+import torch  # noqa: E402
+
+from minorsafe.config import ModelSpec  # noqa: E402
+from minorsafe.data.schema import ContrastivePair, Example, Turn  # noqa: E402
+from minorsafe.testing import BatchDict, DummyCausalLM, DummyDecoderLayer, DummyTokenizer  # noqa: E402
 
 __all__ = ["BatchDict", "DummyCausalLM", "DummyDecoderLayer", "DummyTokenizer"]
+
+_GUARDED = (_REPO_ROOT / "results", _REPO_ROOT / "data" / "processed")
+
+
+def _snapshot() -> dict[str, tuple[int, int]]:
+    out: dict[str, tuple[int, int]] = {}
+    for root in _GUARDED:
+        for dirpath, _, files in os.walk(root):
+            for name in files:
+                fp = Path(dirpath, name)
+                try:
+                    st = fp.lstat()
+                except OSError:
+                    continue
+                out[str(fp.relative_to(_REPO_ROOT))] = (st.st_size, st.st_mtime_ns)
+    return out
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    session.config._minorsafe_snapshot = _snapshot()  # type: ignore[attr-defined]
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    shutil.rmtree(_TMP_ROOT, ignore_errors=True)
+    before = getattr(session.config, "_minorsafe_snapshot", None)
+    if before is None:
+        return
+    after = _snapshot()
+    changed = sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+    if changed:
+        shown = ", ".join(changed[:10]) + (" ..." if len(changed) > 10 else "")
+        msg = f"Tests modified production outputs (O9): {shown}"
+        reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+        if reporter is not None:
+            reporter.write_line(msg, red=True, bold=True)
+        else:
+            print(msg)
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 @pytest.fixture

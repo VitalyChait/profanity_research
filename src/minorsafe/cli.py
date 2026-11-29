@@ -64,9 +64,14 @@ def cmd_preflight(
         False, "--allow-busy", help="Do not fail if another user or GPU process is active."
     ),
     as_json: bool = typer.Option(False, "--json", help="Emit machine-readable JSON preflight report."),
+    data_only: bool = typer.Option(
+        False, "--data-only", help="Count only the data build's models (teacher, judge) as downloads."
+    ),
 ) -> None:
     """Run initial hardware, CUDA, server exclusivity, secret safety, disk, and HF auth checks."""
-    rep = run_preflight_checks(profile_name=hardware, require_exclusive=not allow_busy)
+    rep = run_preflight_checks(
+        profile_name=hardware, require_exclusive=not allow_busy, scope="data" if data_only else "all"
+    )
     if as_json:
         typer.echo(json.dumps(rep, indent=2))
         raise typer.Exit(0 if rep["ok"] else 1)
@@ -98,9 +103,16 @@ def cmd_preflight(
         f"gitignored={cred['gitignored']} tracked={cred['tracked']} mode={cred['mode_octal']}"
     )
     disk = rep["disk"]
-    typer.echo(
-        f"[PASS] Disk free: repo={disk['repo_free_gb']}GB, HF_HOME={disk['hf_free_gb']}GB ({disk['hf_home']})"
-    )
+    for vol in disk.get("volumes", []):
+        tag = "PASS" if vol["free_gb"] >= vol["need_gb"] else "FAIL"
+        typer.echo(
+            f"[{tag}] Disk: {vol['free_gb']}GB free, {vol['need_gb']}GB needed on the mount of "
+            + ", ".join(f"{k}={v}" for k, v in vol["paths"].items())
+        )
+    if disk.get("to_download"):
+        typer.echo(
+            f"[INFO] Not yet cached (~{disk['estimated_downloads_gb']} GB): {', '.join(disk['to_download'])}"
+        )
     hf = rep["hf_auth"]
     hf_tag = "PASS" if (hf["token_present"] or not hf["gated_models"]) else "WARN"
     typer.echo(

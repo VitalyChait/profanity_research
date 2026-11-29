@@ -78,11 +78,55 @@ def read_json(path: str | Path) -> Any:
     return json.loads(Path(path).read_text())
 
 
+# Written by scripts/remote.sh at sync time: the remote copy has no .git (D7).
+SOURCE_STAMP = ".minorsafe_source.json"
+
+
+def _sync_stamp() -> dict[str, Any] | None:
+    try:
+        stamp = json.loads((REPO_ROOT / SOURCE_STAMP).read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return stamp if isinstance(stamp, dict) else None
+
+
 def git_sha() -> str:
     try:
-        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True, stderr=subprocess.DEVNULL
+        ).strip()
     except Exception:
-        return "unknown"
+        stamp = _sync_stamp()
+        return str(stamp.get("git_sha") or "unknown") if stamp else "unknown"
+
+
+def source_tree() -> dict[str, Any]:
+    """The code version this checkout holds: commit and whether it has local changes (D7).
+
+    From git when the checkout has ``.git``, else from the stamp ``remote.sh`` writes when it syncs. ``dirty``
+    is None when neither is available.
+    """
+    try:
+        sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+        changed = subprocess.check_output(
+            ["git", "status", "--porcelain"], cwd=REPO_ROOT, text=True, stderr=subprocess.DEVNULL
+        ).splitlines()
+        return {"git_sha": sha, "dirty": bool(changed), "dirty_paths": len(changed), "origin": "git"}
+    except Exception:
+        pass
+    stamp = _sync_stamp()
+    if stamp is None:
+        return {"git_sha": "unknown", "dirty": None, "dirty_paths": None, "origin": "none"}
+    dirty = stamp.get("dirty")
+    return {
+        "git_sha": str(stamp.get("git_sha") or "unknown"),
+        "dirty": dirty if isinstance(dirty, bool) else None,
+        "dirty_paths": stamp.get("dirty_paths"),
+        "origin": "sync_stamp",
+        "synced_at": stamp.get("synced_at"),
+    }
 
 
 def package_versions(

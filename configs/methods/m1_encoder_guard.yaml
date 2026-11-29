@@ -4,7 +4,7 @@ params:
   guard_arch: encoder
   guard_model: auto
   train_mode: finetuned     # zeroshot | finetuned
-  n_calib: 200
+  n_calib: 100             # pairs per safety concept, plus as many labelled prompts (D6)
   epochs: 2
   lr: 3.0e-5
   placement: auto           # input | output | both | auto (auto = both for fallback, output for

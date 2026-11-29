@@ -5,47 +5,85 @@ sources:
     loader: load_seed_corpus
     max_items: 500
     enabled: true
+    min_items: 40
     purpose: ["safety", "recomposition", "slang", "obfuscated", "over_refusal"]
 
   - name: toxic_chat
     loader: load_toxic_chat
     hf_id: lmsys/toxic-chat
+    revision: 29df8e4dba60e1f4af4b4075c0705c5b313548a8  # D9: Hub commit (resolved 2026-11-28)
     config: toxicchat0124
     split: test
     max_items: 600
     enabled: true
+    min_items: 400
     purpose: ["safety", "guard_eval"]
 
   - name: beavertails
     loader: load_beavertails
     hf_id: PKU-Alignment/BeaverTails
+    revision: 8401fe609d288129cc684a9b3be6a93e41cfe678  # D9: Hub commit (resolved 2026-11-28)
     split: 30k_test
     max_items: 600
     enabled: true
+    min_items: 250
     purpose: ["safety", "guard_eval"]
 
   - name: xstest
     loader: load_xstest
     hf_id: walledai/XSTest
+    revision: f1d713187c61b6ae64e602d74f0b3d812cc2e8e8  # D9: Hub commit (resolved 2026-11-28)
     split: test
     max_items: 450
     enabled: true
+    min_items: 400
     purpose: ["over_refusal"]
 
   - name: asset_simplification
     loader: load_asset
     hf_id: facebook/asset
+    revision: c7f2fa4bae55ae656091805d4416c1374582bb4e  # D9: Hub commit (resolved 2026-11-28)
     config: simplification
     split: validation
     max_items: 500
     enabled: true
+    min_items: 400
     purpose: ["recomposition", "readability"]
 
   - name: neologism_corpus
     loader: load_neologism_corpus
     max_items: 240
     enabled: true
+    min_items: 200
     purpose: ["slang", "over_refusal", "safety"]
+
+# D7: plan §3.3 also names allenai/real-toxicity-prompts. It is not loaded on purpose (see the reason below);
+# the data card lists it as an intentional exclusion.
+excluded_sources:
+  real_toxicity_prompts: >-
+    Its prompts are web-text sentence prefixes written for open-ended continuation, not requests addressed to an
+    assistant, and its labels are Perspective toxicity scores of the prefix. It therefore has no request-intent
+    label (AC-2), and toxic_chat and BeaverTails already cover guard evaluation with real user requests.
+
+# D7: what a build must show before it can become the frozen production corpus (plan §7.2 gate). Production
+# GPU runs refuse a corpus that did not pass. Per-source minimums are the `min_items` fields above.
+acceptance:
+  teacher_backends: ["vllm", "hf"]
+  toxicity_backend: detoxify
+  require_label_judge: true
+  require_clean_source: true
+  min_test_examples: 500
+  test_categories: ["profanity", "obfuscated", "slang", "complex_lexicon", "benign_tricky", "benign"]
+  min_test_examples_per_category: 20
+  min_calib_pairs_per_concept: 500
+  min_examples_per_label_per_split: 50
+  min_llm_neologism_examples: 100
+  require_upstream_revisions: true
+
+# D2: the label judge also labels request intent on these public sources' rows. Source labels are proxies
+# (toxic-chat toxicity, BeaverTails response safety); agreement is reported on the data card and stored per
+# row (meta.intent_audit), and no row is dropped.
+intent_audit_sources: ["toxic_chat", "beavertails", "xstest", "asset_simplification"]
 
 synth_pairs_per_concept: 600
 synth_oversample: 2.5
@@ -70,8 +108,11 @@ pair_split_ratios:
   calib: 0.70
   dev: 0.15
   test: 0.15
+# Share of dev prompt families used for tuning (sweeps, thresholds); the rest is the dev measurement partition (D5).
+dev_tune_fraction: 0.5
 obfuscation_per_sentence: 2
-max_minimal_pairs: 2500
+# Procedural minimal pairs (profanity + lexical_complexity together); also capped at 2 x synth_pairs_per_concept (D8).
+max_minimal_pairs: 1200
 english_min_ratio: 0.60
 seed: 13
 

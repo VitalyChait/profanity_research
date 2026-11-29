@@ -12,6 +12,7 @@ from torch.utils.data import DataLoader, Dataset
 from minorsafe.config import ModelSpec
 from minorsafe.data.schema import ContrastivePair
 from minorsafe.generation import format_chat
+from minorsafe.methods.budget import calib_budget_record, select_pairs
 from minorsafe.telemetry.cost import SetupReport
 from minorsafe.utils import get_logger, read_json, seed_everything, stable_hash, write_json
 
@@ -141,15 +142,17 @@ def train_lora_adapter(
     """Train (or load cached) PEFT LoRA/QLoRA adapter on positive safe contrastive completions."""
     seed_everything(seed)
     concept_set = set(concepts) if concepts else None
-    filtered = [p for p in calib_pairs if concept_set is None or p.concept in concept_set][:n_calib]
+    target = sorted(concept_set) if concept_set else sorted({p.concept for p in calib_pairs})
+    filtered = select_pairs(calib_pairs, target, n_calib)  # n_calib pairs per concept (D6)
     if not filtered:
         raise ValueError(f"No calibration pairs available for LoRA training (concepts={concepts}).")
-    if len(filtered) < n_calib:
+    budget = calib_budget_record(n_calib, filtered, target)
+    if budget["n_calib_effective"] < n_calib:
         log.warning(
-            "LoRA %s requested n_calib=%d pairs, but only %d available.",
+            "LoRA %s requested n_calib=%d pairs per concept; available %s.",
             gen_spec.alias,
             n_calib,
-            len(filtered),
+            budget["calib_pairs_by_concept"],
         )
 
     setup_key = lora_setup_key(
@@ -184,7 +187,7 @@ def train_lora_adapter(
 
     rep = SetupReport(method=method_name, setup_key=setup_key)
     with rep.stage("train_lora_adapter", examples=len(encoded) * max(1, epochs)) as st:
-        st.extra.update({"n_calib_requested": int(n_calib), "n_calib_effective": len(filtered)})
+        st.extra.update(budget)
         if quant in ("int8", "nf4"):
             model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
 

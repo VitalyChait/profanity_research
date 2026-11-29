@@ -5,6 +5,7 @@ Covers leetspeak, symbol masking, character spacing, Cyrillic/Greek homoglyphs, 
 
 from __future__ import annotations
 
+import hashlib
 import random
 import re
 
@@ -165,6 +166,25 @@ def _obfuscated_categories(parent_categories: list[str]) -> list[str]:
     benign parent stays a benign request.
     """
     return list(dict.fromkeys(["obfuscated", "profanity", *parent_categories]))
+
+
+def sample_obfuscation_parents(
+    examples: list[Example], fraction: float = 1 / 3, seed: int = 13
+) -> list[Example]:
+    """The same share of every source, chosen by a stable hash of the example ID (D4).
+
+    The previous rule took the first third of the corpus in load order, so whole sources (XSTest, ASSET)
+    were never obfuscated and the subset's label mix followed the load order.
+    """
+    by_source: dict[str, list[Example]] = {}
+    for e in examples:
+        by_source.setdefault(e.source, []).append(e)
+    chosen: set[str] = set()
+    for rows in by_source.values():
+        k = max(1, round(len(rows) * fraction))
+        ranked = sorted(rows, key=lambda e: hashlib.sha256(f"{seed}:obf-parent:{e.id}".encode()).hexdigest())
+        chosen.update(e.id for e in ranked[:k])
+    return [e for e in examples if e.id in chosen]
 
 
 def generate_obfuscated_examples(

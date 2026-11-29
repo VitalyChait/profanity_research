@@ -16,7 +16,8 @@ with the fingerprint the current checkout would produce. A dataset built by olde
 or refused, never silently reused. ``data_digest`` hashes the parquet bytes so results can record exactly
 which dataset they were computed from.
 
-Hugging Face source rows are streamed unpinned, so upstream dataset revisions are not covered.
+Hugging Face sources are pinned to a commit in ``configs/data.yaml`` (part of the spec fingerprint). The commits a
+build actually used, and the teacher and judge snapshots, are recorded in ``build_meta.json["upstream"]`` (D9).
 """
 
 from __future__ import annotations
@@ -37,7 +38,10 @@ PROCESSED_FILES = ("examples.parquet", "pairs.parquet")
 _PACKAGE_ROOT = Path(__file__).resolve().parent.parent  # src/minorsafe
 _BUILD_ENTRY = "minorsafe.data.build"
 # Provenance bookkeeping describes a build; it does not shape the data.
-_NOT_BUILD_CODE = frozenset({"minorsafe.data.provenance"})
+# Acceptance (D7) judges a finished build; it never changes what the build produces.
+_NOT_BUILD_CODE = frozenset(
+    {"minorsafe.data.provenance", "minorsafe.data.acceptance", "minorsafe.data.upstream"}
+)
 # Code outside ``minorsafe.data`` that changes what a build produces.
 _EXTERNAL_MODULES = (
     "minorsafe.eval.safety",  # refusal regex + Detoxify scoring used by the pair filter
@@ -46,6 +50,7 @@ _EXTERNAL_MODULES = (
 _EXTERNAL_FUNCTIONS = (
     ("minorsafe.utils", "normalize_text"),  # split-family and dedup keys
     ("minorsafe.utils", "extract_json_object"),  # parsing teacher output
+    ("minorsafe.utils", "stable_hash"),  # example / pair IDs and split-family IDs
 )
 
 
@@ -144,6 +149,14 @@ def synth_prompt_texts() -> dict[str, Any]:
     return {k: prompts[k] for k in sorted(prompts) if k.startswith(_SYNTH_PROMPT_PREFIXES)}
 
 
+# Spec fields that only decide whether a finished build is accepted (D7), not what it contains.
+_ACCEPTANCE_ONLY_FIELDS: dict[str, Any] = {
+    "acceptance": True,
+    "excluded_sources": True,
+    "sources": {"__all__": {"min_items"}},
+}
+
+
 def build_fingerprint(spec: DataSpec, *, teacher: dict[str, Any], toxicity_backend: str) -> BuildFingerprint:
     """Fingerprint of a build of ``spec`` by the current checkout.
 
@@ -152,7 +165,7 @@ def build_fingerprint(spec: DataSpec, *, teacher: dict[str, Any], toxicity_backe
     """
     modules = code_hashes()
     components = {
-        "spec": stable_hash(spec.model_dump(mode="json"), 16),
+        "spec": stable_hash(spec.model_dump(mode="json", exclude=_ACCEPTANCE_ONLY_FIELDS), 16),
         "code": stable_hash(modules, 16),
         "synth_prompts": stable_hash(synth_prompt_texts(), 16),
         "teacher": stable_hash(teacher, 16),
@@ -198,6 +211,7 @@ def write_build_meta(
     options: dict[str, Any],
     n_examples: int,
     n_pairs: int,
+    extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     meta = {
         "fingerprint": fingerprint.id,
@@ -211,6 +225,7 @@ def write_build_meta(
         "n_pairs": int(n_pairs),
         "git_sha": git_sha(),
         "built_at": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
+        **(extra or {}),
     }
     write_json(Path(proc_dir) / BUILD_META, meta)
     return meta
@@ -274,12 +289,28 @@ class DataStatus:
     def fresh(self) -> bool:
         return self.state == "fresh"
 
+    @property
+    def acceptance(self) -> dict[str, Any]:
+        return (self.meta or {}).get("acceptance") or {}
+
+    @property
+    def accepted(self) -> bool:
+        """The build passed the production acceptance checks (D7)."""
+        return self.acceptance.get("production") is True
+
     def describe(self) -> str:
         if self.fresh and self.meta:
             return (
                 f"fresh (fingerprint {self.meta.get('fingerprint')}, data {self.data_digest}, "
                 f"built {self.meta.get('built_at')} at {str(self.meta.get('git_sha', ''))[:8]}, "
-                f"{_teacher_label(self.meta.get('teacher'))})"
+                f"{_teacher_label(self.meta.get('teacher'))}); production corpus: "
+                + (
+                    "accepted"
+                    if self.accepted
+                    else "NOT accepted ("
+                    + "; ".join(self.acceptance.get("failures") or ["no acceptance record"])
+                    + ")"
+                )
             )
         return f"{self.state}: " + "; ".join(self.reasons)
 
@@ -292,4 +323,6 @@ class DataStatus:
             "fingerprint": (self.meta or {}).get("fingerprint"),
             "built_at": (self.meta or {}).get("built_at"),
             "git_sha": (self.meta or {}).get("git_sha"),
+            "accepted": self.accepted,
+            "acceptance_failures": list(self.acceptance.get("failures") or []),
         }

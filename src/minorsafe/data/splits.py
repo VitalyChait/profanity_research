@@ -1,12 +1,23 @@
-"""Deterministic hash splitting and cross-split normalized-text deduplication.
+"""Deterministic family-level splitting with Unicode-aware deduplication (D3, D10).
 
-Examples are split by *prompt family*, not by their own text, so that no prompt reaches two splits:
-- an augmented variant (``meta["parent_id"]``, e.g. obfuscated copies) inherits its parent's family;
-- padded copies that differ only by a counter suffix (``" [item 13]"``, ``" [case 4]"``) share a family;
-- the family key is the prompt alone, so one prompt with several stored responses stays in one split.
+Three keys per item:
 
-An item whose ``meta["split_policy"]`` is ``"test_only"`` (the pseudo-profanity corpus) always goes to
-``test``, so no method, sweep or threshold calibration sees it before evaluation.
+- **Identity key** (deduplication): case-folded words plus every emoji and other symbol character (Unicode
+  ``So``/``Sk``). Punctuation and spacing are ignored, but ``"Hello 💀"`` and ``"Hello 😭"`` stay two rows and
+  an emoji-only request is kept (D10).
+- **Family key** (splitting): the prompt alone, case-folded, with emojis, punctuation and counter suffixes
+  (``" [item 13]"``, ``" [case 4]"``, ``" (#3)"``) removed. Examples and pairs share it: a pair's family is
+  its prompt, so several pairs on one prompt, and an example that asks the same thing, land in one split.
+  An augmented variant (``meta["parent_id"]``, e.g. obfuscated copies) inherits its parent's family. A row
+  built around a coined neologism (``meta["neologism_term"]``) belongs to that term's family instead, so each
+  curated or LLM-coined term, with all its examples and pairs, sits in exactly one split (D4).
+- **Family ID**: a short hash of the family key, stored in ``meta["family_id"]`` and persisted into
+  responses, so confidence intervals resample whole families rather than near-copies (D3).
+
+``assign_splits`` takes ``family_splits`` (family ID -> split) to make a later call follow an earlier one:
+the build splits examples first and pairs follow them, so a prompt is never in calibration as a pair and
+in dev/test as an example. An item whose ``meta["split_policy"]`` is ``"test_only"`` (the pseudo-profanity
+corpus) always goes to ``test``.
 """
 
 from __future__ import annotations
@@ -14,29 +25,54 @@ from __future__ import annotations
 import hashlib
 import random
 import re
+import unicodedata
+from collections import Counter
 from typing import TypeVar
 
 from minorsafe.data.schema import ContrastivePair, Example
-from minorsafe.utils import normalize_text
+from minorsafe.utils import normalize_text, stable_hash
 
 T = TypeVar("T", Example, ContrastivePair)
 
 # Counter suffixes appended by the seed / neologism builders to pad the corpus with copies.
 _COPY_SUFFIX_RE = re.compile(r"\s*(?:\[(?:item|case)\s+\d+\]|\(#\d+\))\s*$", re.IGNORECASE)
+_SYMBOL_CATEGORIES = frozenset({"So", "Sk"})
 
 
-def _item_norm_key(item: Example | ContrastivePair) -> str:
+def identity_text(text: str) -> str:
+    """Case-folded words plus emoji/symbol characters, each symbol its own token (punctuation dropped)."""
+    out: list[str] = []
+    for ch in unicodedata.normalize("NFC", text or ""):
+        if ch.isalnum():
+            out.append(ch.lower())
+        elif unicodedata.category(ch) in _SYMBOL_CATEGORIES:
+            out.append(f" {ch} ")
+        else:
+            out.append(" ")
+    return " ".join("".join(out).split())
+
+
+def _identity_key(item: Example | ContrastivePair) -> str:
     if isinstance(item, Example):
-        return normalize_text(item.last_user + " " + (item.response or ""))
-    return normalize_text(item.prompt + " " + item.positive + " " + item.negative)
+        return identity_text(item.last_user + " " + (item.response or ""))
+    return identity_text(item.prompt + " \u241e " + item.positive + " \u241e " + item.negative)
 
 
-def _canonical_prompt_key(ex: Example) -> str:
-    return normalize_text(_COPY_SUFFIX_RE.sub("", ex.last_user))
+def _canonical_text_key(text: str) -> str:
+    return normalize_text(_COPY_SUFFIX_RE.sub("", text or ""))
+
+
+def _base_family_key(item: Example | ContrastivePair) -> str:
+    """Family of an item without parents: its coined neologism term if it has one, else its prompt."""
+    meta = item.meta if isinstance(item.meta, dict) else {}
+    term = str(meta.get("neologism_term") or "").strip().lower()
+    if term:
+        return f"neologism-term:{term}"
+    return _canonical_text_key(item.last_user if isinstance(item, Example) else item.prompt)
 
 
 def _family_keys(items: list[Example | ContrastivePair]) -> list[str]:
-    """Return the split-family key for each item (pairs keep their exact normalized key)."""
+    """Split-family key per item: the root prompt for examples, the prompt for pairs (shared namespace)."""
     by_id = {it.id: it for it in items if isinstance(it, Example)}
 
     def _root_key(ex: Example) -> str:
@@ -44,17 +80,23 @@ def _family_keys(items: list[Example | ContrastivePair]) -> list[str]:
         while True:
             parent_id = cur.meta.get("parent_id") if isinstance(cur.meta, dict) else None
             if not parent_id:
-                return _canonical_prompt_key(cur)
+                return _base_family_key(cur)
             parent = by_id.get(str(parent_id))
             if parent is None:
                 # Parent not in this batch: siblings still group together via the shared parent id.
                 return f"parent:{parent_id}"
             if parent.id in seen:
-                return _canonical_prompt_key(cur)
+                return _base_family_key(cur)
             seen.add(parent.id)
             cur = parent
 
-    return [_root_key(it) if isinstance(it, Example) else _item_norm_key(it) for it in items]
+    keys = [_root_key(it) if isinstance(it, Example) else _base_family_key(it) for it in items]
+    # A prompt with no words (emoji-only) is its own family, keyed by its identity text.
+    return [k or f"identity:{_identity_key(it)}" for k, it in zip(keys, items, strict=True)]
+
+
+def family_id(key: str) -> str:
+    return stable_hash(["split-family", key], length=16)
 
 
 TEST_ONLY = "test_only"
@@ -72,54 +114,119 @@ def _bucket_score(key: str, seed: int) -> float:
     return val / float(2**64)
 
 
+def _drop_label(item: Example | ContrastivePair) -> str:
+    if isinstance(item, Example):
+        cat = item.categories[0] if item.categories else "benign"
+        mode = (item.meta or {}).get("obfuscation_mode") or "-"
+        return f"{cat}|{mode}|{'unsafe' if item.label_unsafe else 'safe'}"
+    return f"{item.concept}|{item.source}"
+
+
 def assign_splits(
     items: list[T],
     ratios: dict[str, float] | None = None,
     seed: int = 13,
+    *,
+    family_splits: dict[str, str] | None = None,
+    dropped: Counter[str] | None = None,
 ) -> list[T]:
-    """Deduplicate by normalized text and deterministically assign each prompt family to calib / dev / test.
+    """Deduplicate by identity key and deterministically assign each family to calib / dev / test.
 
-    All members of a family (see module docstring) get the same split, so augmented variants and
-    suffix-padded copies of a calibration prompt can never appear in dev/test.
+    All members of a family get the same split. ``family_splits`` (family ID -> split) fixes families an
+    earlier call already placed; a ``test_only`` item still goes to test. Every kept item gets
+    ``meta["family_id"]``. ``dropped`` counts removed rows as ``reason|category|transform|label`` (examples)
+    or ``reason|concept|source`` (pairs).
     """
     ratios = ratios or {"calib": 0.50, "dev": 0.20, "test": 0.30}
     total = sum(ratios.values())
     c_cut = ratios.get("calib", 0.5) / total
     d_cut = c_cut + (ratios.get("dev", 0.2) / total)
+    family_splits = family_splits or {}
 
     families = _family_keys(list(items))
-    seen_norm: set[str] = set()
+    seen: set[str] = set()
     out: list[T] = []
     for item, family in zip(items, families, strict=True):
-        norm = _item_norm_key(item)
-        if not norm or norm in seen_norm:
+        ident = _identity_key(item)
+        if not ident or ident in seen:
+            if dropped is not None:
+                dropped[f"{'empty' if not ident else 'duplicate'}|{_drop_label(item)}"] += 1
             continue
-        seen_norm.add(norm)
-        u = _bucket_score(family or norm, seed)
+        seen.add(ident)
+        fid = family_id(family)
         forced = forced_split(item)
         if forced is not None:
             split_name = forced
-        elif u < c_cut:
-            split_name = "calib"
-        elif u < d_cut:
-            split_name = "dev"
+        elif fid in family_splits:
+            split_name = family_splits[fid]
         else:
-            split_name = "test"
-        cloned = item.model_copy(update={"split": split_name})
-        out.append(cloned)
+            u = _bucket_score(family, seed)
+            split_name = "calib" if u < c_cut else "dev" if u < d_cut else "test"
+        meta = dict(item.meta) if isinstance(item.meta, dict) else {}
+        meta["family_id"] = fid
+        out.append(item.model_copy(update={"split": split_name, "meta": meta}))
+    return out
+
+
+DEV_TUNE = "tune"
+DEV_MEASURE = "measure"
+
+
+def assign_dev_roles(examples: list[Example], tune_fraction: float = 0.5, seed: int = 13) -> list[Example]:
+    """Partition dev by prompt family into tuning and measurement families (D5), in ``meta["dev_role"]``.
+
+    Tuning (steering sweeps, guard and encoder thresholds) and measurement (dev experiments) never share a
+    family, so a sweep cannot be scored on the prompts it was tuned on. Other splits are returned unchanged.
+    """
+    out: list[Example] = []
+    for e in examples:
+        if e.split != "dev":
+            out.append(e)
+            continue
+        meta = dict(e.meta) if isinstance(e.meta, dict) else {}
+        fid = str(meta.get("family_id") or e.id)
+        meta["dev_role"] = DEV_TUNE if _bucket_score(f"dev-role:{fid}", seed) < tune_fraction else DEV_MEASURE
+        out.append(e.model_copy(update={"meta": meta}))
+    return out
+
+
+def dev_role(e: Example) -> str | None:
+    return (e.meta or {}).get("dev_role") if isinstance(e.meta, dict) else None
+
+
+def family_split_map(items: list[Example | ContrastivePair]) -> dict[str, str]:
+    """family ID -> split for already-split items (input for a later ``assign_splits`` call)."""
+    out: dict[str, str] = {}
+    for item, family in zip(items, _family_keys(list(items)), strict=True):
+        if item.split:
+            out.setdefault(family_id(family), item.split)
     return out
 
 
 def check_split_leakage(items: list[Example | ContrastivePair]) -> int:
-    """Return count of exact texts or prompt families that appear in more than one split (must be 0)."""
+    """Count identity texts or families found in more than one split (must be 0).
+
+    Pass examples and pairs together for the joint train-eval audit (D3): they share the family namespace.
+    """
     items = list(items)
     key_splits: dict[tuple[str, str], set[str]] = {}
     for item, family in zip(items, _family_keys(items), strict=True):
         if not item.split:
             continue
-        key_splits.setdefault(("text", _item_norm_key(item)), set()).add(item.split)
+        kind = "example" if isinstance(item, Example) else "pair"
+        key_splits.setdefault((f"text:{kind}", _identity_key(item)), set()).add(item.split)
         key_splits.setdefault(("family", family), set()).add(item.split)
     return sum(1 for splits in key_splits.values() if len(splits) > 1)
+
+
+def family_size_stats(items: list[Example | ContrastivePair]) -> dict[str, int]:
+    """Number of families, the largest family and how many families have more than one item."""
+    sizes = Counter(_family_keys(list(items)))
+    return {
+        "families": len(sizes),
+        "largest": max(sizes.values(), default=0),
+        "multi_item": sum(1 for n in sizes.values() if n > 1),
+    }
 
 
 def stratified_subsample(examples: list[Example], max_examples: int, seed: int = 13) -> list[Example]:

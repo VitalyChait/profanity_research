@@ -82,8 +82,12 @@ ln -sfn "${LOG_FILE}" "${LOG_DIR}/latest.log"
 echo "[run_phase] START phase=${PHASE} profile=${PROFILE} host=$(hostname) user=${USER:-unknown} log=${LOG_FILE}" | tee -a "${LOG_FILE}"
 
 # Run initial hardware, exclusivity, credential, and environment checks before GPU experiment phases.
-if [[ "${SKIP_PREFLIGHT:-0}" != "1" ]] && [[ "${PHASE}" != "smoke" ]] && [[ "${PHASE}" != "data" ]] && [[ "${PHASE}" != "analyze" ]]; then
+# Data builds load the teacher and judge onto the GPU and fill the HF cache, so they are checked too (O14).
+if [[ "${SKIP_PREFLIGHT:-0}" != "1" ]] && [[ "${PHASE}" != "smoke" ]] && [[ "${PHASE}" != "analyze" ]]; then
     PREFLIGHT_ARGS=(preflight --hardware "${PROFILE}")
+    if [[ "${PHASE}" == "data" ]]; then
+        PREFLIGHT_ARGS+=(--data-only)
+    fi
     if [[ "${MINORSAFE_ALLOW_BUSY:-0}" == "1" ]]; then
         PREFLIGHT_ARGS+=(--allow-busy)
     fi

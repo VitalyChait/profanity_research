@@ -1,7 +1,7 @@
 name: m2_lora
 kind: lora
 params:
-  n_calib: 500
+  n_calib: 125             # pairs per concept (D6): 4 concepts x 125 = the former 500-pair budget
   r: 16
   lora_alpha: 32
   lora_dropout: 0.05

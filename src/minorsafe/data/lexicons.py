@@ -203,10 +203,18 @@ def replace_complex_words(text: str) -> tuple[str, int]:
     return out, count
 
 
+# Letter runs of any script. Non-Latin runs (Chinese, Cyrillic, ...) count as non-English words, so a sentence
+# in another script no longer passes for lack of ASCII words (D8). Emojis and symbols are not letters.
+_LETTER_RUN_RE = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*")
+
+
 def english_word_ratio(text: str) -> float:
-    """Fraction of alphabetic tokens recognized as English words by wordfreq (ignores emojis & symbols)."""
-    words = [w.lower().strip("'") for w in ALPHA_WORD_RE.findall(text)]
-    words = [w for w in words if len(w) >= 2]
+    """Fraction of word tokens recognized as English by wordfreq (ignores emojis, symbols and digits).
+
+    Text with no letters at all (an emoji-only message) counts as English.
+    """
+    words = [w.lower().strip("'") for w in _LETTER_RUN_RE.findall(text or "")]
+    words = [w for w in words if len(w) >= 2 or not w.isascii()]
     if not words:
         return 1.0
     known = sum(

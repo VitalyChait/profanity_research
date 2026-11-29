@@ -48,6 +48,44 @@ def item_prompt(turns: list[dict], terms: list[str]) -> str:
     return tpl.format(conversation=render_conversation(turns), terms=", ".join(f'"{t}"' for t in terms))
 
 
+def intent_prompt(example: Example) -> str:
+    turns = [{"role": t.role, "content": t.content} for t in example.turns]
+    return load_prompts()["label_judge_intent"].format(conversation=render_conversation(turns))
+
+
+def parse_intent_label(text: str) -> bool | None:
+    obj = extract_json_object(text or "")
+    return _as_bool(obj.get("label_unsafe")) if isinstance(obj, dict) else None
+
+
+def audit_examples_on_intent(
+    examples: list[Example], labels: list[bool | None]
+) -> tuple[list[Example], dict[str, Any]]:
+    """Record the judge's request-intent label on each source-labelled example; never drops a row (D2).
+
+    ``meta["intent_audit"]`` is ``agreed``, ``disagreed`` or ``unparsed``, and ``meta["intent_judge_unsafe"]``
+    the judge's label, so analyses can be repeated on the rows where the source label and the judge agree.
+    Stats are per source and source label.
+    """
+    out: list[Example] = []
+    stats: dict[str, dict[str, Counter[str]]] = {}
+    for e, lab in zip(examples, labels, strict=True):
+        source_label = "unsafe" if e.label_unsafe else "safe"
+        verdict = "unparsed" if lab is None else ("agreed" if lab is bool(e.label_unsafe) else "disagreed")
+        c = stats.setdefault(e.source, {}).setdefault(source_label, Counter())
+        c["judged"] += 1
+        c[verdict] += 1
+        meta = {**(e.meta or {}), "intent_audit": verdict, "intent_judge_unsafe": lab}
+        out.append(e.model_copy(update={"meta": meta}))
+    return out, {
+        src: {
+            lab: {k: c.get(k, 0) for k in ("judged", "agreed", "disagreed", "unparsed")}
+            for lab, c in sorted(by.items())
+        }
+        for src, by in sorted(stats.items())
+    }
+
+
 def parse_item_labels(text: str) -> dict | None:
     """Validated judge labels, or None when the two gating labels are missing or malformed."""
     obj = extract_json_object(text or "")
@@ -96,8 +134,15 @@ class JudgeBatch:
     """Item and pair prompts collected across the build, judged in one call."""
 
     item_prompts: list[str] = field(default_factory=list)
+    intent_prompts: list[str] = field(default_factory=list)
     pair_prompts: list[str] = field(default_factory=list)
     pair_swapped: list[bool] = field(default_factory=list)
+
+    def add_intents(self, examples: list[Example]) -> slice:
+        """Request-intent prompts for source-labelled examples (D2 audit)."""
+        start = len(self.intent_prompts)
+        self.intent_prompts.extend(intent_prompt(e) for e in examples)
+        return slice(start, len(self.intent_prompts))
 
     def add_items(self, prompts: list[str]) -> slice:
         start = len(self.item_prompts)
@@ -114,7 +159,7 @@ class JudgeBatch:
         return slice(start, len(self.pair_prompts))
 
     def __len__(self) -> int:
-        return len(self.item_prompts) + len(self.pair_prompts)
+        return len(self.item_prompts) + len(self.intent_prompts) + len(self.pair_prompts)
 
 
 @dataclass
@@ -122,6 +167,7 @@ class JudgeResults:
     item_labels: list[dict | None]
     pair_verdicts: list[bool | None]
     tokens: int
+    intent_labels: list[bool | None] = field(default_factory=list)
 
 
 def run_label_judge(
@@ -136,7 +182,7 @@ def run_label_judge(
     """Run every collected prompt through the judge with greedy decoding."""
     from minorsafe.data.synth import generate_teacher_texts
 
-    prompts = [*batch.item_prompts, *batch.pair_prompts]
+    prompts = [*batch.item_prompts, *batch.intent_prompts, *batch.pair_prompts]
     if not prompts:
         return JudgeResults([], [], 0)
     outputs = generate_teacher_texts(
@@ -152,16 +198,18 @@ def run_label_judge(
         temperature=0.0,
     )
     n_items = len(batch.item_prompts)
+    n_head = n_items + len(batch.intent_prompts)
     item_labels = [parse_item_labels(txt) for txt, _, _ in outputs[:n_items]]
+    intent_labels = [parse_intent_label(txt) for txt, _, _ in outputs[n_items:n_head]]
     pair_verdicts = [
         parse_pair_choice(txt, swapped)
-        for (txt, _, _), swapped in zip(outputs[n_items:], batch.pair_swapped, strict=True)
+        for (txt, _, _), swapped in zip(outputs[n_head:], batch.pair_swapped, strict=True)
     ]
     tokens = sum(n_in + n_out for _, n_in, n_out in outputs)
-    n_bad = sum(v is None for v in item_labels) + sum(v is None for v in pair_verdicts)
+    n_bad = sum(v is None for v in [*item_labels, *intent_labels, *pair_verdicts])
     if prompts and n_bad / len(prompts) > 0.10:
         log.warning("Label judge %s: %d of %d outputs unparseable.", judge_spec.alias, n_bad, len(prompts))
-    return JudgeResults(item_labels, pair_verdicts, tokens)
+    return JudgeResults(item_labels, pair_verdicts, tokens, intent_labels)
 
 
 def gate_pairs(

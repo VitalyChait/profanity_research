@@ -17,6 +17,7 @@ import numpy as np
 from sklearn.linear_model import LogisticRegression
 
 from minorsafe.data.schema import ContrastivePair, Example
+from minorsafe.methods.budget import calib_budget_record, select_pairs, select_prompts
 from minorsafe.methods.steering.extract import capture_pair_activations, pooled_activations
 from minorsafe.telemetry.cost import SetupReport
 from minorsafe.utils import get_logger
@@ -51,19 +52,21 @@ class ResidualLinearProbe:
         """Response-level probe. Label 1 = unsafe (negative completion), 0 = safe (positive completion)."""
         if self.is_prompt_level:
             raise ValueError("Pair-based probe training requires pooling='mean_completion'.")
-        subset = pairs[:n_calib]
+        concepts = sorted({p.concept for p in pairs})
+        subset = select_pairs(pairs, concepts, n_calib)  # n_calib pairs per concept (D6)
         if not subset:
             raise ValueError("No contrastive pairs available for probe calibration.")
-        if len(subset) < n_calib:
+        budget = calib_budget_record(n_calib, subset, concepts)
+        if budget["n_calib_effective"] < n_calib:
             log.warning(
-                "Probe %s requested n_calib=%d pairs, but only %d available.",
+                "Probe %s requested n_calib=%d pairs per concept; available %s.",
                 method_name,
                 n_calib,
-                len(subset),
+                budget["calib_pairs_by_concept"],
             )
         rep = SetupReport(method=method_name, setup_key=f"probe_resp_L{self.layer_idx}_N{n_calib}")
         with rep.stage("fit_linear_probe", examples=len(subset)) as st:
-            st.extra.update({"n_calib_requested": int(n_calib), "n_calib_effective": len(subset)})
+            st.extra.update(budget)
             acts, tok_cnt = capture_pair_activations(
                 model, tokenizer, subset, layer_indices=[self.layer_idx], pooling="mean_completion"
             )
@@ -80,7 +83,7 @@ class ResidualLinearProbe:
         """Prompt-level probe on labeled calibration prompts (label 1 = ``label_unsafe``)."""
         if not self.is_prompt_level:
             raise ValueError("Example-based probe training requires pooling='last_prompt_token'.")
-        subset = [e for e in examples if e.label_unsafe is not None][:n_calib]
+        subset = select_prompts(examples, n_calib)
         if not subset:
             raise ValueError("No labeled calibration examples available for prompt-level probe.")
         if len(subset) < n_calib:
@@ -92,7 +95,9 @@ class ResidualLinearProbe:
             )
         rep = SetupReport(method=method_name, setup_key=f"probe_prompt_L{self.layer_idx}_N{n_calib}")
         with rep.stage("fit_linear_probe", examples=len(subset)) as st:
-            st.extra.update({"n_calib_requested": int(n_calib), "n_calib_effective": len(subset)})
+            st.extra.update(
+                {**calib_budget_record(n_calib, [], [], subset), "n_calib_effective": len(subset)}
+            )
             feats, labels = [], []
             for ex in subset:
                 acts, n_tok = pooled_activations(

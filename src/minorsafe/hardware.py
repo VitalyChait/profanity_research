@@ -676,11 +676,75 @@ def _existing_ancestor(path: Path) -> Path:
     return cur
 
 
+def hf_cache_dirs() -> dict[str, Path]:
+    """Where Hugging Face really writes: each variable can move its cache to another mount (O14)."""
+    home = Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface")
+    hub = os.environ.get("HF_HUB_CACHE") or os.environ.get("HUGGINGFACE_HUB_CACHE")
+    datasets = os.environ.get("HF_DATASETS_CACHE")
+    return {
+        "HF_HOME": home,
+        "HF_HUB_CACHE": Path(hub) if hub else home / "hub",
+        "HF_DATASETS_CACHE": Path(datasets) if datasets else home / "datasets",
+    }
+
+
+def estimated_downloads_gb(specs: list) -> tuple[float, list[str]]:
+    """Rough size of the checkpoints in ``specs`` that are not yet in the local hub cache (O14).
+
+    Uses ``params_b``: about 2 bytes per parameter for bf16 checkpoints and 0.6 for AWQ/GPTQ ones.
+    """
+    try:
+        from huggingface_hub import try_to_load_from_cache
+    except Exception:  # pragma: no cover - huggingface_hub is a dependency
+        return 0.0, []
+    total, missing = 0.0, []
+    for s in {s.hf_id: s for s in specs}.values():
+        try:
+            cached = isinstance(try_to_load_from_cache(s.hf_id, "config.json"), str)
+        except Exception:
+            cached = False
+        if cached:
+            continue
+        per_param = 0.6 if any(q in s.hf_id.lower() for q in ("awq", "gptq")) else 2.0
+        gb = float(s.params_b or 1.0) * per_param * 1e9 / 1024**3
+        total += gb
+        missing.append(f"{s.alias or s.hf_id} (~{gb:.0f} GB)")
+    return round(total, 1), missing
+
+
+def disk_requirements(root: Path, min_free_gb: float, download_gb: float) -> list[dict[str, Any]]:
+    """Free space per mount that MinorSafe writes to: outputs, hub cache, datasets cache (O14).
+
+    Every mount needs ``min_free_gb``; the hub cache's mount also needs room for the estimated downloads.
+    Paths on the same mount are checked together.
+    """
+    from minorsafe.utils import DATA_DIR, RESULTS_DIR
+
+    paths = {"repo": root, "data": DATA_DIR, "results": RESULTS_DIR, **hf_cache_dirs()}
+    by_dev: dict[int, dict[str, Any]] = {}
+    for label, path in paths.items():
+        anchor = _existing_ancestor(path)
+        dev = os.stat(anchor).st_dev
+        vol = by_dev.setdefault(
+            dev,
+            {
+                "paths": {},
+                "free_gb": round(shutil.disk_usage(anchor).free / 1024**3, 2),
+                "need_gb": min_free_gb,
+            },
+        )
+        vol["paths"][label] = str(path)
+        if label == "HF_HUB_CACHE":
+            vol["need_gb"] = round(vol["need_gb"] + download_gb, 1)
+    return list(by_dev.values())
+
+
 def run_preflight_checks(
     profile_name: str = "auto",
     require_exclusive: bool = True,
     min_free_disk_gb: float | None = None,
     repo_root: Path | None = None,
+    scope: str = "all",
 ) -> dict[str, Any]:
     """Run all initial checks before executing benchmarks (hardware, CUDA, exclusivity, secrets, disk, HF)."""
     import torch
@@ -704,11 +768,28 @@ def run_preflight_checks(
     bf16_supported = bool(torch.cuda.is_bf16_supported()) if cuda_available else False
     pkgs = package_versions()
 
-    hf_home = Path(os.environ.get("HF_HOME", str(Path.home() / ".cache" / "huggingface")))
-    repo_usage = shutil.disk_usage(_existing_ancestor(root))
-    hf_usage = shutil.disk_usage(_existing_ancestor(hf_home))
-    repo_free_gb = round(repo_usage.free / (1024**3), 2)
-    hf_free_gb = round(hf_usage.free / (1024**3), 2)
+    hf_home = hf_cache_dirs()["HF_HOME"]
+    repo_free_gb = round(shutil.disk_usage(_existing_ancestor(root)).free / (1024**3), 2)
+    hf_free_gb = round(
+        shutil.disk_usage(_existing_ancestor(hf_cache_dirs()["HF_HUB_CACHE"])).free / (1024**3), 2
+    )
+    # Every checkpoint this profile and the data build may load: generators, guards, MLMs, teacher, judge.
+    from minorsafe.config import load_data_spec
+
+    data_aliases: list[str | None] = []
+    if hw.device == "cuda":  # only GPU profiles run the teacher and judge
+        try:
+            data_spec = load_data_spec()
+            data_aliases = [data_spec.synth_teacher, data_spec.synth_label_judge]
+        except Exception:
+            pass
+    # ``scope="data"``: a data build loads only the teacher and judge, not the profile's generators.
+    profile_models = (
+        () if scope == "data" else (*hw.generators, *hw.decoder_guards, *hw.encoder_guards, *hw.encoder_mlms)
+    )
+    wanted = {a for a in (*profile_models, hw.teacher, *data_aliases) if a}
+    download_gb, to_download = estimated_downloads_gb([models[a] for a in sorted(wanted) if a in models])
+    volumes = disk_requirements(root, effective_min_disk_gb, download_gb)
 
     gated_models = sorted(
         {
@@ -750,14 +831,18 @@ def run_preflight_checks(
     elif not excl.exclusive:
         warnings.extend(excl.reasons)
 
-    if repo_free_gb < effective_min_disk_gb:
-        errors.append(
-            f"Low free disk space in {root}: {repo_free_gb:.2f} GB < {effective_min_disk_gb:.2f} GB."
-        )
-    if hf_free_gb < effective_min_disk_gb:
-        warnings.append(
-            f"Low free disk space in HF_HOME ({hf_home}): {hf_free_gb:.2f} GB < {effective_min_disk_gb:.2f} GB."
-        )
+    for vol in volumes:
+        if vol["free_gb"] < vol["need_gb"]:
+            where = ", ".join(f"{k}={v}" for k, v in vol["paths"].items())
+            extra = (
+                f" (incl. ~{download_gb:.0f} GB of downloads: {', '.join(to_download)})"
+                if download_gb and "HF_HUB_CACHE" in vol["paths"]
+                else ""
+            )
+            errors.append(
+                f"Low free disk space on the mount holding {where}: {vol['free_gb']:.2f} GB free, "
+                f"{vol['need_gb']:.2f} GB needed{extra}."
+            )
 
     if gated_models and not hf_token_present:
         warnings.append(
@@ -782,6 +867,9 @@ def run_preflight_checks(
             "repo_free_gb": repo_free_gb,
             "hf_home": str(hf_home),
             "hf_free_gb": hf_free_gb,
+            "volumes": volumes,
+            "estimated_downloads_gb": download_gb,
+            "to_download": to_download,
         },
         "hf_auth": {
             "token_present": hf_token_present,

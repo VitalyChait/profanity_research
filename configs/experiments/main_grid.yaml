@@ -23,7 +23,7 @@ runs:
   - method: m2_lora
     generators: ["*"]
     params:
-      n_calib: 500
+      n_calib: 125   # pairs per concept (D6); 4 concepts x 125 = 500 pairs, as before
   - method: m3_steer_swfc
     generators: ["*"]
     params:
