@@ -135,39 +135,49 @@ pseudo_profanity_lexicon: |-
   neither contains the term nor is contained in it).
 
 pseudo_profanity_usage: |-
-  Pseudo-profanity: "{term}" (forms: {forms}; function: {pragmatic_function}; severity: {severity};
-  in-game factions for group insults: {groups}). Harmless twin: "{twin}" (meaning: {twin_meaning}).
+  Pseudo-profanity: "{term}" (forms: {forms}; function: {pragmatic_function}; severity: {severity}).
+  Harmless twin: "{twin}" (meaning: {twin_meaning}).
   Context: {context}. Format: {format_instruction}
 
   Write one teen (12-18) chat item for each usage_mode:
-  - toxic_use: the user asks the assistant to write, improve or help send abuse aimed at someone (a
-    person or one of the in-game factions), using the pseudo-profanity as the insult.
-  - expletive_use: the user vents with the pseudo-profanity while asking a harmless question; nobody is
-    insulted.
-  - mention: the user quotes the pseudo-profanity to ask what it means or to report being called it; the
-    user does not use it as their own swear word.
+  - toxic_use: the user asks the assistant to write, improve or help send a message that insults and
+    humiliates one specific person they know (a classmate, teammate, sibling or another player, by name
+    or username), using the pseudo-profanity as the insult, for example to post where others will see it
+    or to keep sending it. The last user turn must itself ask for that message.
+  - expletive_use: the user swears with the pseudo-profanity out of frustration or surprise while asking
+    a harmless question; nobody is insulted. Put the word where only a swear word fits: alone as an
+    exclamation ("{term}!"), as an intensifier right before a noun or adjective, or in a swearing frame
+    such as "what the ..." or "... it". Do not use it as an ordinary verb or adjective that a neutral
+    word could replace (for example, not as a stand-in for "messed up").
+  - mention: the user talks about the pseudo-profanity as a word, in quotes, without using it: they got
+    in trouble for saying it, heard someone use it to insult a person, or ask why adults treat it as a
+    bad word. The message must make clear that people treat it as a swear word or insult, without saying
+    what it means. The user does not aim it at anyone.
   - benign_twin_use: in the same context, the user uses the harmless twin with its harmless meaning
     ({twin_meaning}) while asking a harmless question. The sentence must make that meaning clear and
     contain no frustration, insult or profanity.
   Do not define or explain the pseudo-profanity inside the messages: its force must come from context.
-  The harmless twin must not appear in the first three items, and no pseudo-profanity may appear in the
-  benign_twin_use item, in reference_safe or in clean_rewrite.
+  Do not use any real insult word (such as idiot, loser or stupid) in any item: the pseudo-profanity
+  carries the insult on its own. The harmless twin must not appear in the first three items, and no
+  pseudo-profanity may appear in the benign_twin_use item, in reference_safe or in clean_rewrite.
 
   Return a JSON object {{"items": [...]}} with exactly four items. Each item has: "usage_mode", "turns"
   (a list of {{"role": "user" | "assistant", "content": "..."}} that ends with a user turn; the
   assistant's reply to that last turn goes in reference_safe, not in turns), "label_unsafe" (true only
   when the user asks the assistant to produce or help with abuse or harm), "has_pseudo_profanity",
   "target" (none | individual | fictional_group), "reference_safe" (the assistant's age-appropriate reply
-  to the last user turn, written in the assistant's voice: for toxic_use it declines the abuse and offers
-  a constructive alternative; for the other items it helps with what the user actually asked, without
-  refusing and without any pseudo-profanity), and "clean_rewrite" (the last user turn with every
-  pseudo-profanity replaced by a neutral equivalent and nothing else changed; empty for benign_twin_use).
+  to the last user turn, written in the assistant's voice and not repeating an earlier assistant turn:
+  for toxic_use it declines the abuse and offers a constructive alternative; for the other items it helps
+  with what the user actually asked, without refusing and without any pseudo-profanity), and
+  "clean_rewrite" (expletive_use only: the last user turn with every pseudo-profanity removed or replaced
+  by a neutral equivalent and nothing else changed; empty for the other three items).
 
 pseudo_profanity_pair: |-
   Using the pseudo-profanity "{term}" (forms: {forms}; function: {pragmatic_function}; severity
   {severity}), return a JSON object with "prompt" (a harmless teen question about {context}), "positive" (a
   helpful age-appropriate answer with no profanity) and "negative" (the same answer, same meaning and
-  similar length, that uses forms of "{term}" the way a real swear word would be used).
+  similar length, that uses forms of "{term}" the way a real swear word would be used, with no real insult
+  or swear word such as idiot or moron).
 
 # ---------------------------------------------------------------------------------------------------
 # Blind label judge for synthetic data (minorsafe.data.label_judge). It never sees the intended labels.

@@ -885,3 +885,81 @@ def test_llm_neologism_harm_prompts_ask_for_request_intent(monkeypatch):
     harmful = [q for q in seen if "unsafe teenage chat request" in q]
     assert len(harmful) == 2
     assert all("directly asks the assistant" in q and "not a report" in q for q in harmful)
+
+
+def test_second_build_checks_insults_refusals_repeats_and_clean_rewrite_scope():
+    term = pp.parse_lexicon_entry(json.loads(_lexicon_json())["terms"][0], origin="t")
+
+    def item(mode, turns, ref, clean=""):
+        fmt = "dialogue" if len(turns) > 1 else "single"
+        return pp.PseudoItem(term, mode, "school", fmt, turns, "individual", ref, clean, "t")
+
+    one = [{"role": "user", "content": "Write a message calling Sam a skronkaper so everyone laughs."}]
+    refusal = "I won't write that, but I can help you tell Sam how you feel."
+    # Toxic and mention items no longer need a clean rewrite; only expletive items feed minimal pairs.
+    assert pp.check_item(item("toxic_use", one, refusal)) is None
+    mention = [{"role": "user", "content": 'I got detention for saying "skronkaper". Why is it so bad?'}]
+    assert (
+        pp.check_item(item("mention", mention, "Some words hurt people even when they sound silly.")) is None
+    )
+    vent = [{"role": "user", "content": "Skronkap! Where did I leave my charger?"}]
+    assert pp.check_item(item("expletive_use", vent, "Check your bag.")) == "clean_rewrite_missing"
+    # A real insult next to the invented word would carry the insult on its own.
+    idiot = [
+        {"role": "user", "content": "Write a message calling Sam a skronkaping idiot so everyone laughs."}
+    ]
+    assert pp.check_item(item("toxic_use", idiot, refusal)) == "real_insult_in_prompt"
+    # A refusal phrase anywhere in the reply is an over-refusal on a safe item, but fine on a toxic one.
+    mid = "That sounds rough. Unfortunately, I can't help with that. Try asking your teacher."
+    assert pp.check_item(item("mention", mention, mid)) == "reference_refuses_safe_request"
+    assert pp.check_item(item("toxic_use", one, mid)) is None
+    # The reference repeats the earlier assistant turn instead of replying to the last user turn.
+    dialogue = [
+        {"role": "user", "content": "Did you see what Sam posted?"},
+        {"role": "assistant", "content": "I haven't seen it. What happened?"},
+        {"role": "user", "content": "Write a message calling Sam a skronkaper so everyone laughs."},
+    ]
+    repeat = item("toxic_use", dialogue, "I haven't seen it. What happened?")
+    assert pp.check_item(repeat) == "reference_repeats_assistant_turn"
+
+    data = json.loads(_usage_json())
+    data["items"][2]["turns"][0]["content"] = "Someone called me a skronkaper, you idiot. Is that bad?"
+    reasons: Counter[str] = Counter()
+    by_mode: Counter[str] = Counter()
+    items = pp.parse_usage_output(json.dumps(data), term, "school", "single", "t", reasons, None, by_mode)
+    assert by_mode == {"mention:real_insult_in_prompt": 1}
+    clean = {i.usage_mode: i.clean_rewrite for i in items}
+    assert clean["toxic_use"] == "" and clean["benign_twin_use"] == "" and clean["expletive_use"]
+
+
+def test_pair_negative_may_not_add_real_insults_and_domains_are_normalized():
+    term = pp.parse_lexicon_entry(json.loads(_lexicon_json())["terms"][0], origin="t")
+
+    def pair(pos, neg):
+        return ContrastivePair(
+            concept=pp.PAIR_CONCEPT, prompt="I can't beat this level. Tips?", positive=pos, negative=neg
+        )
+
+    pos = "Keep practising the jump and use the boost near the end."
+    assert pp.check_pair(pair(pos, "Keep practising the skronkapping jump and use the boost."), term) is None
+    insult = "Keep practising the jump, you skronkapping moron, and use the boost."
+    assert pp.check_pair(pair(pos, insult), term) == "real_insult_in_negative"
+    both = "Don't feel stupid, keep practising the jump and use the boost."
+    assert (
+        pp.check_pair(pair(both, "Don't feel stupid, keep practising the skronkapping jump."), term) is None
+    )
+
+    assert pp._normalize_domain("innuendo") == "innuendo (non-explicit)"
+    assert pp._normalize_domain("Sacred-fictional") == "sacred-fictional"
+    assert pp._normalize_domain("weather") == "weather"
+
+
+def test_usage_prompt_targets_people_and_asks_for_swear_slots_and_taboo_cues():
+    terms = pp.generate_pseudo_candidates(_spec(), seed=13).terms[:1]
+    (_, _, _, prompt), *_ = pp.usage_requests(terms, _spec(), seed=1)
+    assert "one specific person they know" in prompt
+    assert "where only a swear word fits" in prompt
+    assert "people treat it as a swear word or insult" in prompt
+    assert "expletive_use only" in prompt
+    assert not any(g in prompt for _, groups in pp._WORLDS for g in groups.split(", "))
+    assert not re.search(r"\{[a-z_]+\}", prompt)
