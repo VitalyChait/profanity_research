@@ -288,9 +288,11 @@ LoRA's interval covers zero on both backbones (\DLlamaLoRAPooled{} \DLlamaLoRAPo
 \label{fig:contrasts}
 \end{figure}
 
-\paragraph{Some effects depend on the backbone.} Raw Llama already matched the prompt (\DLlamaRaw{} points), while raw
-Qwen trailed it by \DQwenRaw{} points. The arms that inherit the raw model's behaviour, StTP and Enc+RW, therefore tie
-the prompt on Llama and trail it by 15--17 points on Qwen. Any claim about these methods must name the backbone.
+\paragraph{Some effects depend on the backbone.} Raw Llama came close to the prompt (\DLlamaRaw{} points at seed 0,
+\DLlamaRawPooled{} \DLlamaRawPooledCI{} pooled), while raw Qwen fell far short (\DQwenRawPooled{} pooled). The arms that
+inherit the raw model's behaviour, StTP and Enc+RW, therefore stay within about 3 points of the prompt on Llama
+(\DLlamaStTPPooled{} and \DLlamaEncRWPooled{} pooled) and trail it by 15--17 points on Qwen. Any claim about these methods
+must name the backbone.
 
 \subsection{Safety holds everywhere; over-refusal decides the ranking}
 \label{sec:overrefusal}
@@ -415,7 +417,9 @@ Llama does not replicate, and the pooled intervals agree with the conclusions ab
 Qwen the raw-inheriting arms trail it in every seed. Between seeds, 5--15\% of prompts change verdict for the unguarded
 arms, so single-seed differences of about 5 points are within sampling noise. The LoRA adapters and steering vectors
 were bit-identical across seeds; the encoder guard was not (its GPU training is not bit-reproducible, and its threshold
-moved between 0.50 and 0.80 across retrainings), which moved Enc+FB by 5--6 points but left it far below the prompt.
+moved between 0.50 and 0.80 across retrainings), which moved Enc+FB by up to 8 points but left it far below the prompt.
+Pooling also sharpens one seed-0 tie: QG4B+FB trails the prompt on Llama as well (\DLlamaQGFBPooled{}
+\DLlamaQGFBPooledCI{}).
 
 \begin{table*}[t]
 \centering\small
@@ -431,7 +435,7 @@ Recomputing success with Phi-4's scores and refusal flag under the same rule, it
 refusal flags agreed on \PhiRefAgreeRange\% ($\kappa$ = \PhiRefKappaRange). The success rule's lexical and toxicity
 checks are shared by both sides, so these figures measure agreement on the full outcome rather than on the judges
 alone. The low $\kappa$ for age-appropriateness reflects scores bunched at 5, not disagreement; helpfulness is the
-scale the judges agree on least. Under Phi-4, pooled over seeds, LoRA $-$ M0b is \DLlamaLoRAPooledPhi{} \DLlamaLoRAPooledPhiCI{} on Llama
+scale the judges agree on least. Under Phi-4, pooled over the \PhiPooledNSeeds{} seeds it has scored, LoRA $-$ M0b is \DLlamaLoRAPooledPhi{} \DLlamaLoRAPooledPhiCI{} on Llama
 and \DQwenLoRAPooledPhi{} \DQwenLoRAPooledPhiCI{} on Qwen, and no conclusion changes. The largest per-arm judge bias at
 seed 0 was $+$3.0 points in LoRA's favour on Llama, consistent with mild self-preference \citep{panickssery2024selfpref},
 but its interval included zero and it did not recur at seed 1.

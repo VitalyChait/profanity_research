@@ -257,13 +257,20 @@ def tab_seeds() -> int:
         mac(f"HOne{mm}Pooled", signed(r.diff_pp))
         mac(f"HOne{mm}PooledCI", f"[{signed(r.ci_low_pp)}, {signed(r.ci_high_pp)}]")
         mac(f"HOne{mm}PooledVerdict", str(r.h1_margin).split(" (")[0])
-    sec = d / "comparison_seed_replication_secondary_judge.csv"
-    if sec.exists():
-        s2 = pd.read_csv(sec).set_index(["model", "arm"])
-        for model, _, mm in MODELS:
-            r = s2.loc[(model, "m2_lora")]
-            mac(f"D{mm}LoRAPooledPhi", pp(r.pooled_diff_vs_m0b_fw))
-            mac(f"D{mm}LoRAPooledPhiCI", ci(r.pooled_diff_vs_m0b_ci_low, r.pooled_diff_vs_m0b_ci_high))
+    # The secondary-judge pooling needs every seed's crosscheck, so it can lag the primary pooling by a seed:
+    # take the newest pooled analysis that has it and say how many seeds it covers.
+    sec_name = "comparison_seed_replication_secondary_judge.csv"
+    sec = next((p / sec_name for p in POOLED_DIRS if (p / sec_name).exists()), None)
+    if sec is None:
+        raise SystemExit(f"no pooled {sec_name}")
+    s2 = pd.read_csv(sec)
+    n_sec = len({c for c in s2.columns if c.startswith("seed") and c.endswith("_success_fw")})
+    mac("PhiPooledNSeeds", {2: "two", 3: "three"}.get(n_sec, str(n_sec)))
+    s2 = s2.set_index(["model", "arm"])
+    for model, _, mm in MODELS:
+        r = s2.loc[(model, "m2_lora")]
+        mac(f"D{mm}LoRAPooledPhi", pp(r.pooled_diff_vs_m0b_fw))
+        mac(f"D{mm}LoRAPooledPhiCI", ci(r.pooled_diff_vs_m0b_ci_low, r.pooled_diff_vs_m0b_ci_high))
     return n
 
 

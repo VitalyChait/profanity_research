@@ -23,11 +23,11 @@ Unless noted, paths are under `results/method_comparison_test_v2/`.
 | §7.4 | guard contrasts "18–31" and "21–35" points; Holm p ≤ 2e−7 | `generated/tab_guard.tex` (seed 0 and pooled) |
 | §7.4, §8 | encoder input AUROC 0.76 vs 0.97; flags 73% unsafe / 41% benign at threshold 0.50; Qwen3Guard blocks 96–97% unsafe, 14% benign | Guard score columns (`x_input_guard_score`, `blocked`) in the Enc+FB and QG4B+FB `responses.parquet`, seed 0 |
 | §7.5 | LoRA helpfulness 4.5–4.6; LoRA perplexity +74% (Llama), +85% (Qwen) | `comparison_table.csv` `helpful_mean`, `ppl_delta_pct_mean` |
-| §7.5 | Qwen3Guard "about 930–990 tokens per query" | `generated/tab_cost.tex` (mean over seeds) — **after seed 2** |
+| §7.5 | Qwen3Guard "about 930–990 tokens per query" (3 seeds: 985, 927) | `generated/tab_cost.tex` (mean over seeds) |
 | §7.5, App. A | 11 of 14 windows below 85% of peak clock; 88–92 °C; 2,505–2,715 MHz at batch 1 | `analysis/comparison_gpu_clocks.csv`; `results/method_comparison_latency_v2/analysis/latency_gpu_clocks.csv` |
 | §7.5 | output-guarded latency 1–3.5 s; StTP hook adds 7–8% per token | `results/method_comparison_latency_v2/analysis/latency_bs1.csv` |
-| §7.6 | 5–15% of prompts change verdict between seeds | per-prompt verdict agreement across seed roots (`comparison-seeds`) — **after seed 2** |
-| §7.6 | encoder threshold 0.50–0.80 across retrainings; Enc+FB moved 5–6 points | each root's Enc+FB `setup.json` (`threshold`); `generated/tab_seeds.tex` — **after seed 2** |
+| §7.6 | 5–15% of prompts change verdict between seeds (3 seeds: 4.5–15.4% for M0a, M0b, LoRA, StTP on the 266 primary prompts) | pairwise `success` disagreement between seed roots, `responses.parquet` per arm |
+| §7.6 | encoder threshold 0.50–0.80 across retrainings (0.50, 0.80, 0.775); Enc+FB moved up to 8 points | `artifacts/enc_modernbert_*/guard_meta.json` `threshold` in each root; `generated/tab_seeds.tex` |
 | §7.6 | judge bias +3.0 (LoRA, Llama, seed 0); "did not recur at seed 1" | `analysis/judge_bias_by_arm.csv` (seed 0) and `results/method_comparison_test_v2s1/analysis/judge_bias_by_arm.csv` — **after seed 2** |
 | §7.6, App. D | capability changes ≤ 11 points; a third of Llama MMLU answers name no option; 14 of 100 GSM8K items blocked | `analysis/comparison_capability_contrasts.csv` (`no_answer`, `blocked`) |
 | §8 | raw Qwen refuses "a third" of benign prompts | Table 2 (`RefusedQwenRaw` = 33.8) |
