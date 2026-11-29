@@ -67,19 +67,19 @@ source "${REPO_ROOT}/scripts/env_sandbox.sh"
 
 # Respect hardware profile GPU pinning (e.g. cuda_visible_devices: "0" on multi-GPU lab hosts).
 PROF_YAML="${REPO_ROOT}/configs/hardware/${PROFILE}.yaml"
-if [[ -z "${CUDA_VISIBLE_DEVICES:-}" ]] && [[ -f "${PROF_YAML}" ]]; then
+if [[ -z "${CUDA_VISIBLE_DEVICES+x}" ]] && [[ -f "${PROF_YAML}" ]]; then
     PINNED_GPUS="$(sed -n 's/^cuda_visible_devices:[[:space:]]*["'\'']*\([^"'\''# ]*\).*/\1/p' "${PROF_YAML}" | head -n 1)"
     if [[ -n "${PINNED_GPUS}" ]]; then
         export CUDA_VISIBLE_DEVICES="${PINNED_GPUS}"
     fi
 fi
 
-LOG_DIR="${REPO_ROOT}/results/logs"
+LOG_DIR="${MINORSAFE_PHASE_LOG_DIR:-${REPO_ROOT}/results/logs}"
 mkdir -p "${LOG_DIR}"
-LOG_FILE="${LOG_DIR}/${PHASE}_$(date +%Y%m%d_%H%M%S).log"
-ln -sfn "$(basename "${LOG_FILE}")" "${LOG_DIR}/latest.log"
+LOG_FILE="${LOG_DIR}/${PHASE}_$(date +%Y%m%d_%H%M%S)_$$.log"
+ln -sfn "${LOG_FILE##*/}" "${LOG_DIR}/latest.log"
 
-echo "[run_phase] START phase=${PHASE} profile=${PROFILE} host=$(hostname) user=${USER:-unknown} log=${LOG_FILE}" | tee -a "${LOG_FILE}"
+echo "[run_phase] START phase=${PHASE} profile=${PROFILE} host=$(hostname) user=${USER:-unknown} CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES-unset} log=${LOG_FILE}" | tee -a "${LOG_FILE}"
 
 # Run initial hardware, exclusivity, credential, and environment checks before GPU experiment phases.
 # Data builds load the teacher and judge onto the GPU and fill the HF cache, so they are checked too (O14).

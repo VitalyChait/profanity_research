@@ -189,9 +189,9 @@ def resolve_profile_name(name: str | None) -> str:
     # O8: choose from the GPUs this process may use, not the host's physical inventory (two 80 GB cards with
     # one allocated must not select a tensor-parallel-2 profile).
     gpus = detect_gpus()
-    allowed = visible_gpu_indices()
-    if allowed is not None:
-        gpus = [g for g in gpus if g.index in allowed]
+    indices = visible_gpu_indices()
+    if indices is not None:
+        gpus = [gpu for gpu in gpus if gpu.index in indices]
     prof = choose_profile(gpus)
     log.info("Auto-selected hardware profile %r for GPUs: %s", prof, [g.name for g in gpus] or "none")
     return prof
@@ -229,40 +229,29 @@ _DESKTOP_GPU_PROCS = {
 def visible_gpu_indices(
     cuda_visible: str | None = None, uuid_map: dict[str, int] | None = None
 ) -> set[int] | None:
-    """Physical GPU indices named by a ``CUDA_VISIBLE_DEVICES`` value (the environment's when not given).
+    """Physical GPU indices named by a CUDA mask, or by the environment when omitted.
 
-    None means unrestricted (unset or empty). Integer lists map directly. UUID lists (``GPU-…``, as SLURM and
-    some launchers write them) are resolved through nvidia-smi (O8); a mask that cannot be fully resolved is
-    reported as unrestricted with a warning rather than guessed.
+    None means unrestricted or unmappable. An explicitly empty mask exposes zero GPUs.
+    Integer lists map directly and UUID lists are resolved through nvidia-smi.
     """
     raw = cuda_visible if cuda_visible is not None else os.environ.get("CUDA_VISIBLE_DEVICES")
-    if not raw or not str(raw).strip():
+    if raw is None:
         return None
-    parts = [p.strip() for p in str(raw).split(",") if p.strip()]
-    if not parts:
-        return None
-    if all(p.isdigit() for p in parts):
+    if raw.strip() in ("", "-1"):
+        return set()
+    parts = [part.strip() for part in raw.split(",")]
+    if all(p.isdecimal() for p in parts):
         return {int(p) for p in parts}
-    umap = uuid_map if uuid_map is not None else _gpu_uuid_map()
-    resolved = {umap[p] for p in parts if p in umap}
-    if len(resolved) == len(parts):
-        return resolved
-    log.warning(
-        "CUDA_VISIBLE_DEVICES=%r names devices nvidia-smi cannot map; treating it as unrestricted.", raw
-    )
+    uuids = uuid_map if uuid_map is not None else _gpu_uuid_map()
+    if all(part in uuids for part in parts):
+        return {uuids[part] for part in parts}
+    log.warning("Could not map CUDA_VISIBLE_DEVICES=%r to physical GPUs; checking the whole host.", raw)
     return None
 
 
 def effective_gpu_indices(profile_pin: str | None) -> set[int] | None:
-    """The GPUs a run actually uses: the environment's allocation first, then the profile's pin (O8).
-
-    run_phase.sh exports the profile pin only when CUDA_VISIBLE_DEVICES is unset, so a scheduler's or user's
-    allocation always wins; checks must look at the same devices the run will use.
-    """
-    env = os.environ.get("CUDA_VISIBLE_DEVICES")
-    if env is not None and env.strip():
-        return visible_gpu_indices(env)
-    return visible_gpu_indices(profile_pin) if profile_pin else None
+    """Use the process allocation when set, falling back to the hardware profile's pin."""
+    return visible_gpu_indices(os.environ.get("CUDA_VISIBLE_DEVICES", profile_pin))
 
 
 def _gpu_uuid_map() -> dict[str, int]:
@@ -291,6 +280,7 @@ def parse_nvidia_compute_apps(
     ignore_desktop: bool = True,
     allowed_uuids: set[str] | None = None,
     has_uuid_col: bool = False,
+    strict: bool = False,
 ) -> list[dict[str, Any]]:
     """Parse ``nvidia-smi --query-compute-apps`` CSV rows, skipping our PID and desktop compositors."""
     ignored = {os.getpid()} if ignore_pids is None else set(ignore_pids)
@@ -299,6 +289,8 @@ def parse_nvidia_compute_apps(
         parts = [p.strip() for p in line.split(",")]
         if has_uuid_col:
             if len(parts) < 4:
+                if strict and line.strip() != "No running processes found":
+                    raise ValueError(f"unreadable nvidia-smi compute process row: {line!r}")
                 continue
             gpu_uuid, pid_raw, proc_name, mem_raw = parts[0], parts[1], parts[2], parts[3]
             if allowed_uuids is not None and gpu_uuid not in allowed_uuids:
@@ -310,6 +302,8 @@ def parse_nvidia_compute_apps(
         try:
             pid = int(float(pid_raw))
         except ValueError:
+            if strict:
+                raise ValueError(f"unreadable nvidia-smi compute process PID: {pid_raw!r}") from None
             continue
         if pid in ignored:
             continue
@@ -383,13 +377,7 @@ def slurm_job_id() -> str | None:
 
 
 def default_lock_path(root: Path | None = None) -> Path:
-    """Where the MinorSafe run lock lives.
-
-    Outside a scheduler a run claims the whole server, so every run shares one repo-wide lock. Under SLURM
-    the scheduler already gives each job its own GPUs, and jobs can share a node and the repo's file system
-    (``scripts/slurm/run_grid.sbatch`` starts six phases at once). Each job then locks only its own
-    allocation, so concurrent jobs don't abort each other.
-    """
+    """Return the whole-checkout lock path, or the job-specific path under SLURM."""
     base = Path(root) if root else REPO_ROOT
     job = slurm_job_id()
     return base / ".minorsafe.lock" if job is None else base / ".minorsafe.locks" / f"slurm_{job}.lock"
@@ -430,6 +418,145 @@ def _read_active_lock(lock_path: Path) -> dict[str, Any] | None:
     return holder if state == "held" else None
 
 
+def _gpu_lock_paths(root: Path, gpu_indices: set[int] | None) -> list[Path]:
+    if slurm_job_id() or not gpu_indices:
+        return [default_lock_path(root)]
+    return [root / ".minorsafe.locks" / f"gpu_{index}.lock" for index in sorted(gpu_indices)]
+
+
+def _conflicting_gpu_locks(root: Path, gpu_indices: set[int] | None) -> list[Path]:
+    paths = _gpu_lock_paths(root, gpu_indices)
+    if slurm_job_id():
+        return paths
+    if gpu_indices:
+        return [default_lock_path(root), *paths]
+    return [*paths, *sorted((root / ".minorsafe.locks").glob("gpu_*.lock"))]
+
+
+def _reservation_owner() -> int | None:
+    """Accept a launcher reservation only from an ancestor of this Linux process."""
+    owner = os.environ.get("MINORSAFE_GPU_RESERVATION_PID", "")
+    if not owner.isdecimal() or len(owner) > 10 or int(owner) <= 1:
+        return None
+    owner_pid = int(owner)
+    pid = os.getppid()
+    while pid > 1:
+        if pid == owner_pid:
+            return pid
+        try:
+            status = Path(f"/proc/{pid}/status").read_text()
+            pid = int(next(line.split()[1] for line in status.splitlines() if line.startswith("PPid:")))
+        except (OSError, StopIteration, ValueError):
+            break
+    return None
+
+
+@contextlib.contextmanager
+def _host_gpu_lock(lock_dir: Path, index: int, uuid: str):
+    import fcntl
+
+    if not uuid.startswith("GPU-") or not all(c in "0123456789abcdefABCDEF-" for c in uuid[4:]):
+        raise RuntimeError(f"Cannot reserve GPU {index}: invalid GPU UUID {uuid!r}.")
+    path = lock_dir / f"{uuid}.lock"
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        fd = os.open(path, os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError(f"GPU {index} ({uuid}) is reserved by another MinorSafe job.") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+@contextlib.contextmanager
+def reserve_gpu_runs(allocations: list[set[int] | None], *, phase: str, repo_root: Path | None = None):
+    """Admit all allocations together and yield one independently releasable lease per allocation."""
+    import fcntl
+
+    root = repo_root if repo_root is not None else REPO_ROOT
+    host_dir = os.environ.get("MINORSAFE_GPU_LOCK_DIR")
+    if host_dir and not Path(host_dir).is_absolute():
+        raise RuntimeError("MINORSAFE_GPU_LOCK_DIR must be an absolute path to the shared host directory.")
+    host_uuids = {index: uuid for uuid, index in _gpu_uuid_map().items()} if host_dir else {}
+    if host_dir and not host_uuids:
+        raise RuntimeError("Cannot reserve host GPUs: nvidia-smi returned no physical GPU UUIDs.")
+
+    gate = root / ".minorsafe.locks" / "admission"
+    gate.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.ExitStack() as locks:
+        leases = [locks.enter_context(contextlib.ExitStack()) for _ in allocations]
+        with gate.open("a") as admission:
+            fcntl.flock(admission, fcntl.LOCK_EX)
+            for indices in allocations:
+                for path in _conflicting_gpu_locks(root, indices):
+                    if path.resolve() in _HELD_LOCKS:
+                        raise RuntimeError(f"This process already holds {path} (nested run lock)")
+                    if holder := _read_active_lock(path):
+                        scope = f"GPU {path.stem[4:]}" if path.name.startswith("gpu_") else "GPU allocation"
+                        raise RuntimeError(f"{scope} is taken. {_lock_conflict(path, holder)}")
+            for indices, lease in zip(allocations, leases, strict=True):
+                for path in _gpu_lock_paths(root, indices):
+                    lease.enter_context(acquire_run_lock(path, phase))
+                if host_dir:
+                    for index in sorted(indices or host_uuids):
+                        if index not in host_uuids:
+                            raise RuntimeError(f"Cannot resolve a physical UUID for GPU {index}.")
+                        lease.enter_context(_host_gpu_lock(Path(host_dir), index, host_uuids[index]))
+        yield leases
+
+
+@contextlib.contextmanager
+def acquire_gpu_run_lock(gpu_indices: set[int] | None, *, phase: str, repo_root: Path | None = None):
+    """Reserve the GPU allocation or use the comparison supervisor's existing reservation."""
+    root = repo_root if repo_root is not None else REPO_ROOT
+    if slurm_job_id():
+        with acquire_run_lock(default_lock_path(root), phase):
+            yield
+        return
+    owner = _reservation_owner()
+    if (
+        owner is not None
+        and gpu_indices
+        and all(
+            (_read_active_lock(path) or {}).get("pid") == owner for path in _gpu_lock_paths(root, gpu_indices)
+        )
+    ):
+        yield
+        return
+    with reserve_gpu_runs([gpu_indices], phase=phase, repo_root=root):
+        yield
+
+
+@contextlib.contextmanager
+def gpu_phase(profile, phase: str):
+    """Apply a CLI phase's CUDA allocation and hold it for the lifetime of its GPU work."""
+    if profile.device != "cuda":
+        yield
+        return
+    if profile.cuda_visible_devices is not None:
+        os.environ.setdefault("CUDA_VISIBLE_DEVICES", profile.cuda_visible_devices)
+    indices = effective_gpu_indices(profile.cuda_visible_devices)
+    if indices is not None and len(indices) < profile.num_gpus:
+        raise RuntimeError(f"Profile {profile.name!r} requires {profile.num_gpus} visible GPU(s).")
+    with acquire_gpu_run_lock(indices, phase=phase):
+        if os.environ.get("MINORSAFE_ALLOW_BUSY") != "1":
+            report = check_server_exclusivity(
+                gpu_indices=indices,
+                shared_host=profile.shared_host,
+                max_idle_mem_mb=1024 if profile.shared_host else 500,
+                require_gpu_monitor=profile.shared_host,
+            )
+            if not report.exclusive:
+                message = "; ".join(report.reasons)
+                log.warning("GPU allocation is unavailable for %s: %s", phase, message)
+                raise RuntimeError(message)
+        yield
+
+
 def check_server_exclusivity(
     current_user: str | None = None,
     max_idle_mem_mb: int = 500,
@@ -441,15 +568,18 @@ def check_server_exclusivity(
     _nvidia_gpu_out: str | None = None,
     _nvidia_apps_out: str | None = None,
     _who_out: str | None = None,
+    repo_root: Path | None = None,
+    require_gpu_monitor: bool = False,
 ) -> ExclusivityReport:
     """Validate that target GPU(s), host users (unless shared_host), and run locks are clear.
 
-    Inside a SLURM job the node is shared by design: the scheduler hands out the GPUs, so other users on the
-    node are not checked (as with ``shared_host``) and the lock checked is this job's own.
+    Scoped checks consider the allocated GPUs and any whole-checkout lock. Under SLURM the check uses
+    the job's lock and skips the login check, as it does on a shared host.
     """
     me = _resolve_current_user(current_user)
     shared_host = shared_host or slurm_job_id() is not None
     target_indices = gpu_indices if gpu_indices is not None else visible_gpu_indices()
+    reasons: list[str] = []
 
     if _nvidia_apps_out is not None:
         gpu_processes = parse_nvidia_compute_apps(_nvidia_apps_out)
@@ -460,6 +590,8 @@ def check_server_exclusivity(
                 umap = _gpu_uuid_map()
                 if umap:
                     allowed_uuids = {u for u, idx in umap.items() if idx in target_indices}
+                if require_gpu_monitor and not target_indices <= set(umap.values()):
+                    raise RuntimeError("could not resolve all assigned GPU UUIDs")
             apps_out = subprocess.check_output(
                 [
                     "nvidia-smi",
@@ -470,12 +602,17 @@ def check_server_exclusivity(
                 timeout=20,
             )
             gpu_processes = parse_nvidia_compute_apps(
-                apps_out, allowed_uuids=allowed_uuids, has_uuid_col=True
+                apps_out, allowed_uuids=allowed_uuids, has_uuid_col=True, strict=require_gpu_monitor
             )
         except Exception as exc:  # pragma: no cover
-            log.warning("nvidia-smi compute-apps query failed: %s", exc)
+            if require_gpu_monitor:
+                reasons.append(f"GPU process usage could not be verified: {exc}")
+            else:
+                log.warning("nvidia-smi compute-apps query failed: %s", exc)
             gpu_processes = []
     else:
+        if require_gpu_monitor:
+            reasons.append("GPU process usage could not be verified: nvidia-smi is unavailable.")
         gpu_processes = []
 
     gpu_statuses = (
@@ -483,6 +620,10 @@ def check_server_exclusivity(
     )
     if target_indices is not None:
         gpu_statuses = [g for g in gpu_statuses if g.index in target_indices]
+    if require_gpu_monitor and (
+        not gpu_statuses or (target_indices is not None and {g.index for g in gpu_statuses} != target_indices)
+    ):
+        reasons.append("GPU memory and utilization could not be verified for the allocation.")
     gpu_busy_devices = [
         asdict(g)
         for g in gpu_statuses
@@ -525,10 +666,19 @@ def check_server_exclusivity(
             other_users = [u for u in other_users if u in active_cpu_users]
         except Exception:  # pragma: no cover
             pass
-    resolved_lock = Path(lock_path) if lock_path else default_lock_path()
-    active_lock = _read_active_lock(resolved_lock)
+    root = repo_root if repo_root is not None else REPO_ROOT
+    lock_paths = [Path(lock_path)] if lock_path else _conflicting_gpu_locks(root, target_indices)
+    owner = _reservation_owner() if lock_path is None else None
+    active_lock = next(
+        (
+            holder
+            for path in lock_paths
+            if (holder := _read_active_lock(path))
+            and (owner is None or path == default_lock_path(root) or holder.get("pid") != owner)
+        ),
+        None,
+    )
 
-    reasons: list[str] = []
     if gpu_processes:
         proc_desc = ", ".join(
             f"pid={p['pid']} ({p['process_name']}, {p['used_memory_mb']}MB)" for p in gpu_processes
@@ -836,9 +986,9 @@ def run_preflight_checks(
     cred = check_credential_safety(root)
     excl = check_server_exclusivity(
         max_idle_mem_mb=1024 if hw.shared_host else 500,
-        lock_path=default_lock_path(root),
         gpu_indices=target_indices,
         shared_host=hw.shared_host,
+        repo_root=root,
     )
 
     errors: list[str] = list(cred["errors"])
@@ -847,9 +997,10 @@ def run_preflight_checks(
     if hw.device == "cuda":
         if not cuda_available:
             errors.append(f"Profile {resolved!r} requires CUDA, but torch.cuda.is_available() is False.")
-        if len(gpus) < max(1, hw.num_gpus):
+        usable_gpus = min(len(gpus), device_count)
+        if usable_gpus < max(1, hw.num_gpus):
             errors.append(
-                f"Profile {resolved!r} requires >= {max(1, hw.num_gpus)} GPU(s), detected {len(gpus)}."
+                f"Profile {resolved!r} requires >= {max(1, hw.num_gpus)} GPU(s), detected {usable_gpus} usable."
             )
         if gpus:
             min_gpu_gb = min(g.memory_total_mb for g in gpus) / 1024.0

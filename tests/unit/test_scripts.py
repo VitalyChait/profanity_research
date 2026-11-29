@@ -145,6 +145,31 @@ def test_remote_script_dry_run_subcommands(tmp_path: Path):
     assert "std-ai@10.0.0.1:/home/std-ai/profanity_research/" in res_std.stdout
 
 
+def test_remote_dual_run_no_sync_uses_the_deployed_launcher(tmp_path: Path):
+    env_file = tmp_path / ".remote_no_sync.env"
+    env_file.write_text('REMOTE_HOST="10.0.0.1"\nREMOTE_USER="tester"\n', encoding="utf-8")
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("CUDA_VISIBLE_DEVICES", "REMOTE_CUDA_VISIBLE_DEVICES")
+    }
+    env.update(DRY_RUN="1", COMPARISON_GPUS="0,1", REMOTE_ENV_FILE=str(env_file))
+    result = subprocess.run(
+        ["bash", str(REPO_ROOT / "scripts" / "remote.sh"), "run", "comparison_dev", "gpu_lab1", "--no-sync"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    command = result.stdout.replace("\\", "")
+    assert "COMPARISON_GPUS=0,1" in command
+    assert "scripts/launch_comparison.py" in command
+    assert "scripts/run_comparison.sh 'dev' 'gpu_lab1'" in command
+    assert "CUDA_VISIBLE_DEVICES=" not in command
+    assert "rsync" not in command and ".hf_token.env" not in command
+
+
 def test_remote_multihost_lab2_pull_artifacts_and_gpu_csv_fields(tmp_path: Path):
     env_file = tmp_path / ".remote_lab2.env"
     env_file.write_text(

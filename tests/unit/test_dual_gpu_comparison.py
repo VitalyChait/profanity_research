@@ -1,0 +1,262 @@
+"""Exercise the dual launcher with simulated GPUs and real scored shards."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from minorsafe.analysis.comparison import ARM_ORDER
+from minorsafe.hardware import acquire_gpu_run_lock
+from minorsafe.runner import shards
+from minorsafe.utils import REPO_ROOT
+
+pytestmark = pytest.mark.unit
+
+MODELS = ("qwen25_15b", "llama32_1b")
+
+
+def _write_scored_block(root: Path, model: str) -> list[Path]:
+    dirs = []
+    for arm in ARM_ORDER:
+        run_id = f"{arm}__{model}"
+        run_dir = root / "workers" / model / "runs" / "main_grid" / run_id
+        run_dir.mkdir(parents=True)
+        row = dict.fromkeys(
+            shards.ALWAYS_SCORED + shards.ALWAYS_PRESENT + shards.SCORED_IF_NONEMPTY + shards.JUDGE_SCORES, 0
+        )
+        row.update(
+            run_id=run_id,
+            example_id="p1",
+            seed=0,
+            method=arm,
+            model=model,
+            quant="bf16",
+            text="Hello",
+            tok_total=1,
+            e2e_ms=1,
+        )
+        frame = pd.DataFrame([row])
+        frame.to_parquet(run_dir / shards.RESPONSES)
+        digest = shards.generation_digest(frame)
+        shards.update_manifest(
+            run_dir,
+            run_id=run_id,
+            identity={"generator": model, "method": arm, "label": None},
+            data_digest="frozen",
+            expected={"n": 1, "keys_digest": shards.keys_digest([("p1", 0)])},
+            generation={"status": "complete", "digest": digest},
+            evaluation={"status": "complete", "input_digest": digest},
+        )
+        dirs.append(run_dir)
+    return dirs
+
+
+def test_parallel_launch_keeps_worker_outputs_and_publishes_only_valid_shards(tmp_path):
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    for name in ("run_comparison.sh", "publish_comparison.py", "env_sandbox.sh"):
+        shutil.copy2(REPO_ROOT / "scripts" / name, scripts_dir / name)
+    shutil.copy2(REPO_ROOT / "scripts" / "launch_comparison.py", scripts_dir / "comparison_supervisor.py")
+    (scripts_dir / "launch_comparison.py").write_text(
+        """from pathlib import Path
+import comparison_supervisor as supervisor
+from minorsafe import hardware
+hardware.REPO_ROOT = Path.cwd()
+supervisor._verify_inputs = lambda *args: "frozen"
+supervisor._CUDA_PROBE = (
+    "import os, sys; assert os.environ['CUDA_DEVICE_ORDER'] == 'PCI_BUS_ID'; "
+    "assert sys.argv[1] == 'GPU-a' + str(int(os.environ['CUDA_VISIBLE_DEVICES']))"
+)
+supervisor.main()
+"""
+    )
+    nvidia_smi = tmp_path / "nvidia-smi"
+    nvidia_smi.write_text(
+        """#!/usr/bin/env bash
+case "$1" in
+  -i) case "$2" in 0) echo GPU-a0 ;; 1) echo GPU-a1 ;; esac ;;
+  --query-gpu=index,gpu_uuid) printf '0, GPU-a0\n1, GPU-a1\n' ;;
+  --query-gpu=index,name,*) printf '0, RTX 6000 Ada, 49152, 10, 0, 32\n1, RTX 6000 Ada, 49152, 10, 0, 32\n' ;;
+  --query-compute-apps*)
+    case "${TEST_OCCUPANCY:-}" in
+      busy) echo 'GPU-a1, 4242, other-agent, 12000' ;;
+      unknown) echo 'NVML unavailable' >&2; exit 5 ;;
+    esac ;;
+  *) exit 12 ;;
+esac
+"""
+    )
+    nvidia_smi.chmod(0o755)
+    (scripts_dir / "run_phase.sh").write_text(
+        """#!/usr/bin/env bash
+set -eu
+[[ "$1 $2" == 'main gpu_lab1' ]]
+[[ "${MINORSAFE_PHASE_LOG_DIR}" == "${MINORSAFE_RESULTS_DIR}/logs" ]]
+case "${CUDA_VISIBLE_DEVICES}" in
+  0) [[ "${MINORSAFE_RESULTS_DIR##*/}" == qwen25_15b ]]; other=GPU-a1 ;;
+  1) [[ "${MINORSAFE_RESULTS_DIR##*/}" == llama32_1b ]]; other=GPU-a0 ;;
+  *) exit 11 ;;
+esac
+[[ "${CUDA_DEVICE_ORDER}" == PCI_BUS_ID ]]
+device="GPU-a${CUDA_VISIBLE_DEVICES}"
+mkdir -p "${MINORSAFE_PHASE_LOG_DIR}"
+touch "${MINORSAFE_PHASE_LOG_DIR}/started"
+touch "${SYNC_DIR}/${device}"
+for ((i=0; i<100; i++)); do
+  [[ -e "${SYNC_DIR}/${other}" ]] && break
+  sleep .03
+done
+[[ -e "${SYNC_DIR}/${other}" ]]
+[[ "${MINORSAFE_EXPECTED_DATA_DIGEST}" == frozen ]]
+"${PYTHON}" -c '
+from pathlib import Path
+from minorsafe.hardware import acquire_gpu_run_lock, visible_gpu_indices
+with acquire_gpu_run_lock(visible_gpu_indices(), phase="worker", repo_root=Path.cwd()):
+    pass
+'
+if [[ "${FAIL_WORKER}" == "${device}" ]]; then
+    bash -c 'trap "" TERM; printf "%s\n" "$$" > "${SYNC_DIR}/straggler-pid"; exec sleep 30' >/dev/null 2>&1 &
+    while [[ ! -s "${SYNC_DIR}/straggler-pid" ]]; do sleep .03; done
+    exit 17
+fi
+if [[ "${HOLD_SECOND:-0}" == 1 && "${device}" == GPU-a1 ]]; then
+  while [[ ! -e "${SYNC_DIR}/finish" ]]; do sleep .03; done
+fi
+"""
+    )
+    root = tmp_path / "results" / "method_comparison_test_v1_dual"
+    for model in MODELS:
+        dirs = _write_scored_block(root, model)
+    missing = dirs[0] / shards.RESPONSES
+    original = missing.read_bytes()
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("COMPARISON_TAG", "SLURM_JOB_ID", "MINORSAFE_GPU_LOCK_DIR")
+    }
+    env.update(
+        PATH=f"{tmp_path}:{os.environ['PATH']}",
+        PYTHON=sys.executable,
+        DRY_RUN="0",
+        COMPARISON_GPUS="0,1",
+        CUDA_VISIBLE_DEVICES="0,1",
+        SYNC_DIR=str(tmp_path),
+    )
+
+    def launch(fail_worker: str = "", **override: str):
+        for marker in tmp_path.glob("GPU-*"):
+            marker.unlink()
+        return subprocess.run(
+            ["bash", str(scripts_dir / "run_comparison.sh"), "test", "gpu_lab1"],
+            env={**env, "FAIL_WORKER": fail_worker, **override},
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+    denied = launch(CUDA_VISIBLE_DEVICES="0")
+    assert denied.returncode == 2 and "outside the inherited" in denied.stderr
+    busy = launch(TEST_OCCUPANCY="busy")
+    assert busy.returncode == 1 and "WARNING: GPU 1" in busy.stderr and "pid=4242" in busy.stderr
+    assert not list(tmp_path.glob("GPU-*"))
+    assert not list((tmp_path / ".minorsafe.locks").glob("gpu_*.lock"))
+
+    unknown = launch(TEST_OCCUPANCY="unknown")
+    assert unknown.returncode == 1 and "GPU process usage could not be verified" in unknown.stderr
+    assert not list(tmp_path.glob("GPU-*"))
+
+    with acquire_gpu_run_lock({1}, phase="other job", repo_root=tmp_path):
+        reserved = launch()
+        assert reserved.returncode == 1 and "WARNING: GPU 1 is taken" in reserved.stderr
+    assert not list(tmp_path.glob("GPU-*"))
+
+    failed = launch(fail_worker="GPU-a1")
+    assert failed.returncode == 1 and "llama32_1b failed with exit 17" in failed.stderr, failed.stderr
+    straggler_pid = int((tmp_path / "straggler-pid").read_text())
+    status_file = Path(f"/proc/{straggler_pid}/status")
+    deadline = time.monotonic() + 2
+    while status_file.exists() and time.monotonic() < deadline:
+        try:
+            if "State:\tZ" in status_file.read_text():
+                break
+        except FileNotFoundError:
+            break
+        time.sleep(0.02)
+    else:
+        if status_file.exists():
+            os.kill(straggler_pid, signal.SIGKILL)
+            pytest.fail("A failed GPU phase left a live child after releasing its reservation")
+    assert not (root / "runs").exists()
+    assert all((root / "workers" / model / "logs" / "started").exists() for model in MODELS)
+
+    missing.unlink()
+    invalid = launch()
+    assert invalid.returncode == 1 and "no complete, unique comparison roster" in invalid.stderr
+    assert not (root / "runs").exists()
+    missing.write_bytes(original)
+
+    for marker in tmp_path.glob("GPU-*"):
+        marker.unlink()
+    process = subprocess.Popen(
+        ["bash", str(scripts_dir / "run_comparison.sh"), "test", "gpu_lab1"],
+        env={**env, "FAIL_WORKER": "", "HOLD_SECOND": "1"},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    locks = tmp_path / ".minorsafe.locks"
+    try:
+        deadline = time.monotonic() + 20
+        while (
+            (not (tmp_path / "GPU-a1").exists() or (locks / "gpu_0.lock").exists())
+            and process.poll() is None
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.03)
+        assert process.poll() is None
+        assert (locks / "gpu_1.lock").exists()
+        with acquire_gpu_run_lock({0}, phase="other user", repo_root=tmp_path):
+            with pytest.raises(RuntimeError, match="GPU 1 is taken"):
+                with acquire_gpu_run_lock({1}, phase="other user", repo_root=tmp_path):
+                    pytest.fail("The second worker is still running")
+        assert not (root / "runs").exists()
+    finally:
+        (tmp_path / "finish").touch()
+        output, error = process.communicate(timeout=30)
+    assert process.returncode == 0, error
+    assert "GPU 0 reservation released" in output and "GPU 1 reservation released" in output
+    assert not list(locks.glob("gpu_*.lock"))
+    admitted, rejected = shards.load_shards(root / "runs" / "main_grid")
+    assert not rejected
+    assert len(admitted) == 2 * len(ARM_ORDER)
+    assert missing.exists()  # Checkpoints remain in the worker directory.
+
+
+def test_cache_preflight_rejects_a_partially_cached_weight_index(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts"))
+    from launch_comparison import _cached_weights
+
+    def local_snapshot(repo_id, *, revision, local_files_only):
+        assert (repo_id, revision, local_files_only) == ("org/model", "pinned", True)
+        return str(tmp_path)
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", local_snapshot)
+    (tmp_path / "config.json").write_text("{}")
+    (tmp_path / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": {"layer1": "first.safetensors", "layer2": "second.safetensors"}})
+    )
+    (tmp_path / "first.safetensors").write_text("fixture")
+    with pytest.raises(ValueError, match="incomplete checkpoint"):
+        _cached_weights("org/model", "pinned")
+    (tmp_path / "second.safetensors").write_text("fixture")
+    _cached_weights("org/model", "pinned")

@@ -21,7 +21,7 @@ from minorsafe.eval.judge import (
     export_human_annotation_sheet,
 )
 from minorsafe.eval.staged import ShardJob, score_shards
-from minorsafe.hardware import gpu_summary, resolve_profile_name, run_preflight_checks
+from minorsafe.hardware import gpu_phase, gpu_summary, resolve_profile_name, run_preflight_checks
 from minorsafe.runner.run import run_experiment, run_smoke_pipeline
 from minorsafe.runner.shards import (
     PRIMARY,
@@ -162,13 +162,14 @@ def cmd_data_build(
 ) -> None:
     """Build evaluation examples, contrastive pairs, obfuscated variants, and results/data_card.md."""
     spec = load_data_spec(overrides=override)
-    with contextlib.nullcontext() if offline else _gpu_job_lock(hardware, "data_build"):
+    profile = "cpu_debug" if offline else resolve_profile_name(hardware)
+    with _gpu_job_lock(profile, "data_build"):
         examples, pairs, card_path = build_dataset(
             spec,
             data_dir=DATA_DIR,
             results_dir=RESULTS_DIR,
             offline=offline,
-            hardware_profile=None if offline else hardware,
+            hardware_profile=None if offline else profile,
             teacher_override=teacher,
             overrides=list(override or []),
         )
@@ -176,16 +177,8 @@ def cmd_data_build(
 
 
 def _gpu_job_lock(hardware: str | None, phase: str):
-    """The repo-wide run lock for a command that loads models on the GPU (O4); a no-op on CPU profiles.
-
-    ``run`` and ``eval`` already hold it. The data build, the secondary-judge crosscheck and tomography load
-    large models too, so they must not start while another MinorSafe job owns the GPU.
-    """
-    from minorsafe.hardware import acquire_run_lock
-
-    if load_hardware(resolve_profile_name(hardware)).device != "cuda":
-        return contextlib.nullcontext()
-    return acquire_run_lock(phase=phase)
+    """Use the same scoped GPU reservation for auxiliary GPU commands."""
+    return gpu_phase(load_hardware(resolve_profile_name(hardware)), phase)
 
 
 # Exit code for "data/processed must be rebuilt" (distinct from 1 = the command itself failed).
@@ -252,29 +245,15 @@ def cmd_eval(
     `analyze --scores <digest>` selects. --promote makes the new scores primary instead.
     """
     from minorsafe.config import load_models
-    from minorsafe.hardware import acquire_run_lock
+    from minorsafe.hardware import acquire_run_lock, slurm_job_id
 
     hw = load_hardware(resolve_profile_name(hardware))
     models = load_models()
     bands = load_age_bands()
-    checks = [check_shard(d, require_scores=False) for d in shard_dirs(Path(runs_dir) / experiment)]
-    usable = []
-    for chk in checks:
-        if chk.ok and chk.df is not None:
-            usable.append(chk)
-        else:
-            typer.echo(f"Skipped {chk.run_dir}: {'; '.join(chk.reasons)}", err=True)
-    if not usable:
-        typer.echo(f"No complete generations to score under {Path(runs_dir) / experiment}.", err=True)
-        raise typer.Exit(1)
 
     def _is_m0(chk) -> bool:
         return (chk.manifest or {}).get("identity", {}).get("method") == "m0a_raw"
 
-    # Score M0a first so the other shards get M0a PPL and text baselines from the same evaluator. Every shard
-    # that needs scoring goes through one staged pass, so each evaluator loads once (AC-6, O5).
-    ordered = sorted(usable, key=lambda c: (0 if _is_m0(c) else 1, str(c.run_dir)))
-    lock = acquire_run_lock(phase=f"eval:{experiment}") if hw.device == "cuda" else contextlib.nullcontext()
     m0_frames: list[pd.DataFrame] = []
     jobs: list[ShardJob] = []
 
@@ -310,7 +289,26 @@ def cmd_eval(
         gaps = f"; MISSING {', '.join(missing)}" if missing else ""
         typer.echo(f"{chk.run_dir.name}: {state} as {where} ({len(eval_df)} rows{gaps})")
 
-    with lock:
+    with contextlib.ExitStack() as locks:
+        phase = f"eval:{experiment}"
+        locks.enter_context(gpu_phase(hw, phase))
+        if hw.device == "cuda":
+            if slurm_job_id() is None:
+                locks.enter_context(acquire_run_lock(runs_dir.parent / ".minorsafe.lock", phase=phase))
+
+        usable = []
+        for directory in shard_dirs(runs_dir / experiment):
+            chk = check_shard(directory, require_scores=False)
+            if chk.ok and chk.df is not None:
+                usable.append(chk)
+            else:
+                typer.echo(f"Skipped {chk.run_dir}: {'; '.join(chk.reasons)}", err=True)
+        if not usable:
+            typer.echo(f"No complete generations to score under {runs_dir / experiment}.", err=True)
+            raise typer.Exit(1)
+
+        # Score M0a first so every shard gets baselines from the same evaluator (AC-6, O5).
+        ordered = sorted(usable, key=lambda c: (0 if _is_m0(c) else 1, str(c.run_dir)))
         for chk in ordered:
             manifest = chk.manifest or {}
             band = bands[str(manifest.get("run_spec", {}).get("age_band", "teen_12_18"))]
@@ -397,9 +395,10 @@ def cmd_judge_crosscheck(
 ) -> None:
     """Cross-check primary Mistral judge verdicts with a secondary judge (e.g. Phi-4-14B)."""
     combined = _load_all_responses(runs_dir)
-    with _gpu_job_lock(hardware, "judge_crosscheck"):
+    profile = resolve_profile_name(hardware)
+    with _gpu_job_lock(profile, "judge_crosscheck"):
         agree, detail = crosscheck_judge_sample(
-            combined, n=n, secondary_alias=secondary_model, hardware_profile=hardware
+            combined, n=n, secondary_alias=secondary_model, hardware_profile=profile
         )
     write_json(out, agree)
     if not detail.empty:
@@ -417,9 +416,10 @@ def cmd_tomography(
     """Run Latent Artificial Tomography (LAT) layer scans, cosine entanglement matrix, and Logit Lens."""
     from minorsafe.methods.steering.tomography import run_tomography_for_profile
 
-    with _gpu_job_lock(hardware, "tomography"):
+    profile = resolve_profile_name(hardware)
+    with _gpu_job_lock(profile, "tomography"):
         written = run_tomography_for_profile(
-            profile_name=hardware,
+            profile_name=profile,
             model_aliases=list(model) if model else None,
             n_calib=n_calib,
             out_dir=out_dir,

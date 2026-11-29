@@ -185,6 +185,34 @@ Two more stages share the launcher. `ext` runs the plan's "if time opens up" arm
 
 `paired_contrasts.csv` has two Holm families. `registered` covers every arm against M0a, M0b and StTP. `guard_direct` covers `enc_fallback` vs `dec4b_fallback` and `enc_rewrite` vs `enc_fallback`. The second family exists only when those labelled arms ran. Its rows never change a registered p-value. `bash scripts/remote.sh exec '<command>'` runs a read-only command in the remote project directory without syncing.
 
+#### Two GPUs on Lab1
+
+From the checkout on Lab1, with both GPUs available and the frozen corpus already in place:
+
+```bash
+COMPARISON_GPUS=0,1 COMPARISON_TAG=v3 bash scripts/run_comparison.sh test gpu_lab1
+T=results/method_comparison_test_v3
+.venv/bin/minorsafe analyze --runs "$T/runs/main_grid" --out "$T/analysis" --strict
+```
+
+`COMPARISON_GPUS` takes two distinct `nvidia-smi` indices in model order. The default models are Qwen 2.5 1.5B and Llama 3.2 1B. Each worker receives a numeric CUDA mask for vLLM. Preflight verifies that the mask selects exactly one device with the expected physical GPU UUID. The launcher also checks any inherited `CUDA_VISIBLE_DEVICES` allocation. Unset a legacy empty mask from `.remote.env` before launching because an explicit empty mask exposes zero GPUs. Use `DRY_RUN=1` to preview the commands or `dev` for the 12-prompt canary.
+
+The launcher reserves both cards before either worker starts. It checks foreign GPU processes, actual CUDA UUID and VRAM, the frozen corpus, cached checkpoints for the selected arms and scorers, and free space. If a card is taken, the warning identifies the GPU and the conflicting reservation or compute process. Each reservation is released when its worker's phase exits, including when that worker fails. Publication runs after both reservations have been released.
+
+For a remote launch from code already deployed on Lab1:
+
+```bash
+COMPARISON_GPUS=0,1 COMPARISON_TAG=v3 bash scripts/remote.sh --host lab1 run comparison_test gpu_lab1 --no-sync --detach
+```
+
+`--no-sync` uses the deployed checkout and its existing caches and credentials. Normal `run` checks the checkout for active jobs before syncing.
+
+Each worker stores checkpoints, artifacts, and logs under `$T/workers/<model>`. Both read the same frozen corpus and model cache. After both finish, the launcher validates all shards and publishes them together under `$T/runs/main_grid` (`pilot` for `dev` and `latency`). Re-run the same command after a failure to resume. Use a new tag for changed settings. If omitted, the dual launch uses `v1_dual` as its tag. For a later single-process `crosscheck`, set the same tag and omit `COMPARISON_GPUS`.
+
+For a manually pinned phase, set `CUDA_VISIBLE_DEVICES` and give each concurrent job its own `MINORSAFE_RESULTS_DIR`. Preflight and the run lock follow the effective allocation. An unpinned job or an existing checkout-wide lock conflicts with every GPU. SLURM jobs use their job-specific locks.
+
+To coordinate across checkouts on the same host, set `MINORSAFE_GPU_LOCK_DIR` to the same absolute path in each checkout. Use a pre-created directory on the host's local filesystem that participating users can read and write. The UUID lock files stay in place so every process opens the same file. The active lock is released automatically when the owner closes it.
+
 ### SLURM Job Array
 
 ```bash

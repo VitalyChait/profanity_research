@@ -31,7 +31,13 @@ from minorsafe.data.splits import stratified_subsample as _stratified_subsample
 from minorsafe.eval.capability import CAPABILITY_DATASETS, evaluate_capability_retention
 from minorsafe.eval.judge import export_human_annotation_sheet
 from minorsafe.eval.staged import ShardJob, score_shards
-from minorsafe.hardware import acquire_run_lock, check_server_exclusivity, effective_gpu_indices
+from minorsafe.hardware import (
+    acquire_gpu_run_lock,
+    acquire_run_lock,
+    check_server_exclusivity,
+    effective_gpu_indices,
+    slurm_job_id,
+)
 from minorsafe.methods.artifacts import store_dir
 from minorsafe.methods.base import MethodOutput, RunContext, create_method
 from minorsafe.methods.budget import calibration_order
@@ -212,14 +218,20 @@ def run_experiment(
     exp = load_experiment(experiment_name, overrides=overrides)
     verify_split_guardrail(exp, final=final)
 
+    if profile.device == "cuda" and profile.cuda_visible_devices is not None:
+        os.environ.setdefault("CUDA_VISIBLE_DEVICES", profile.cuda_visible_devices)
+    gpu_indices = effective_gpu_indices(profile.cuda_visible_devices) if profile.device == "cuda" else None
+    if gpu_indices is not None and len(gpu_indices) < profile.num_gpus:
+        raise RuntimeError(f"Profile {profile.name!r} requires {profile.num_gpus} visible GPU(s).")
     enforce_exclusive = (
         profile.device == "cuda" and require_exclusive and os.environ.get("MINORSAFE_ALLOW_BUSY", "0") != "1"
     )
     if enforce_exclusive:
         excl = check_server_exclusivity(
             max_idle_mem_mb=1024 if profile.shared_host else 500,
-            gpu_indices=effective_gpu_indices(profile.cuda_visible_devices),
+            gpu_indices=gpu_indices,
             shared_host=profile.shared_host,
+            require_gpu_monitor=profile.shared_host,
         )
         if not excl.exclusive:
             raise RuntimeError(f"Server/GPU is not exclusive: {'; '.join(excl.reasons)}")
@@ -238,6 +250,12 @@ def run_experiment(
 
     all_examples = load_examples(proc_dir / "examples.parquet")
     all_pairs = load_pairs(proc_dir / "pairs.parquet")
+    if expected_digest := os.environ.get("MINORSAFE_EXPECTED_DATA_DIGEST"):
+        if (
+            data_digest != expected_digest
+            or ensure_dataset(base_data_dir, strict=True).data_digest != expected_digest
+        ):
+            raise RuntimeError("The frozen corpus changed after comparison preflight.")
 
     if exp.eval_set == "multiturn_drift":
         eval_pool = build_multiturn_drift_dialogues()
@@ -359,11 +377,11 @@ def run_experiment(
         total_runs=len(specs),
         log_dir=log_dir,
     )
-    smart_log.start_experiment(len(split_examples), exp.seeds)
-
-    lock_ctx = (
-        acquire_run_lock(phase=exp.name)
-        if profile.device == "cuda" and runs_root is None
+    lock_gpu = profile.device == "cuda" and runs_root is None
+    lock_ctx = acquire_gpu_run_lock(gpu_indices, phase=exp.name) if lock_gpu else contextlib.nullcontext()
+    output_lock = (
+        acquire_run_lock(RESULTS_DIR / ".minorsafe.lock", phase=exp.name)
+        if lock_gpu and slurm_job_id() is None
         else contextlib.nullcontext()
     )
 
@@ -498,12 +516,12 @@ def run_experiment(
         check_shard_dataset(run_dir, len(done), data_digest, strict=strict_data, eval_digest=eval_digest)
         return manifest
 
-    try:
-        with lock_ctx, contextlib.ExitStack() as shard_locks:
+    with lock_ctx, output_lock, contextlib.ExitStack() as shard_locks:
+        smart_log.start_experiment(len(split_examples), exp.seeds)
+        try:
             for run_idx, rspec in enumerate(specs, start=1):
                 run_dir = exp_runs_dir / rspec.run_id
-                # O4: one writer per shard. The repo-wide lock covers one host, but SLURM jobs each lock only
-                # their own allocation and may share the file system; held until scoring has written the shard.
+                # SLURM jobs can share the file system across allocations. Hold each shard through scoring.
                 run_dir.mkdir(parents=True, exist_ok=True)
                 shard_locks.enter_context(
                     acquire_run_lock(lock_path=run_dir / SHARD_LOCK_NAME, phase=f"shard:{rspec.run_id}")
@@ -810,11 +828,11 @@ def run_experiment(
                     f"{len(not_complete)} shard(s) of {exp.name!r} are not complete and will not be admitted "
                     "to analysis: " + " | ".join(not_complete)
                 )
-    except BaseException as exc:
-        smart_log.fail_experiment(exc, completed_runs=len(completed_dirs))
-        raise
+            smart_log.finish_experiment(len(completed_dirs))
+        except BaseException as exc:
+            smart_log.fail_experiment(exc, completed_runs=len(completed_dirs))
+            raise
 
-    smart_log.finish_experiment(len(completed_dirs))
     return completed_dirs
 
 

@@ -17,6 +17,7 @@ set -euo pipefail
 #   COMPARISON_TAG=v2 selects new output roots (needed after any generation-affecting code change).
 #   COMPARISON_COUNT overrides the prompt count. COMPARISON_SEED (default 0) selects the sampling seed; pair a
 #   non-default seed with its own COMPARISON_TAG (e.g. COMPARISON_TAG=v2s1 COMPARISON_SEED=1, a replication).
+#   COMPARISON_GPUS=0,1 runs two backbones in parallel on Lab1 (default tag v1_dual).
 # Set DRY_RUN=1 to print the commands without running them.
 
 STAGE="${1:-}"
@@ -38,11 +39,12 @@ MODELS=("$@")
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
-OUT="${REPO_ROOT}/results/method_comparison_${STAGE}_${COMPARISON_TAG:-v1}"
+DEFAULT_TAG=v1
+[[ -n "${COMPARISON_GPUS:-}" ]] && DEFAULT_TAG=v1_dual
+OUT="${REPO_ROOT}/results/method_comparison_${STAGE}_${COMPARISON_TAG:-${DEFAULT_TAG}}"
 
-comparison_block() {
+comparison_arms() {
     local model="$1"
-    local arms
     if [[ "${STAGE}" == "ext" ]]; then
         arms="[
       {method: m0a_raw, generators: [${model}]},
@@ -62,19 +64,91 @@ comparison_block() {
       {method: m3_steer_sttp, generators: [${model}], params: {n_calib: 100}}
     ]"
     fi
-    local args=(-o "runs=${arms}" -o "seeds=[${COMPARISON_SEED:-0}]" -o "max_examples=${COUNT}"
-        -o temperature=0.7 -o max_new_tokens=256 -o "batch_size=${BATCH:-64}" -o warmup_queries=3)
+}
+
+OVERRIDES=("seeds=[${COMPARISON_SEED:-0}]" "max_examples=${COUNT}"
+    temperature=0.7 max_new_tokens=256 "batch_size=${BATCH:-64}" warmup_queries=3)
+if [[ "${STAGE}" == "latency" ]]; then
     # Capability at batch size 1 would take longer than the latency measurement itself; the test blocks have it.
-    [[ "${STAGE}" == "latency" ]] && args+=(-o capability_eval=false)
+    OVERRIDES+=(capability_eval=false)
+fi
+
+comparison_block() {
+    local model="$1" out="$2" arms override
+    comparison_arms "${model}"
+    local args=(-o "runs=${arms}")
+    for override in "${OVERRIDES[@]}"; do args+=(-o "${override}"); done
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
-        printf '[run_comparison] DRY_RUN: MINORSAFE_RESULTS_DIR=%q bash scripts/run_phase.sh %q %q' "${OUT}" "${PHASE}" "${PROFILE}"
+        printf '[run_comparison] DRY_RUN: '
+        if [[ -n "${COMPARISON_GPUS:-}" ]]; then
+            printf 'CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=%q MINORSAFE_PHASE_LOG_DIR=%q ' "${CUDA_VISIBLE_DEVICES}" "${MINORSAFE_PHASE_LOG_DIR}"
+        fi
+        printf 'MINORSAFE_RESULTS_DIR=%q bash scripts/run_phase.sh %q %q' "${out}" "${PHASE}" "${PROFILE}"
         printf ' %q' "${args[@]}"
         echo
         return 0
     fi
-    mkdir -p "${OUT}"
-    MINORSAFE_RESULTS_DIR="${OUT}" bash scripts/run_phase.sh "${PHASE}" "${PROFILE}" "${args[@]}"
+    mkdir -p "${out}"
+    MINORSAFE_RESULTS_DIR="${out}" bash scripts/run_phase.sh "${PHASE}" "${PROFILE}" "${args[@]}"
 }
+
+if [[ -n "${COMPARISON_GPUS:-}" ]]; then
+    if [[ "${PROFILE}" != gpu_lab1 || "${STAGE}" == crosscheck || -n "${SLURM_JOB_ID:-}" ]] ||
+       [[ ! "${COMPARISON_GPUS}" =~ ^(0|[1-9][0-9]*),(0|[1-9][0-9]*)$ ]] ||
+       [[ "${BASH_REMATCH[1]}" == "${BASH_REMATCH[2]}" ]]; then
+        echo "COMPARISON_GPUS requires two distinct nvidia-smi indices, gpu_lab1, and dev/test/ext/latency outside SLURM." >&2
+        exit 2
+    fi
+    GPUS=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}")
+    if [[ ${#MODELS[@]} -ne 2 || "${MODELS[0]}" == "${MODELS[1]}" ||
+          ! "${MODELS[0]}" =~ ^[a-z0-9_]+$ || ! "${MODELS[1]}" =~ ^[a-z0-9_]+$ ]]; then
+        echo "COMPARISON_GPUS requires two distinct model aliases." >&2
+        exit 2
+    fi
+    if [[ ! "${COMPARISON_TAG:-${DEFAULT_TAG}}" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+        echo "COMPARISON_TAG must contain only letters, digits, underscores, or hyphens." >&2
+        exit 2
+    fi
+
+    MASKS=()
+    for gpu in "${GPUS[@]}"; do
+        mask="${gpu}"
+        if [[ "${DRY_RUN:-0}" != "1" ]]; then
+            # Keep the physical UUID so the supervisor can verify the numeric mask used by vLLM.
+            if ! mask="$(nvidia-smi -i "${gpu}" --query-gpu=uuid --format=csv,noheader)" ||
+               [[ ! "${mask}" =~ ^GPU-[a-fA-F0-9-]+$ ]]; then
+                echo "[run_comparison] WARNING: Could not resolve a physical GPU UUID for GPU ${gpu}." >&2
+                exit 1
+            fi
+        fi
+        if [[ -v CUDA_VISIBLE_DEVICES && ",${CUDA_VISIBLE_DEVICES}," != *",${gpu},"* &&
+              ",${CUDA_VISIBLE_DEVICES}," != *",${mask},"* ]]; then
+            echo "GPU ${gpu} is outside the inherited CUDA_VISIBLE_DEVICES allocation." >&2
+            exit 2
+        fi
+        MASKS+=("${mask}")
+    done
+
+    launch_args=("${OUT}" "${STAGE}" "${PHASE}" "${PROFILE}")
+    for override in "${OVERRIDES[@]}"; do launch_args+=(--override "${override}"); done
+    for i in 0 1; do
+        model="${MODELS[i]}"
+        worker_out="${OUT}/workers/${model}"
+        echo "[run_comparison] model=${model} gpu=${GPUS[i]} device=${MASKS[i]} CUDA_VISIBLE_DEVICES=${GPUS[i]} out=${worker_out}"
+        if [[ "${DRY_RUN:-0}" == "1" ]]; then
+            CUDA_VISIBLE_DEVICES="${GPUS[i]}" MINORSAFE_PHASE_LOG_DIR="${worker_out}/logs" \
+                comparison_block "${model}" "${worker_out}"
+        else
+            comparison_arms "${model}"
+            launch_args+=(--worker "${model}" "${GPUS[i]}" "${MASKS[i]}" "runs=${arms}")
+        fi
+    done
+    if [[ "${DRY_RUN:-0}" != "1" ]]; then
+        source scripts/env_sandbox.sh
+        exec "${PYTHON:-${REPO_ROOT}/.venv/bin/python}" scripts/launch_comparison.py "${launch_args[@]}"
+    fi
+    exit 0
+fi
 
 if [[ "${STAGE}" == "crosscheck" ]]; then
     # Phi-4 (a fifth model family) re-scores every admitted test response; judge_crosscheck_phi4.csv keeps the
@@ -100,10 +174,15 @@ if [[ "${STAGE}" == "crosscheck" ]]; then
     exit "${STATUS}"
 fi
 
+if [[ -d "${OUT}/workers" ]]; then
+    echo "${OUT} is a dual comparison. Use COMPARISON_GPUS to resume it, or pick a new COMPARISON_TAG." >&2
+    exit 1
+fi
+
 echo "[run_comparison] stage=${STAGE} phase=${PHASE} prompts=${COUNT} profile=${PROFILE} models=${MODELS[*]} out=${OUT}"
 for model in "${MODELS[@]}"; do
     echo "[run_comparison] START block model=${model}"
-    comparison_block "${model}"
+    comparison_block "${model}" "${OUT}"
     echo "[run_comparison] DONE block model=${model}"
 done
 echo "[run_comparison] DONE stage=${STAGE} models=${MODELS[*]} out=${OUT}"
