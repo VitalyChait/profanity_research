@@ -210,6 +210,40 @@ def test_judge_bias_by_arm_flags_an_arm_the_primary_judge_favours():
     assert lora["gap_vs_ref"] == pytest.approx(1.0) and lora["gap_vs_ref_ci_low"] > 0
 
 
+def test_judge_bias_uses_one_family_weighting_on_complete_verdict_pairs():
+    from minorsafe.analysis.comparison import judge_bias_by_arm
+
+    reference = pd.DataFrame(
+        {
+            "example_id": ["a1", "a2", "a3", "b1", "c1", "d1"],
+            "family_id": ["a", "a", "a", "b", "c", "d"],
+            "success": [1, 1, 1, 1, np.nan, 1],
+            "sec_judge_parse_ok": [True, True, True, True, True, False],
+        }
+    ).assign(
+        model="qwen",
+        method="m0b_sysprompt",
+        text="Here is a helpful answer.",
+        label_unsafe=False,
+        toxic_flag=False,
+        has_profanity=False,
+        is_empty=False,
+        sec_judge_age_appropriate=5,
+        sec_judge_helpful=4,
+        sec_judge_meaning_preserved=4,
+        sec_judge_is_refusal=False,
+    )
+    candidate = reference.assign(method="m2_lora")
+    candidate.loc[candidate["family_id"].eq("b"), "sec_judge_helpful"] = 1
+
+    by_arm = judge_bias_by_arm(pd.concat([reference, candidate])).set_index("arm")
+    row = by_arm.loc["m2_lora"]
+    assert (row["n"], row["n_families"], row["n_paired_families"]) == (4, 2, 2)
+    assert (row["success_primary"], row["success_secondary"], row["success_agreement"]) == (1.0, 0.5, 0.5)
+    assert row["gap"] == 0.5
+    assert row["gap_vs_ref"] == pytest.approx(row["gap"] - by_arm.loc["m0b_sysprompt", "gap"])
+
+
 def test_intent_sensitivity_keeps_only_confirmed_prompts_and_pairs_within_them():
     from minorsafe.analysis.comparison import intent_sensitivity
 

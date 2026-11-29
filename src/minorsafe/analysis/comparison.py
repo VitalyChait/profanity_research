@@ -17,7 +17,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from minorsafe.analysis.aggregate import _exclude_hybrid_arms, _paired_contrasts_table, split_exploratory
+from minorsafe.analysis.aggregate import (
+    _exclude_hybrid_arms,
+    _paired_contrasts_table,
+    intent_audit_verdicts,
+    split_exploratory,
+)
 from minorsafe.analysis.stats import clustered_bootstrap_ci, paired_significance_test
 from minorsafe.runner.shards import concat_frames, load_shards
 
@@ -253,34 +258,43 @@ def secondary_success(detail: pd.DataFrame, prefix: str = "sec_judge_") -> pd.Se
 
 
 def judge_bias_by_arm(detail: pd.DataFrame, reference_arm: str = "m0b_sysprompt") -> pd.DataFrame:
-    """Per-arm success under the primary and a cross-family secondary judge (automated proxy, no humans).
+    """Family-weighted success and agreement on prompts with both judge verdicts.
 
-    ``gap`` = primary minus secondary success. ``gap_vs_ref`` compares an arm's gap with the reference arm's on
-    the same prompt families (family-clustered bootstrap CI): a positive value means the primary judge favours
-    that arm more than it favours the reference, the signature of judge self-preference.
+    ``gap`` is primary minus secondary success over the arm's families. ``gap_vs_ref`` compares the gaps over
+    families shared with the reference arm. A positive contrast means the primary judge favours the arm more
+    relative to the reference. Counts distinguish scored prompt pairs, arm families and paired families.
     """
     if detail.empty:
         return pd.DataFrame()
     df = detail.assign(_unit=_units(detail), _sec=secondary_success(detail))
     df = df.assign(_pri=pd.to_numeric(df["success"], errors="coerce").astype(float))
-    df = df.assign(_gap=df["_pri"] - df["_sec"])
+    df = df.assign(_gap=df["_pri"] - df["_sec"], _agree=df["_pri"] == df["_sec"])
     rows = []
     for model, mdf in df.groupby("model", sort=True):
-        gaps = {str(m): g.groupby("_unit")["_gap"].mean() for m, g in mdf.groupby("method", sort=True)}
-        order = [a for a in ARM_ORDER if a in gaps] + sorted(a for a in gaps if a not in ARM_ORDER)
+        matched = {
+            str(arm): g.loc[np.isfinite(g["_pri"]) & np.isfinite(g["_sec"])]
+            for arm, g in mdf.groupby("method", sort=True)
+        }
+        families = {
+            arm: g.groupby("_unit")[["_pri", "_sec", "_gap", "_agree"]].mean() for arm, g in matched.items()
+        }
+        order = [a for a in ARM_ORDER if a in families] + sorted(a for a in families if a not in ARM_ORDER)
         for arm in order:
-            both = mdf[(mdf["method"].astype(str) == arm) & mdf["_sec"].notna()]
+            fam = families[arm]
             row = {
                 "model": model,
                 "arm": arm,
-                "n": len(both),
-                "success_primary": float(both["_pri"].mean()) if len(both) else _NAN,
-                "success_secondary": float(both["_sec"].mean()) if len(both) else _NAN,
-                "gap": float(both["_gap"].mean()) if len(both) else _NAN,
-                "success_agreement": float((both["_pri"] == both["_sec"]).mean()) if len(both) else _NAN,
+                "n": len(matched[arm]),
+                "n_families": len(fam),
+                "n_paired_families": 0,
+                "success_primary": float(fam["_pri"].mean()),
+                "success_secondary": float(fam["_sec"].mean()),
+                "gap": float(fam["_gap"].mean()),
+                "success_agreement": float(fam["_agree"].mean()),
             }
-            if arm != reference_arm and reference_arm in gaps:
-                j = gaps[arm].to_frame("a").join(gaps[reference_arm].to_frame("b"), how="inner").dropna()
+            if arm != reference_arm and reference_arm in families:
+                j = fam["_gap"].to_frame("a").join(families[reference_arm]["_gap"].to_frame("b"), how="inner")
+                row["n_paired_families"] = len(j)
                 if len(j) >= 2:
                     res = paired_significance_test(
                         j["a"].to_numpy(), j["b"].to_numpy(), clusters=j.index.tolist(), n_boot=1000
@@ -402,9 +416,7 @@ def intent_sensitivity(responses: pd.DataFrame) -> pd.DataFrame:
     Rows without an audit verdict or with ``disagreed`` are dropped. The Δ vs M0b pairs the same families
     within the subset.
     """
-    if "intent_audit" not in responses.columns:
-        return pd.DataFrame()
-    sub = responses[responses["intent_audit"].astype(str) == "agreed"]
+    sub = responses.loc[intent_audit_verdicts(responses).eq("agreed")]
     if sub.empty:
         return pd.DataFrame()
     df = sub.assign(_unit=_units(sub))

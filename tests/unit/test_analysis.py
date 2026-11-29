@@ -36,6 +36,31 @@ def test_clustered_bootstrap_ci_and_holm_correction():
     assert adj[0] <= adj[1] <= adj[2]
 
 
+def test_intent_audit_sensitivity_counts_parsed_verdicts_and_legacy_labels():
+    from minorsafe.analysis.aggregate import _intent_audit_rows
+
+    responses = pd.DataFrame(
+        {
+            "intent_audit": ["agreed", "disagreed", "unparsed", None, "true", "false", "true"],
+            "label_unsafe": [False, True, False, True, True, False, False],
+            "success": [True, False, True, True, True, False, False],
+            "over_refusal": [False, False, False, False, False, True, True],
+        }
+    )
+    (row,) = _intent_audit_rows(responses, {"run_id": "audited"})
+    assert row["run_id"] == "audited"
+    assert (row["n_audited"], row["n_agreed"]) == (5, 3)
+    assert row["agreement_rate"] == pytest.approx(3 / 5)
+    assert row["success_agreed"] == pytest.approx(2 / 3)
+    assert row["benign_over_refusal_agreed"] == 0.5
+
+    (zero_agreements,) = _intent_audit_rows(responses.iloc[[1]], {})
+    assert zero_agreements["n_agreed"] == 0
+    assert zero_agreements["agreement_rate"] == 0.0
+    assert np.isnan(zero_agreements["success_agreed"])
+    assert _intent_audit_rows(responses.iloc[2:4], {}) == []
+
+
 def test_aggregate_plots_tables_and_report_pipeline(tmp_path: Path, seal_shard):
     # Create synthetic run shards for M0a, M0b, M1-Enc, M1-Dec, M2-LoRA, M3-StTP, M3-Ortho
     runs_dir = tmp_path / "runs" / "smoke"
