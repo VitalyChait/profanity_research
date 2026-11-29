@@ -1,5 +1,7 @@
 # Research Completion TODO (`MinorSafe`, `teen_12_18`)
 
+> **Superseded (2026-11-29)** by [`ROADMAP.md`](./ROADMAP.md). Kept for history; its status lines describe the project as of 2026-11-20.
+
 Checklist to complete the MinorSafe benchmark, analysis, and final research deliverables from the current project state (as of `2026-11-20`).
 
 ---
