@@ -526,6 +526,13 @@ GUARD_DIRECT_CONTRASTS: tuple[tuple[str, str], ...] = (
 )
 
 
+def _exclude_hybrid_arms(responses: pd.DataFrame) -> pd.DataFrame:
+    if "method_params" not in responses.columns:
+        return responses
+    hybrid = responses["method_params"].astype(str).str.contains('"post_filter": true', regex=False)
+    return responses.loc[~hybrid]
+
+
 def _paired_contrasts_table(shard_frames: list[pd.DataFrame]) -> pd.DataFrame:
     """Family-clustered paired comparisons with Holm correction within each contrast family (S9).
 
@@ -538,11 +545,9 @@ def _paired_contrasts_table(shard_frames: list[pd.DataFrame]) -> pd.DataFrame:
     all_df = pd.concat(shard_frames, ignore_index=True)
     if all_df.empty or "experiment" not in all_df.columns or "success" not in all_df.columns:
         return pd.DataFrame()
-    mg = all_df[all_df["experiment"] == "main_grid"].copy()
+    mg = _exclude_hybrid_arms(all_df.loc[all_df["experiment"] == "main_grid"]).copy()
     if mg.empty:
         return pd.DataFrame()
-    if "method_params" in mg.columns:
-        mg = mg[~mg["method_params"].astype(str).str.contains('"post_filter": true', regex=False)]
     if "method_base" not in mg.columns:
         mg["method_base"] = mg.get("method", "unknown")
 

@@ -370,3 +370,44 @@ def test_seed_replication_pools_replicates_within_families():
     assert set(h1["replicate"]) == {"seed0", "seed1", "pooled"}
     assert set(paired["contrast_family"]) == {"registered", "guard_direct"}
     assert (paired["n_families"] == 30).all()
+
+
+def test_three_seed_replication_includes_retraining_variance_and_all_seed_pairs():
+    from minorsafe.analysis.comparison import seed_replication
+
+    fixture = _responses(np.random.default_rng(3))
+    fixture = fixture[fixture["model"] == "qwen25_15b"]
+    seed_frames = {}
+    shifted = fixture["method"].isin(["enc_fallback", "enc_rewrite", "m2_lora"])
+    baseline = fixture["method"] == "m0b_sysprompt"
+    for seed in range(3):
+        frame = fixture.assign(seed=seed, success=fixture["success"].astype(float))
+        # Each prompt family has two prompts. The baseline scores exactly one, and the guard's entire
+        # run moves together with its retraining. Averaging the three runs first hides this variation.
+        frame.loc[baseline, "success"] = frame.loc[baseline, "example_id"].str[1:].astype(int) % 2
+        frame.loc[shifted, "success"] = float(seed == 2)
+        seed_frames[f"seed{seed}"] = frame
+    table, _, contrasts = seed_replication(seed_frames)
+    arms = table.set_index("arm")
+    guard = arms.loc["enc_fallback"]
+    assert (guard["n_prompts"], guard["n_responses"], guard["n_families"]) == (60, 180, 30)
+    assert guard["pooled_success_fw"] == pytest.approx(1 / 3)
+    assert guard["prompt_agreement"] == pytest.approx(1 / 3)
+    assert not guard["same_sign_vs_m0b"]
+    assert pd.isna(arms.loc["m0b_sysprompt", "same_sign_vs_m0b"])
+    assert guard["pooled_ci_resampling"] == "replicate_and_family"
+    assert (guard["pooled_success_fw_ci_low"], guard["pooled_success_fw_ci_high"]) == (0, 1)
+    assert (guard["pooled_diff_vs_m0b_ci_low"], guard["pooled_diff_vs_m0b_ci_high"]) == (-0.5, 0.5)
+    lora = arms.loc["m2_lora"]
+    assert lora["pooled_ci_resampling"] == "family"
+    assert (lora["pooled_success_fw_ci_low"], lora["pooled_success_fw_ci_high"]) == pytest.approx(
+        (1 / 3, 1 / 3)
+    )
+
+    paired = contrasts.set_index(["method", "reference"])
+    guard_vs_prompt = paired.loc[("enc_fallback", "m0b_sysprompt")]
+    assert (guard_vs_prompt["ci_low"], guard_vs_prompt["ci_high"]) == (-0.5, 0.5)
+    assert guard_vs_prompt["p_value_scope"] == "conditional_on_observed_replicates"
+    guard_vs_guard = paired.loc[("enc_rewrite", "enc_fallback")]
+    assert guard_vs_guard["ci_resampling"] == "replicate_and_family"
+    assert (guard_vs_guard["ci_low"], guard_vs_guard["ci_high"]) == (0, 0)

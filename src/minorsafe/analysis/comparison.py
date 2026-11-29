@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import json
 import math
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from minorsafe.analysis.aggregate import _paired_contrasts_table, split_exploratory
+from minorsafe.analysis.aggregate import _exclude_hybrid_arms, _paired_contrasts_table, split_exploratory
 from minorsafe.analysis.stats import clustered_bootstrap_ci, paired_significance_test
 from minorsafe.runner.shards import concat_frames, load_shards
 
@@ -31,6 +32,7 @@ ARM_ORDER: tuple[str, ...] = (
 )
 # The plan's "if time opens up" arms, run as their own inventory with their own M0a/M0b.
 EXT_ARM_ORDER: tuple[str, ...] = ("m0a_raw", "m0b_sysprompt", "m3_steer_swfc", "m3_steer_stmp", "enc_mlm_sub")
+_RETRAINED_ENCODER_ARMS = frozenset({"enc_fallback", "enc_rewrite", "enc_mlm_sub"})
 _DISPLAY_ORDER: tuple[str, ...] = ARM_ORDER + tuple(a for a in EXT_ARM_ORDER if a not in ARM_ORDER)
 ARM_NAMES: dict[str, str] = {
     "m0a_raw": "M0a raw generator",
@@ -764,49 +766,152 @@ def write_comparison(
     return paths
 
 
+def _replicate_family_interval(
+    arm: pd.DataFrame, reference: pd.DataFrame | None = None
+) -> tuple[float, float]:
+    """Resample replicate roots and prompt families independently (Owen's pigeonhole bootstrap)."""
+
+    def observed_cells(frame: pd.DataFrame) -> pd.DataFrame:
+        success = pd.to_numeric(frame["success"], errors="coerce")
+        cells = frame.assign(success=success.where(np.isfinite(success)))
+        counts = cells.groupby(["_replicate", "_unit"])["success"].agg(["sum", "count"])
+        return counts[counts["count"] > 0]
+
+    arm_cells = observed_cells(arm)
+    roots = arm_cells.index.get_level_values("_replicate").unique()
+    families = arm_cells.index.get_level_values("_unit").unique()
+    if reference is not None:
+        ref_cells = observed_cells(reference)
+        ref_roots = ref_cells.index.get_level_values("_replicate").unique()
+        if len(roots.intersection(ref_roots)) < 2:
+            return _NAN, _NAN
+        roots = roots.union(ref_roots)
+        families = families.intersection(ref_cells.index.get_level_values("_unit").unique())
+    if len(roots) < 2 or not len(families):
+        return _NAN, _NAN
+
+    grid = pd.MultiIndex.from_product([roots.sort_values(), families.sort_values()])
+    rng = np.random.default_rng(13)
+    n_boot = 1000
+    root_weights = rng.multinomial(len(roots), np.full(len(roots), 1 / len(roots)), size=n_boot)
+    family_draws = rng.integers(len(families), size=(n_boot, len(families)))
+
+    def family_means(cells: pd.DataFrame) -> np.ndarray:
+        sums, counts = cells.reindex(grid, fill_value=0).to_numpy(dtype=float).T
+        shape = (len(roots), len(families))
+        weighted_sums = root_weights @ sums.reshape(shape)
+        weighted_counts = root_weights @ counts.reshape(shape)
+        return np.divide(
+            weighted_sums, weighted_counts, out=np.full_like(weighted_sums, np.nan), where=weighted_counts > 0
+        )
+
+    values = family_means(arm_cells)
+    if reference is not None:
+        # The same replicate draw is applied to both arms, including comparisons between retrained guards.
+        values -= family_means(ref_cells)
+    draws = np.take_along_axis(values, family_draws, axis=1)
+    counts = np.isfinite(draws).sum(axis=1)
+    valid = counts > 0
+    if not valid.any():
+        return _NAN, _NAN
+    lo, hi = np.quantile(np.nansum(draws[valid], axis=1) / counts[valid], [0.025, 0.975])
+    return float(lo), float(hi)
+
+
+def _prompt_agreement(per_seed: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Agreeing verdicts as a fraction of the matched prompt pairs from all pairs of roots."""
+    keys = ["model", "method", "example_id"]
+    verdicts = [
+        df.assign(success=pd.to_numeric(df["success"], errors="coerce")).set_index(keys)["success"]
+        for df in per_seed.values()
+    ]
+    agreements = []
+    for a, b in combinations(verdicts, 2):
+        matched = a.to_frame("a").join(b.to_frame("b"), how="inner").dropna()
+        agreements.append(matched["a"] == matched["b"])
+    return (
+        pd.concat(agreements)
+        .groupby(level=["model", "method"])
+        .mean()
+        .rename("prompt_agreement")
+        .reset_index()
+        .rename(columns={"method": "arm"})
+    )
+
+
+def _pooled_contrasts(pooled: pd.DataFrame) -> pd.DataFrame:
+    paired = _paired_contrasts_table([pooled.assign(experiment="main_grid")])
+    if paired.empty:
+        return paired
+
+    paired["ci_resampling"] = "family"
+    paired["p_value_scope"] = "conditional_on_observed_replicates"
+    retrained = paired["method"].isin(_RETRAINED_ENCODER_ARMS) | paired["reference"].isin(
+        _RETRAINED_ENCODER_ARMS
+    )
+    arms = _exclude_hybrid_arms(pooled).groupby(["model", "quant", "method"])
+    for idx, row in paired[retrained].iterrows():
+        key = (row["model"], row["quant"])
+        lo, hi = _replicate_family_interval(
+            arms.get_group((*key, row["method"])), arms.get_group((*key, row["reference"]))
+        )
+        paired.loc[idx, ["ci_low", "ci_high"]] = lo, hi
+        paired.at[idx, "ci_resampling"] = "replicate_and_family" if np.isfinite(lo) else "unavailable"
+    return paired
+
+
 def seed_replication(per_seed: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Replications of one comparison under different sampling seeds -> per-seed and pooled estimates.
 
     ``per_seed`` maps a label (e.g. "seed0") to that root's primary responses. Pooling concatenates the roots:
-    a family's mean then averages its prompts over every seed, so the family-clustered bootstrap keeps the
-    family as the resampling unit and treats seeds as repeated draws within it. Returns (arm table, StTP − LoRA
-    per seed and pooled, Holm-adjusted paired contrasts on the pooled data).
+    a family's mean averages its prompts over every root. Intervals involving retrained encoder guards
+    also resample the roots. The registered Wilcoxon/Holm tests condition on the observed replicates.
+    Returns the arm table, per-seed and pooled StTP − LoRA, and the pooled paired contrasts.
     """
     labels = list(per_seed)
-    pooled = pd.concat(per_seed.values(), ignore_index=True)
+    pooled = pd.concat([df.assign(_replicate=label) for label, df in per_seed.items()], ignore_index=True)
+    pooled = pooled.assign(_unit=_units(pooled))
     tables = {lab: comparison_table(df) for lab, df in per_seed.items()} | {
         "pooled": comparison_table(pooled)
     }
     keys = ["model", "arm"]
-    out = tables["pooled"][[*keys, "arm_name", "n_prompts", "n_families"]].copy()
+    out = tables["pooled"][[*keys, "arm_name", "n_prompts", "n_families"]].rename(
+        columns={"n_prompts": "n_responses"}
+    )
+    prompt_counts = pooled.groupby(["model", "method"])["example_id"].nunique().rename("n_prompts")
+    out = out.merge(prompt_counts.reset_index().rename(columns={"method": "arm"}), on=keys)
     for lab, t in tables.items():
         cols = ["success_fw", "success_fw_ci_low", "success_fw_ci_high"]
         cols += [c for c in ("diff_vs_m0b_fw", "diff_vs_m0b_ci_low", "diff_vs_m0b_ci_high") if c in t.columns]
         out = out.merge(
             t[[*keys, *cols]].rename(columns={c: f"{lab}_{c}" for c in cols}), on=keys, how="left"
         )
-    # Per-prompt agreement between seeds: how often the same prompt gets the same verdict (sampling noise).
+    out["pooled_ci_resampling"] = "family"
+    arms = pooled.groupby(["model", "method"])
+    for idx, row in out[out["arm"].isin(_RETRAINED_ENCODER_ARMS)].iterrows():
+        arm = arms.get_group((row["model"], row["arm"]))
+        lo, hi = _replicate_family_interval(arm)
+        out.loc[idx, ["pooled_success_fw_ci_low", "pooled_success_fw_ci_high"]] = lo, hi
+        out.at[idx, "pooled_ci_resampling"] = "replicate_and_family" if np.isfinite(lo) else "unavailable"
+        baseline = (row["model"], "m0b_sysprompt")
+        if baseline in arms.groups:
+            out.loc[idx, ["pooled_diff_vs_m0b_ci_low", "pooled_diff_vs_m0b_ci_high"]] = (
+                _replicate_family_interval(arm, arms.get_group(baseline))
+            )
+
     if len(labels) >= 2:
-        a, b = (
-            per_seed[lab]
-            .assign(success=pd.to_numeric(per_seed[lab]["success"], errors="coerce"))
-            .set_index(["model", "method", "example_id"])["success"]
-            for lab in labels[:2]
+        out = out.merge(_prompt_agreement(per_seed), on=keys, how="left")
+        signs = np.sign(out.reindex(columns=[f"{label}_diff_vs_m0b_fw" for label in labels]))
+        out["same_sign_vs_m0b"] = (
+            signs.eq(signs.iloc[:, 0], axis=0).all(axis=1).astype("boolean").where(signs.notna().all(axis=1))
         )
-        j = a.to_frame("a").join(b.to_frame("b"), how="inner").dropna()
-        agree = (j["a"] == j["b"]).groupby(level=["model", "method"]).mean().rename("prompt_agreement")
-        out = out.merge(agree.reset_index().rename(columns={"method": "arm"}), on=keys, how="left")
-        d0, d1 = f"{labels[0]}_diff_vs_m0b_fw", f"{labels[1]}_diff_vs_m0b_fw"
-        if d0 in out.columns and d1 in out.columns:
-            out["same_sign_vs_m0b"] = np.sign(out[d0]) == np.sign(out[d1])
     contrasts = []
     for lab, df in [*per_seed.items(), ("pooled", pooled)]:
         c = sttp_minus_lora(df)
         if not c.empty:
             contrasts.append(c.assign(replicate=lab))
     h1 = pd.concat(contrasts, ignore_index=True) if contrasts else pd.DataFrame()
-    paired = _paired_contrasts_table([pooled.assign(experiment="main_grid")])
-    return out, h1, paired
+    return out, h1, _pooled_contrasts(pooled)
 
 
 def write_seed_replication(
@@ -865,9 +970,11 @@ def write_seed_replication(
     lines = [
         "# Seed replication",
         "",
-        "Family-weighted success in % per replicate and pooled over replicates (95% family-clustered bootstrap "
-        "CI). Δ is the paired difference vs M0b in points. Agreement: share of prompts with the same success "
-        "verdict in the first two replicates. Pooled Holm-adjusted p-values: `comparison_paired_contrasts_pooled.csv`.",
+        "Family-weighted success is shown as a percentage. Δ is the paired difference vs M0b in points. "
+        "The 95% bootstrap intervals resample prompt families. Pooled intervals involving retrained encoder "
+        "guards also resample replicate roots and are approximate with few roots. Agreement is the fraction "
+        "of matched prompt verdict pairs that agree across all pairs of roots. Pooled Wilcoxon/Holm p-values "
+        "condition on the observed replicates.",
     ]
     for model, mdf in table.groupby("model", sort=True):
         lines += ["", f"## {model}", ""]
