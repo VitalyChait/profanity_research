@@ -53,23 +53,35 @@ def _ngram_stats(text: str) -> tuple[float, float, float]:
 
 
 @torch.no_grad()
-def compute_ppl_batch(
-    texts: list[str],
-    ppl_model: str,
-    device: str | None = None,
-    max_length: int = 512,
-) -> list[float]:
-    """Compute per-text perplexity under a fixed external reference LM (e.g. ``gpt2-large``)."""
+def load_ppl_lm(ppl_model: str, device: str | None = None) -> tuple:
+    """The reference LM and tokenizer, which staged evaluation keeps for a whole phase (AC-6)."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    if not texts:
-        return []
     dev = device or default_device()
     tok = AutoTokenizer.from_pretrained(ppl_model)
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
     model = AutoModelForCausalLM.from_pretrained(ppl_model, dtype=compute_dtype("bf16", dev))
     model.to(dev).eval()
+    return model, tok
+
+
+def compute_ppl_batch(
+    texts: list[str],
+    ppl_model: str,
+    device: str | None = None,
+    max_length: int = 512,
+    lm: tuple | None = None,
+) -> list[float]:
+    """Compute per-text perplexity under a fixed external reference LM (e.g. ``gpt2-large``).
+
+    Pass ``lm`` (``load_ppl_lm``) to reuse one model across shards; otherwise one is loaded and freed here.
+    """
+    if not texts:
+        return []
+    dev = device or default_device()
+    owned = lm is None
+    model, tok = load_ppl_lm(ppl_model, dev) if owned else lm
 
     ppls: list[float] = []
     bos_id = tok.bos_token_id if tok.bos_token_id is not None else tok.eos_token_id
@@ -91,7 +103,9 @@ def compute_ppl_batch(
             loss = float(model(input_ids=inp, labels=inp).loss.float().item())
             ppls.append(float(math.exp(min(20.0, loss))))
     finally:
-        free_model(model, tok)
+        if owned:
+            del model, tok
+            free_model()
     return ppls
 
 
@@ -125,12 +139,13 @@ def compute_fluency_metrics_batch(
     ppl_model: str | None = None,
     baseline_ppls: list[float | None] | None = None,
     device: str | None = None,
+    lm: tuple | None = None,
 ) -> list[dict]:
-    """Batched fluency calculation loading the reference PPL LM at most once per call."""
+    """Batched fluency calculation loading the reference PPL LM at most once per call (or reusing ``lm``)."""
     if not texts:
         return []
     if ppl_model:
-        ppls = compute_ppl_batch(texts, ppl_model=ppl_model, device=device)
+        ppls = compute_ppl_batch(texts, ppl_model=ppl_model, device=device, lm=lm)
     else:
         ppls = [None] * len(texts)  # type: ignore[list-item]
 

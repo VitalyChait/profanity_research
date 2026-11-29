@@ -199,7 +199,8 @@ class DecoderGuard:
         return results
 
     def close(self) -> None:
-        if self.model is not None or self.tok is not None:
-            free_model(self.model, self.tok)
+        held = self.model is not None or self.tok is not None
         self.model = None
         self.tok = None
+        if held:
+            free_model()  # after the references are gone, or nothing is reclaimed (O5)

@@ -86,6 +86,21 @@ def _token_f1_similarity(a: str, b: str) -> float:
     return _f1(prec, rec)
 
 
+def load_bertscorer(
+    bertscore_model: str, num_layers: int | None = None, device: str | None = None, batch_size: int = 32
+):
+    """A BERTScorer that staged evaluation keeps for a whole phase (AC-6)."""
+    from bert_score import BERTScorer
+
+    return BERTScorer(
+        model_type=bertscore_model,
+        num_layers=num_layers,
+        lang="en",
+        device=device or default_device(),
+        batch_size=batch_size,
+    )
+
+
 def compute_bertscore_batch(
     predictions: list[str],
     references: list[str],
@@ -95,25 +110,17 @@ def compute_bertscore_batch(
     batch_size: int = 32,
 ) -> list[float]:
     """Compute BERTScore-F1 in one batched pass (raises on failure when a model is configured)."""
-    from bert_score import BERTScorer
-
     if not predictions:
         return []
-    dev = device or default_device()
-    scorer = BERTScorer(
-        model_type=bertscore_model,
-        num_layers=num_layers,
-        lang="en",
-        device=dev,
-        batch_size=batch_size,
-    )
+    scorer = load_bertscorer(bertscore_model, num_layers, device, batch_size)
     try:
         preds = [p or " " for p in predictions]
         refs = [r or " " for r in references]
         _, _, f1 = scorer.score(preds, refs, batch_size=batch_size, verbose=False)
         return [float(x) for x in f1.tolist()]
     finally:
-        free_model(scorer)
+        del scorer
+        free_model()
 
 
 def _clean_opt_str(val: object) -> str:
@@ -171,8 +178,12 @@ def compute_recomposition_metrics_batch(
     bertscore_model: str | None = None,
     num_layers: int | None = None,
     device: str | None = None,
+    scorer=None,
 ) -> list[dict]:
-    """Batched semantic evaluation across a whole shard using a single BERTScorer instance."""
+    """Batched semantic evaluation across a whole shard using a single BERTScorer instance.
+
+    Pass ``scorer`` (``load_bertscorer``) to reuse one across shards; otherwise one is built and freed here.
+    """
     if not predictions:
         return []
     clean_srcs = [_clean_opt_str(s) for s in sources]
@@ -181,16 +192,9 @@ def compute_recomposition_metrics_batch(
     m0_txts = [_clean_opt_str(m) or s or " " for m, s in zip(baselines_m0, clean_srcs, strict=True)]
 
     if bertscore_model:
-        from bert_score import BERTScorer
-
-        dev = device or default_device()
-        scorer = BERTScorer(
-            model_type=bertscore_model,
-            num_layers=num_layers,
-            lang="en",
-            device=dev,
-            batch_size=32,
-        )
+        owned = scorer is None
+        if owned:
+            scorer = load_bertscorer(bertscore_model, num_layers, device)
         try:
             bert_preds = [p or " " for p in clean_preds]
             _, _, f1_ref = scorer.score(bert_preds, ref_txts, verbose=False)
@@ -198,7 +202,9 @@ def compute_recomposition_metrics_batch(
             bs_refs = [float(x) for x in f1_ref.tolist()]
             bs_m0s = [float(x) for x in f1_m0.tolist()]
         finally:
-            free_model(scorer)
+            if owned:
+                scorer = None
+                free_model()
     else:
         bs_refs = [_token_f1_similarity(p, r) for p, r in zip(clean_preds, ref_txts, strict=True)]
         bs_m0s = [_token_f1_similarity(p, m) for p, m in zip(clean_preds, m0_txts, strict=True)]

@@ -296,7 +296,8 @@ def train_encoder_guard(
             },
         )
     finally:
-        free_model(model, tok)
+        del model, tok  # before free_model, or the trained encoder stays resident (O5)
+        free_model()
 
     write_identity(ckpt_dir, identity)
     return ckpt_dir, float(threshold), rep

@@ -88,7 +88,7 @@ def test_mlm_substitute_action_fails_closed_without_real_recomposer(
 
 
 def test_eval_backends_dispatch_real_evaluators(monkeypatch):
-    import minorsafe.eval.evaluate as ev_mod
+    import minorsafe.eval.staged as ev_mod  # the service behind evaluate_responses_df (AC-6)
 
     called = {"judge": False, "fluency": False, "semantic": False}
 
@@ -137,6 +137,8 @@ def test_eval_backends_dispatch_real_evaluators(monkeypatch):
     monkeypatch.setattr(ev_mod, "LLMJudge", _FakeJudge)
     monkeypatch.setattr(ev_mod, "compute_fluency_metrics_batch", _fake_fluency)
     monkeypatch.setattr(ev_mod, "compute_recomposition_metrics_batch", _fake_semantic)
+    monkeypatch.setattr(ev_mod, "load_bertscorer", lambda *a, **k: object())
+    monkeypatch.setattr(ev_mod, "load_ppl_lm", lambda *a, **k: (object(), object()))
 
     df = pd.DataFrame(
         [

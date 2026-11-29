@@ -29,8 +29,8 @@ from minorsafe.data.schema import Example, load_examples, load_pairs
 from minorsafe.data.splits import DEV_TUNE, dev_role
 from minorsafe.data.splits import stratified_subsample as _stratified_subsample
 from minorsafe.eval.capability import evaluate_capability_retention
-from minorsafe.eval.evaluate import evaluate_responses_df
 from minorsafe.eval.judge import export_human_annotation_sheet
+from minorsafe.eval.staged import ShardJob, score_shards
 from minorsafe.hardware import acquire_run_lock, check_server_exclusivity, visible_gpu_indices
 from minorsafe.methods.artifacts import store_dir
 from minorsafe.methods.base import MethodOutput, RunContext, create_method
@@ -552,63 +552,19 @@ def run_experiment(
                 )
                 run_records.append((run_idx, rspec, run_dir, store, pending))
 
-            # Evaluate M0a baseline shards first so bertscore_f1_m0 and ppl_delta_pct compare against M0a.
+            # Decide per shard whether it needs scoring, then score every shard that does in one staged pass,
+            # so each evaluator loads once per experiment rather than once per shard (AC-6, O5). M0a shards
+            # come first so bertscore_f1_m0 and ppl_delta_pct compare against M0a.
             ordered_eval = sorted(
                 run_records,
                 key=lambda item: (0 if item[1].method_spec.name == "m0a_raw" else 1, item[0]),
             )
-            m0_dfs: list[pd.DataFrame] = []
-            for run_idx, rspec, run_dir, store, _pending in ordered_eval:
-                manifest = read_manifest(run_dir) or {}
-                df = store.load_responses()
-                gen_digest = manifest["generation"]["digest"]
-                age_band = age_bands[rspec.age_band]
-                evaluator = evaluator_identity(
-                    profile.eval,
-                    target_fk_grade=age_band.target_fk_grade,
-                    device=profile.device,
-                    models=models,
-                )
-                ev_digest = evaluator_digest(evaluator)
-                prev_ev = dict(manifest.get("evaluation") or {})
-                prev_valid = prev_ev.get("status") == "complete" and prev_ev.get("input_digest") == gen_digest
-                if not exp.evaluate:
-                    evaluation = prev_ev if prev_valid else {"status": "not_requested"}
-                elif (
-                    prev_valid
-                    and prev_ev.get("evaluator_digest") == ev_digest
-                    and not missing_measurements(df, evaluator)
-                ):
-                    evaluation = prev_ev
-                else:
-                    if prev_ev.get("evaluator_digest") not in (None, ev_digest):
-                        # Another evaluator scored this shard before: keep its scores as a version (R4).
-                        archive_primary_scores(run_dir, manifest)
-                    baseline_m0_df = pd.concat(m0_dfs, ignore_index=True) if m0_dfs else None
-                    df = evaluate_responses_df(
-                        generation_frame(df, manifest),
-                        eval_settings=profile.eval,
-                        target_fk_grade=age_band.target_fk_grade,
-                        models=models,
-                        device=profile.device,
-                        vllm_gpu_memory_utilization=profile.vllm_gpu_memory_utilization,
-                        vllm_tensor_parallel_size=n_alloc_gpus,
-                        baseline_m0_df=baseline_m0_df,
-                    )
-                    store.save_responses(df)
-                    missing = missing_measurements(df, evaluator)
-                    evaluation = {
-                        "status": "incomplete" if missing else "complete",
-                        "evaluator": evaluator,
-                        "evaluator_digest": ev_digest,
-                        "input_digest": gen_digest,
-                        "missing": missing,
-                        "scored_at": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
-                    }
+            m0_frames: list[pd.DataFrame] = []
+            jobs: list[ShardJob] = []
 
-                if rspec.method_spec.name == "m0a_raw" and not df.empty:
-                    m0_dfs.append(df)
-
+            def finish(
+                run_idx: int, rspec: RunSpec, run_dir: Path, df: pd.DataFrame, evaluation: dict
+            ) -> None:
                 succ_mean = (
                     float(df["success"].mean()) if (not df.empty and "success" in df.columns) else None
                 )
@@ -626,6 +582,78 @@ def run_experiment(
                 else:
                     detail = "; ".join(evaluation.get("missing") or []) or manifest["status"]
                     not_complete.append(f"{rspec.run_id}: {detail}")
+
+            for run_idx, rspec, run_dir, store, _pending in ordered_eval:
+                manifest = read_manifest(run_dir) or {}
+                df = store.load_responses()
+                is_m0 = rspec.method_spec.name == "m0a_raw"
+                gen_digest = manifest["generation"]["digest"]
+                age_band = age_bands[rspec.age_band]
+                evaluator = evaluator_identity(
+                    profile.eval,
+                    target_fk_grade=age_band.target_fk_grade,
+                    device=profile.device,
+                    models=models,
+                )
+                ev_digest = evaluator_digest(evaluator)
+                prev_ev = dict(manifest.get("evaluation") or {})
+                prev_valid = prev_ev.get("status") == "complete" and prev_ev.get("input_digest") == gen_digest
+                if not exp.evaluate:
+                    finish(
+                        run_idx, rspec, run_dir, df, prev_ev if prev_valid else {"status": "not_requested"}
+                    )
+                elif (
+                    prev_valid
+                    and prev_ev.get("evaluator_digest") == ev_digest
+                    and not missing_measurements(df, evaluator)
+                ):
+                    if is_m0 and not df.empty:
+                        m0_frames.append(df)
+                    finish(run_idx, rspec, run_dir, df, prev_ev)
+                else:
+                    # Loaded again when its chunk is scored, so a phase never holds every shard in memory.
+                    jobs.append(
+                        ShardJob(
+                            load=lambda store=store, manifest=manifest: generation_frame(
+                                store.load_responses(), manifest
+                            ),
+                            n_rows=len(df),
+                            target_fk_grade=age_band.target_fk_grade,
+                            baseline=is_m0,
+                            key=(run_idx, rspec, run_dir, store, manifest, evaluator, ev_digest, gen_digest),
+                        )
+                    )
+                del df
+
+            def save_scored(job: ShardJob, df: pd.DataFrame) -> None:
+                run_idx, rspec, run_dir, store, manifest, evaluator, ev_digest, gen_digest = job.key
+                prev_digest = (manifest.get("evaluation") or {}).get("evaluator_digest")
+                if prev_digest not in (None, ev_digest):
+                    # Another evaluator scored this shard before: keep its scores as a version (R4).
+                    archive_primary_scores(run_dir, manifest)
+                store.save_responses(df)
+                missing = missing_measurements(df, evaluator)
+                evaluation = {
+                    "status": "incomplete" if missing else "complete",
+                    "evaluator": evaluator,
+                    "evaluator_digest": ev_digest,
+                    "input_digest": gen_digest,
+                    "missing": missing,
+                    "scored_at": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
+                }
+                finish(run_idx, rspec, run_dir, df, evaluation)
+
+            if jobs:
+                score_shards(
+                    jobs,
+                    on_scored=save_scored,
+                    eval_settings=profile.eval,
+                    models=models,
+                    device=profile.device,
+                    vllm_gpu_memory_utilization=profile.vllm_gpu_memory_utilization,
+                    vllm_tensor_parallel_size=n_alloc_gpus,
+                    baseline_frames=m0_frames,
+                )
             if not_complete:
                 raise RuntimeError(
                     f"{len(not_complete)} shard(s) of {exp.name!r} are not complete and will not be admitted "

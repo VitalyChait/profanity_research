@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 import math
 import time
 from pathlib import Path
@@ -161,6 +160,29 @@ def _text_of(record: dict) -> str:
     return "" if val is None or (isinstance(val, float) and math.isnan(val)) else str(val)
 
 
+def require_spawnable_main() -> None:
+    """Fail clearly when vLLM would have to spawn workers that cannot re-import ``__main__`` (O5).
+
+    Once CUDA is initialised in this process (Detoxify, BERTScore, a generator), vLLM starts its workers with
+    ``spawn``, and each worker re-imports the main script. A script read from stdin (``python - <<EOF``) has no
+    file to import, and the engine then dies with an obscure worker error. ``python -m minorsafe.cli ...`` works.
+    """
+    import sys
+
+    main_file = getattr(sys.modules.get("__main__"), "__file__", None)
+    if (
+        main_file
+        and not Path(main_file).is_file()
+        and torch.cuda.is_available()
+        and torch.cuda.is_initialized()
+    ):
+        raise RuntimeError(
+            f"The vLLM judge cannot start from {main_file!r}: CUDA is already initialised, so vLLM must spawn "
+            "workers that re-import the main script, and a script read from stdin cannot be imported. Run it "
+            "from a file or through `python -m minorsafe.cli eval ...`."
+        )
+
+
 class LLMJudge:
     """Cross-family automated LLM Judge (vLLM or HuggingFace) with JSON parse retries."""
 
@@ -196,6 +218,7 @@ class LLMJudge:
         if self.backend == "vllm":
             if self._llm is not None:
                 return
+            require_spawnable_main()
             from vllm import LLM
 
             ckpt = checkpoint_id(self.spec, self.quant)
@@ -396,12 +419,10 @@ class LLMJudge:
                 pass
             del self._llm
             self._llm = None
-        if self._hf_model is not None or self._tok is not None:
-            free_model(self._hf_model, self._tok)
         self._hf_model = None
         self._hf_gen = None
         self._tok = None
-        gc.collect()
+        free_model()  # also returns cached CUDA blocks, so the next engine sees the memory as free (O5)
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 

@@ -14,8 +14,8 @@ import typer
 from minorsafe.analysis.pipeline import EmptyStudyError, run_analysis
 from minorsafe.config import load_age_bands, load_data_spec, load_hardware
 from minorsafe.data.build import build_dataset, check_dataset
-from minorsafe.eval.evaluate import evaluate_responses_df
 from minorsafe.eval.judge import compute_human_agreement, export_human_annotation_sheet
+from minorsafe.eval.staged import ShardJob, score_shards
 from minorsafe.hardware import gpu_summary, resolve_profile_name, run_preflight_checks
 from minorsafe.runner.run import run_experiment, run_smoke_pipeline
 from minorsafe.runner.shards import (
@@ -252,10 +252,44 @@ def cmd_eval(
     def _is_m0(chk) -> bool:
         return (chk.manifest or {}).get("identity", {}).get("method") == "m0a_raw"
 
-    # Score M0a first so the other shards get M0a PPL and text baselines from the same evaluator.
+    # Score M0a first so the other shards get M0a PPL and text baselines from the same evaluator. Every shard
+    # that needs scoring goes through one staged pass, so each evaluator loads once (AC-6, O5).
     ordered = sorted(usable, key=lambda c: (0 if _is_m0(c) else 1, str(c.run_dir)))
     lock = acquire_run_lock(phase=f"eval:{experiment}") if hw.device == "cuda" else contextlib.nullcontext()
-    m0_dfs: list[pd.DataFrame] = []
+    m0_frames: list[pd.DataFrame] = []
+    jobs: list[ShardJob] = []
+
+    def record(chk, eval_df: pd.DataFrame, evaluator: dict, digest: str, scored_now: bool) -> None:
+        manifest = chk.manifest or {}
+        gen_digest = manifest["generation"]["digest"]
+        prim_digest = (manifest.get("evaluation") or {}).get("evaluator_digest")
+        missing = missing_measurements(eval_df, evaluator)
+        if promote or prim_digest is None or prim_digest == digest:
+            if prim_digest not in (None, digest):
+                archive_primary_scores(chk.run_dir, manifest)
+            if scored_now or eval_df is not chk.df:
+                atomic_write_parquet(chk.run_dir / RESPONSES, eval_df)
+            update_manifest(
+                chk.run_dir,
+                evaluation={
+                    "status": "incomplete" if missing else "complete",
+                    "evaluator": evaluator,
+                    "evaluator_digest": digest,
+                    "input_digest": gen_digest,
+                    "missing": missing,
+                    "scored_at": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
+                    "scored_by": "eval",
+                },
+            )
+            where = "primary scores"
+        else:
+            if scored_now:
+                write_score_version(chk.run_dir, eval_df, evaluator=evaluator, input_digest=gen_digest)
+            where = f"score version {digest} (primary scores from {prim_digest} kept)"
+        state = "scored" if scored_now else "already scored"
+        gaps = f"; MISSING {', '.join(missing)}" if missing else ""
+        typer.echo(f"{chk.run_dir.name}: {state} as {where} ({len(eval_df)} rows{gaps})")
+
     with lock:
         for chk in ordered:
             manifest = chk.manifest or {}
@@ -264,61 +298,46 @@ def cmd_eval(
                 hw.eval, target_fk_grade=band.target_fk_grade, device=hw.device, models=models
             )
             digest = evaluator_digest(evaluator)
-            gen_digest = manifest["generation"]["digest"]
             prim = manifest.get("evaluation") or {}
-            prim_digest = prim.get("evaluator_digest")
             existing = None
             if (
-                prim_digest == digest
+                prim.get("evaluator_digest") == digest
                 and prim.get("status") == "complete"
-                and prim.get("input_digest") == gen_digest
+                and prim.get("input_digest") == manifest["generation"]["digest"]
             ):
                 existing = chk.df
             else:
                 version = check_shard(chk.run_dir, scores=digest)
                 existing = version.df if version.ok else None
             if existing is not None and not rescore:
-                eval_df, scored_now = existing, False
+                if _is_m0(chk) and not existing.empty:
+                    m0_frames.append(existing)
+                record(chk, existing, evaluator, digest, scored_now=False)
             else:
-                eval_df = evaluate_responses_df(
-                    generation_frame(chk.df, manifest),
-                    eval_settings=hw.eval,
-                    target_fk_grade=band.target_fk_grade,
-                    models=models,
-                    device=hw.device,
-                    vllm_gpu_memory_utilization=hw.vllm_gpu_memory_utilization,
-                    vllm_tensor_parallel_size=max(1, hw.num_gpus) if hw.device == "cuda" else 1,
-                    baseline_m0_df=pd.concat(m0_dfs, ignore_index=True) if m0_dfs else None,
+                jobs.append(
+                    ShardJob.of(
+                        generation_frame(chk.df, manifest),
+                        target_fk_grade=band.target_fk_grade,
+                        baseline=_is_m0(chk),
+                        key=(chk, evaluator, digest),
+                    )
                 )
-                scored_now = True
-            missing = missing_measurements(eval_df, evaluator)
-            if promote or prim_digest is None or prim_digest == digest:
-                if prim_digest not in (None, digest):
-                    archive_primary_scores(chk.run_dir, manifest)
-                if scored_now or eval_df is not chk.df:
-                    atomic_write_parquet(chk.run_dir / RESPONSES, eval_df)
-                update_manifest(
-                    chk.run_dir,
-                    evaluation={
-                        "status": "incomplete" if missing else "complete",
-                        "evaluator": evaluator,
-                        "evaluator_digest": digest,
-                        "input_digest": gen_digest,
-                        "missing": missing,
-                        "scored_at": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
-                        "scored_by": "eval",
-                    },
-                )
-                where = "primary scores"
-            else:
-                if scored_now:
-                    write_score_version(chk.run_dir, eval_df, evaluator=evaluator, input_digest=gen_digest)
-                where = f"score version {digest} (primary scores from {prim_digest} kept)"
-            if _is_m0(chk):
-                m0_dfs.append(eval_df)
-            state = "scored" if scored_now else "already scored"
-            gaps = f"; MISSING {', '.join(missing)}" if missing else ""
-            typer.echo(f"{chk.run_dir.name}: {state} as {where} ({len(eval_df)} rows{gaps})")
+        if jobs:
+
+            def save(job: ShardJob, eval_df: pd.DataFrame) -> None:
+                chk, evaluator, digest = job.key
+                record(chk, eval_df, evaluator, digest, scored_now=True)
+
+            score_shards(
+                jobs,
+                on_scored=save,
+                eval_settings=hw.eval,
+                models=models,
+                device=hw.device,
+                vllm_gpu_memory_utilization=hw.vllm_gpu_memory_utilization,
+                vllm_tensor_parallel_size=max(1, hw.num_gpus) if hw.device == "cuda" else 1,
+                baseline_frames=m0_frames,
+            )
 
 
 @judge_app.command("export-human")

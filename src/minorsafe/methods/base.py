@@ -108,11 +108,12 @@ class ResponseMethod(ABC):
     ) -> list[MethodOutput]: ...
 
     def teardown(self) -> None:
-        if self._owns_model and self.model is not None:
-            free_model(self.model, self.tokenizer)
+        owned = self._owns_model and self.model is not None
         self.model = None
         self.tokenizer = None
         self.generator = None
+        if owned:
+            free_model()  # after the references are gone, or nothing is reclaimed (O5)
 
 
 def create_method(spec: MethodSpec) -> ResponseMethod:

@@ -265,7 +265,9 @@ def run_tomography_for_profile(
             )
             log.info("Wrote tomography for %s -> %s", alias, out_path)
         finally:
-            free_model(model, tok)
+            # Drop this loop's references before the next model loads, or two models are resident (O5).
+            del model, tok
+            free_model()
 
     write_json(
         out_root / "summary.json",

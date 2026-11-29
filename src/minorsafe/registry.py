@@ -238,10 +238,15 @@ def get_decoder_layers(model, layers_path: str | None = None) -> torch.nn.Module
 
 
 def free_model(*objs) -> None:
+    """Collect garbage and hand cached CUDA memory back to the driver (O5).
+
+    Python cannot drop a caller's references, so this frees nothing the caller still holds. Clear the owner
+    first (``self.model = None`` or ``del model``), then call ``free_model()``. Arguments are accepted for
+    old call sites and ignored. Cached blocks matter: vLLM sizes its engine from the driver's free memory.
+    """
     import gc
 
-    for o in objs:
-        del o
+    del objs
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
