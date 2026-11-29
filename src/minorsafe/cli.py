@@ -516,11 +516,19 @@ def cmd_comparison(
     crosscheck: Path = typer.Option(
         None, "--crosscheck", help="Secondary-judge detail CSV from `judge crosscheck` (per-arm judge bias)."
     ),
+    data_setup: Path = typer.Option(
+        None,
+        "--data-setup",
+        exists=True,
+        dir_okay=False,
+        readable=True,
+        help="Matching corpus build's data_synth_setup.json, reported as shared cost.",
+    ),
 ) -> None:
     """Matched method-comparison table, roster check and StTP-LoRA contrast (docs/METHOD_COMPARISON_PLAN.md)."""
     from minorsafe.analysis.comparison import write_comparison
 
-    paths = write_comparison(runs_dir, out_dir, crosscheck_csv=crosscheck)
+    paths = write_comparison(runs_dir, out_dir, crosscheck_csv=crosscheck, data_setup_path=data_setup)
     typer.echo(f"Comparison written: {', '.join(str(p) for p in paths.values())}")
 
 

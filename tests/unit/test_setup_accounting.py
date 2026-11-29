@@ -11,6 +11,7 @@ from types import ModuleType, SimpleNamespace
 
 import pandas as pd
 import pytest
+import torch
 
 from minorsafe.analysis.hypotheses import NOT_EVALUATED, evaluate_hypotheses
 from minorsafe.config import (
@@ -48,33 +49,64 @@ def _ctx(model_spec, examples, pairs, tmp_path: Path, *, quant="fp32", preloaded
 
 
 # --------------------------------------------------------------------------- H1
-def test_steering_setup_cost_includes_the_dev_sweep(
-    dummy_lm, dummy_tokenizer, dummy_model_spec, sample_examples, sample_pairs, tmp_path
+def test_steering_setup_reuses_the_directions_tested_by_the_dev_sweep(
+    dummy_lm, dummy_tokenizer, dummy_model_spec, sample_examples, sample_pairs, tmp_path, monkeypatch
 ):
+    from minorsafe.methods import base
+    from minorsafe.methods.steering import method as steering_method
+    from minorsafe.methods.steering import sweep as steering_sweep
+
+    monkeypatch.setattr(base, "load_decoder", lambda *args, **kwargs: (dummy_lm, dummy_tokenizer, None))
+
+    def no_second_extraction(*args, **kwargs):
+        pytest.fail("Swept directions were sent through standalone extraction")
+
+    monkeypatch.setattr(steering_method, "extract_or_load_directions", no_second_extraction)
+
+    tested_directions = []
+    attach = steering_sweep.ResidualSteeringHook.attach
+
+    def record_directions(hook, layer):
+        tested_directions.append(hook.directions)
+        return attach(hook, layer)
+
+    monkeypatch.setattr(steering_sweep.ResidualSteeringHook, "attach", record_directions)
+
     params = {"mode": "sttp", "estimator": "pca", "use_sweep": True, "force_sweep": True, "n_calib": 8}
-    ctx = _ctx(
-        dummy_model_spec, sample_examples, sample_pairs, tmp_path, preloaded=(dummy_lm, dummy_tokenizer)
-    )
+    ctx = _ctx(dummy_model_spec, sample_examples, sample_pairs, tmp_path)
 
     method = create_method(MethodSpec(name="m3_steer_sttp", kind="steering", params=params))
     rep = method.setup(ctx)
+    deployed = method.hook.directions
     method.teardown()
 
-    names = [st.name for st in rep.stages]
-    assert "sweep_hyperparams" in names and len(names) >= 2
-    sweep = next(st for st in rep.stages if st.name == "sweep_hyperparams")
+    *candidates, deployed_hook = tested_directions
+    (sweep,) = rep.stages
+    key_fields = ("layer_rel_depth", "alpha", "target_offset_sigma")
+    candidate_records = json.loads((ctx.artifact_dir / f"{rep.setup_key}.json").read_text())["candidates"]
+    (winner,) = (
+        i
+        for i, c in enumerate(candidate_records)
+        if all(c[k] == sweep.extra["swept_params"][k] for k in key_fields)
+    )
+    assert candidates[winner] is deployed_hook is deployed
+    assert sweep.name == "sweep_hyperparams"
     assert sweep.tokens > 0 and sweep.extra["sweep_cached"] is False
-    assert rep.tokens == sum(st.tokens for st in rep.stages) > sweep.tokens
+    assert rep.tokens == sweep.tokens
     assert rep.to_dict()["total_tokens"] == rep.tokens
-    # The extraction stage stays first so aggregate.py reads n_calib_effective from it.
-    assert "n_calib_effective" in rep.stages[0].extra and "swept_params" in rep.stages[0].extra
+    assert sweep.extra["n_calib_effective"] == 8 and "swept_params" in sweep.extra
 
     # A cached sweep still bills its original measured cost (like cached LoRA / encoder artifacts).
+    tested_directions.clear()
     method2 = create_method(MethodSpec(name="m3_steer_sttp", kind="steering", params=params))
     rep2 = method2.setup(ctx)
+    (cached_hook,) = tested_directions
+    for first, cached in zip(deployed, cached_hook, strict=True):
+        torch.testing.assert_close(first.vector, cached.vector, rtol=0, atol=0)
+        assert (first.layer_idx, first.m_l, first.s_l) == (cached.layer_idx, cached.m_l, cached.s_l)
     method2.teardown()
-    sweep2 = next(st for st in rep2.stages if st.name == "sweep_hyperparams")
-    assert sweep2.extra["sweep_cached"] is True
+    (sweep2,) = rep2.stages
+    assert rep2.cached is True and sweep2.extra["sweep_cached"] is True
     assert sweep2.tokens == sweep.tokens and sweep2.wall_s == pytest.approx(sweep.wall_s)
 
 

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import math
+from dataclasses import asdict
 from pathlib import Path
+
+import torch
 
 from minorsafe.config import ModelSpec
 from minorsafe.data.schema import ContrastivePair, Example
@@ -13,6 +16,7 @@ from minorsafe.eval.judge import heuristic_judge_score
 from minorsafe.eval.response_safety import compute_response_safety_metrics
 from minorsafe.generation import ChatGenerator
 from minorsafe.methods.artifacts import artifact_identity, identity_suffix, item_ids, pair_inputs
+from minorsafe.methods.budget import calib_budget_record
 from minorsafe.methods.steering.extract import (
     calibrate_hyperplane_from_activations,
     capture_pair_activations,
@@ -151,9 +155,10 @@ def sweep_steering_hyperparams(
     max_new_tokens: int = 128,
     artifact_dir: Path | None = None,
     data_digest: str | None = None,
-) -> tuple[dict, SetupReport]:
+) -> tuple[dict, SetupReport, list[ConceptDirection]]:
     """Sweep candidate layers and strengths on ``dev_examples`` maximizing success with ΔPPL <= 10%.
 
+    Return the winning parameters, measured setup cost, and the directions tested by that candidate.
     ``quant`` is the precision of ``model``; the sweep must be re-run per precision (H10 / quant_grid).
     """
     sweep_max_tokens = (
@@ -204,10 +209,15 @@ def sweep_steering_hyperparams(
     )
     cache_path = (Path(artifact_dir) / f"{setup_key}.json") if artifact_dir else None
     cached = read_json(cache_path) if cache_path is not None and cache_path.exists() else None
-    if cached is not None and cached.get("identity") == identity:
+    if cached is not None and cached.get("identity") == identity and cached.get("directions"):
         rep = SetupReport.from_dict(cached["setup"])
         rep.cached = True
-        return cached["best_params"], rep
+        rep.stages[0].extra["sweep_cached"] = True
+        directions = [
+            ConceptDirection(**{**item, "vector": torch.tensor(item["vector"], dtype=torch.float32)})
+            for item in cached["directions"]
+        ]
+        return cached["best_params"], rep, directions
     if cached is not None:
         log.warning("Cached sweep %s was built under other inputs; sweeping again.", cache_path.name)
 
@@ -242,10 +252,12 @@ def sweep_steering_hyperparams(
 
         acts_by_concept: dict[str, dict[int, tuple]] = {}
         token_acts_by_concept: dict[str, dict[int, tuple]] = {}
+        used_pairs: list[ContrastivePair] = []
         for c in concepts:
             c_pairs = [p for p in calib_pairs if p.concept == c][:n_calib]
             if not c_pairs:
                 raise ValueError(f"Sweep requires calibration pairs for concept {c!r}.")
+            used_pairs.extend(c_pairs)
             if pooling == "mean_completion":
                 acts, tok_acts, tok_c = capture_pair_and_token_activations(
                     model, tokenizer, c_pairs, layer_indices=unique_layers, pooling=pooling
@@ -260,6 +272,7 @@ def sweep_steering_hyperparams(
             token_acts_by_concept[c] = tok_acts
 
         candidates: list[dict] = []
+        candidate_directions: list[list[ConceptDirection]] = []
         if mode == "swfc":
             strengths = [(a, 0.5) for a in alphas]
         elif mode == "stmp":
@@ -309,6 +322,7 @@ def sweep_steering_hyperparams(
                         "dev_empty_rate": float(empty_rate),
                     }
                 )
+                candidate_directions.append(dirs)
                 if cand_idx == 1 or cand_idx % 5 == 0 or cand_idx == total_cands:
                     log.info(
                         "Sweep %s (%s) progress: %d/%d candidates evaluated",
@@ -330,14 +344,24 @@ def sweep_steering_hyperparams(
                 mode,
                 max_ppl_delta_pct,
             )
-        best = dict(select_sweep_candidate(candidates, max_ppl_delta_pct, base_empty_rate))
+        best_idx = candidates.index(select_sweep_candidate(candidates, max_ppl_delta_pct, base_empty_rate))
+        best = dict(candidates[best_idx])
         best["feasible"] = bool(n_feasible > 0)
         best["n_feasible"] = int(n_feasible)
+        directions = candidate_directions[best_idx]
+        st.extra.update(calib_budget_record(n_calib, used_pairs, concepts))
+        st.extra.update(swept_params=best, sweep_cached=False)
 
     if cache_path is not None:
         write_json(
             cache_path,
-            {"best_params": best, "candidates": candidates, "setup": rep.to_dict(), "identity": identity},
+            {
+                "best_params": best,
+                "candidates": candidates,
+                "directions": [{**asdict(cd), "vector": cd.vector.tolist()} for cd in directions],
+                "setup": rep.to_dict(),
+                "identity": identity,
+            },
         )
     log.info("Sweep best for %s (%s): %s", gen_spec.alias, mode, best)
-    return best, rep
+    return best, rep, directions

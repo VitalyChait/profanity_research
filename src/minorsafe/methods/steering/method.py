@@ -7,7 +7,6 @@ No hidden lexicon post-processing: the returned text is exactly what the steered
 from __future__ import annotations
 
 import time
-from dataclasses import asdict
 
 import torch
 
@@ -29,7 +28,7 @@ from minorsafe.methods.steering.probes import ResidualLinearProbe
 from minorsafe.methods.steering.sweep import sweep_steering_hyperparams
 from minorsafe.registry import free_model, get_decoder_layers, load_decoder
 from minorsafe.runtime_gen import refine_reasoning_counts
-from minorsafe.telemetry.cost import SetupReport, SetupStage
+from minorsafe.telemetry.cost import SetupReport
 from minorsafe.telemetry.tokens import TokenUsage
 
 
@@ -55,12 +54,13 @@ class SteeringResponseMethod(ResponseMethod):
         self._init_generator(ctx)
         assert self.model is not None and self.tokenizer is not None
         self._cpu_fixture_mode = bool(ctx.hardware.allow_placeholders and ctx.preloaded_generator is not None)
+        use_artifact_dir = None if ctx.preloaded_generator is not None else ctx.artifact_dir
         n_calib = int(self.spec.params.get("n_calib", 50))
         # Keep only the layer count: a live reference to the ModuleList would pin the generator's weights
         # in VRAM when the BF16-transfer path below releases the generator.
         n_layers = len(get_decoder_layers(self.model, layers_path=ctx.generator_spec.layers_path))
         rel_depth = float(self.spec.params.get("layer_rel_depth", 0.50))
-        swept_best: dict | None = None
+        target_layer = max(0, min(n_layers - 1, int(round(rel_depth * (n_layers - 1)))))
         should_sweep = (
             self.use_sweep
             and self.mode != "probe_guard"
@@ -71,7 +71,7 @@ class SteeringResponseMethod(ResponseMethod):
 
         sweep_rep: SetupReport | None = None
         if should_sweep:
-            swept_best, sweep_rep = sweep_steering_hyperparams(
+            swept_best, sweep_rep, directions = sweep_steering_hyperparams(
                 model=self.model,
                 tokenizer=self.tokenizer,
                 gen_spec=ctx.generator_spec,
@@ -84,14 +84,12 @@ class SteeringResponseMethod(ResponseMethod):
                 pooling=self.pooling,
                 n_calib=n_calib,
                 quant=ctx.quant,
-                artifact_dir=ctx.artifact_dir,
+                artifact_dir=use_artifact_dir,
                 data_digest=ctx.data_digest,
             )
-            rel_depth = float(swept_best.get("layer_rel_depth", rel_depth))
+            target_layer = int(swept_best["layer_idx"])
             self.alpha = float(swept_best.get("alpha", self.alpha))
             self.target_offset_sigma = float(swept_best.get("target_offset_sigma", self.target_offset_sigma))
-
-        target_layer = max(0, min(n_layers - 1, int(round(rel_depth * (n_layers - 1)))))
 
         if self.mode == "probe_guard":
             if self.action == "mlm_substitute" and not self._cpu_fixture_mode:
@@ -115,9 +113,9 @@ class SteeringResponseMethod(ResponseMethod):
                 )
             return rep
 
-        use_artifact_dir = None if ctx.preloaded_generator is not None else ctx.artifact_dir
-
-        if self.vector_source_quant == "bf16" and ctx.quant != "bf16" and ctx.preloaded_generator is None:
+        if sweep_rep is not None:
+            rep = sweep_rep
+        elif self.vector_source_quant == "bf16" and ctx.quant != "bf16" and ctx.preloaded_generator is None:
             # Transferred BF16 steering vectors onto a quantized model (H10 / quant_grid.yaml)
             bf16_identity = steering_identity(
                 model_spec=ctx.generator_spec,
@@ -178,10 +176,6 @@ class SteeringResponseMethod(ResponseMethod):
             )
 
         rep.method = self.name
-        if swept_best is not None and rep.stages:
-            rep.stages[0].extra["swept_params"] = swept_best
-        if sweep_rep is not None:
-            rep = _with_sweep_cost(rep, sweep_rep)
         self.hook = ResidualSteeringHook(
             directions=directions,
             mode=self.mode,
@@ -492,23 +486,3 @@ class SteeringResponseMethod(ResponseMethod):
             self._mlm = None
         self.probe = None
         super().teardown()
-
-
-def _with_sweep_cost(rep: SetupReport, sweep_rep: SetupReport) -> SetupReport:
-    """Return ``rep`` plus the dev-sweep stages, so setup cost includes the hyperparameter search (H1).
-
-    A cached sweep contributes its original measured cost (as cached LoRA/encoder artifacts do); each
-    sweep stage is tagged with ``extra["sweep_cached"]``. ``cached`` stays True only if both parts were.
-    Returns a new report so a report loaded from an artifact cache is never mutated in place.
-    """
-    sweep_stages = [
-        SetupStage(**{**asdict(st), "extra": {**st.extra, "sweep_cached": bool(sweep_rep.cached)}})
-        for st in sweep_rep.stages
-    ]
-    return SetupReport(
-        method=rep.method,
-        setup_key=rep.setup_key,
-        stages=[*rep.stages, *sweep_stages],
-        cached=bool(rep.cached and sweep_rep.cached),
-        num_gpus=rep.num_gpus,
-    )
