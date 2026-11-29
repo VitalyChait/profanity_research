@@ -56,7 +56,14 @@ That is a clear negative-plus-mechanism result. It earns full credit if the pape
 
 Open items:
 - **Not yet compiled.** Installing `tectonic` was blocked in the agent sandbox; install it yourself (`report/comparison/README.md`) or use Overleaf.
-- **Seed 2 is running.** When it lands, its Phi-4 check follows, then rerun the two scripts and re-check the rows marked *after seed 2* in `NUMBERS.md`.
+- **Seed 2 is done (Sunday 15:22).**
+  - 14/14 shards admitted, Phi-4 check run, three seeds pooled in `results/method_comparison_seeds_v3/analysis`; the paper is regenerated from it.
+  - Archived to lab2 with weights; all 139 files checksum-identical.
+  - Conclusions unchanged. New in the paper: the small Llama deficits (M0a, QG4B+FB, StTP) depend on the judge, and the LoRA judge bias seen at seed 0 does not recur.
+- **Paper corrections from checking it against the code:**
+  - The StTP sweep used proxy metrics (M5); now stated in methods and limitations.
+  - Phi-4 agreement is now computed on the paper's success rule.
+- **Concurrent review.** `issues_found.md` has an in-progress "submission risk review" not written by this session; its H1 runtime comparator and encoder-checkpoint items are not yet checked against the paper.
 
 | Day | Server (lab1) | Analysis and writing | Done when |
 |---|---|---|---|
