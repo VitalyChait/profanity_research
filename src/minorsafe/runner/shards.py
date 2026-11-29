@@ -38,7 +38,7 @@ SCORES_DIR = "scores"
 PRIMARY = "primary"
 MANIFEST_SCHEMA = 2
 # Bump when evaluate_responses_df changes what a score means, so old and new scores never share a version.
-EVALUATOR_VERSION = 1
+EVALUATOR_VERSION = 2
 
 # Columns every generated row carries (written by runner.run._output_to_row).
 GENERATION_REQUIRED = (

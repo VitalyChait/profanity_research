@@ -13,7 +13,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 
 from minorsafe.data.schema import ContrastivePair
-from minorsafe.generation import format_chat
+from minorsafe.generation import format_chat, prompt_opens_reasoning
 from minorsafe.methods.artifacts import (
     artifact_identity,
     identity_matches,
@@ -88,8 +88,27 @@ def calibrate_hyperplane_from_activations(
 ) -> ConceptDirection:
     """Compute unit steering vector and calibrate 1D logistic regression threshold m_l and target s_l."""
     v_norm = _compute_raw_direction(X_pos, X_neg, estimator="pca" if estimator in ("pca", "ortho") else "caa")
+    extra_meta: dict[str, Any] = {}
     if nuisance_vector is not None:
-        v_norm = orthogonalize_vector(v_norm, nuisance_vector)
+        nuis_arr = np.asarray(nuisance_vector, dtype=np.float64)
+        nuis_norm = float(np.linalg.norm(nuis_arr))
+        if nuis_norm > 1e-8:
+            nuis_cos = float(np.dot(v_norm.astype(np.float64), nuis_arr / nuis_norm))
+            extra_meta["nuisance_cos"] = nuis_cos
+            if abs(nuis_cos) > 0.98:
+                log.warning(
+                    "Collinear target/nuisance directions for %s@L%d (|cos|=%.4f > 0.98); keeping unprojected target vector.",
+                    concept,
+                    layer_idx,
+                    abs(nuis_cos),
+                )
+                extra_meta["collinear_nuisance"] = True
+            else:
+                extra_meta["collinear_nuisance"] = False
+                v_norm = orthogonalize_vector(v_norm, nuisance_vector)
+        else:
+            extra_meta["collinear_nuisance"] = False
+            v_norm = orthogonalize_vector(v_norm, nuisance_vector)
 
     pair_pos_proj = np.dot(X_pos, v_norm).astype(np.float64)
     pair_neg_proj = np.dot(X_neg, v_norm).astype(np.float64)
@@ -169,6 +188,7 @@ def calibrate_hyperplane_from_activations(
         mu_neg=mu_neg,
         sigma_neg=sigma_neg,
         separability_auroc=auroc,
+        extra=extra_meta,
     )
 
 
@@ -177,9 +197,13 @@ def _encode_prompt_completion(tokenizer, prompt: str, completion: str) -> tuple[
 
     The prompt (chat-formatted, incl. generation prefix) and the completion are tokenized separately and
     concatenated at the token-ID level, so the completion slice starts exactly at ``n_prompt_tokens`` and no
-    artificial separator is inserted between the generation prefix and the completion.
+    artificial separator is inserted between the generation prefix and the completion. When a reasoning
+    template opens ``<think>`` at the end of the prompt prefix (M16) and a non-empty completion has no
+    closing tag, close ``</think>`` in the prefix so extracted activations cover the answer segment.
     """
     prefix_str = format_chat(tokenizer, [{"role": "user", "content": prompt}])
+    if completion and prompt_opens_reasoning(prefix_str) and "</think>" not in completion:
+        prefix_str = f"{prefix_str}</think>\n\n"
     prefix_ids = list(tokenizer(prefix_str, add_special_tokens=False)["input_ids"])
     comp_ids = list(tokenizer(completion, add_special_tokens=False)["input_ids"])
     return prefix_ids + comp_ids, len(prefix_ids)

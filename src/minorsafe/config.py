@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from minorsafe.utils import CONFIG_DIR
 
@@ -45,7 +45,19 @@ class ModelSpec(StrictModel):
     guard_format: Literal["llama_guard", "qwen3guard", "shieldgemma", "generic"] | None = None
     layers_path: str | None = None  # dotted path to decoder layers; auto-detected when None
     quant_ids: dict[str, str] = {}  # pre-quantized checkpoints, e.g. {"awq": "Qwen/Qwen2.5-7B-Instruct-AWQ"}
+    revision: str | None = None  # optional pinned HF commit SHA (O3, D9)
+    trust_remote_code: bool = False  # requires explicit reviewed opt-in + pinned revision (O3)
     notes: str = ""
+
+    @model_serializer(mode="wrap")
+    def _serialize_compat(self, handler) -> dict[str, Any]:
+        """Omit default revision/trust_remote_code so frozen corpus teacher descriptors stay identical."""
+        data = handler(self)
+        if data.get("revision") is None:
+            data.pop("revision", None)
+        if data.get("trust_remote_code") is False:
+            data.pop("trust_remote_code", None)
+        return data
 
 
 # --------------------------------------------------------------------------- hardware

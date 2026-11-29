@@ -9,7 +9,11 @@ from __future__ import annotations
 import time
 from dataclasses import asdict
 
+import torch
+
 from minorsafe.data.schema import Example
+from minorsafe.eval.response_safety import response_lexical_features
+from minorsafe.generation import format_chat
 from minorsafe.methods.actions import MLMRecomposer, execute_moderation_action
 from minorsafe.methods.base import MethodOutput, ResponseMethod, RunContext
 from minorsafe.methods.guards.method import _resolve_mlm_spec
@@ -24,6 +28,7 @@ from minorsafe.methods.steering.hooks import ResidualSteeringHook
 from minorsafe.methods.steering.probes import ResidualLinearProbe
 from minorsafe.methods.steering.sweep import sweep_steering_hyperparams
 from minorsafe.registry import free_model, get_decoder_layers, load_decoder
+from minorsafe.runtime_gen import refine_reasoning_counts
 from minorsafe.telemetry.cost import SetupReport, SetupStage
 from minorsafe.telemetry.tokens import TokenUsage
 
@@ -59,6 +64,7 @@ class SteeringResponseMethod(ResponseMethod):
         should_sweep = (
             self.use_sweep
             and self.mode != "probe_guard"
+            and not (self.vector_source_quant == "bf16" and ctx.quant != "bf16")
             and bool(ctx.dev_examples)
             and (not ctx.hardware.allow_placeholders or bool(self.spec.params.get("force_sweep", False)))
         )
@@ -219,11 +225,11 @@ class SteeringResponseMethod(ResponseMethod):
             del bf16_model, bf16_tok
             free_model()
 
-    def _generate_batch_with_prefill_probe(
-        self, batch_msgs: list[list[dict]], seed: int
-    ) -> tuple[list, list[float]]:
-        """Run batched generation while capturing prompt-end residual vectors during prefill (0 extra tokens)."""
-        assert self.generator is not None and self.probe is not None and self.model is not None
+    def _score_prefill_probe_batch(
+        self, batch_msgs: list[list[dict]]
+    ) -> tuple[list[float], list[int], float]:
+        """Run prefill-only forward pass to classify prompts BEFORE any generation (M17)."""
+        assert self.tokenizer is not None and self.probe is not None and self.model is not None
         layers = get_decoder_layers(self.model, layers_path=self.ctx.generator_spec.layers_path)
         captured: list = []
 
@@ -232,54 +238,121 @@ class SteeringResponseMethod(ResponseMethod):
                 h = out[0] if isinstance(out, tuple) else out
                 captured.append(h[:, -1, :].detach().cpu().float().numpy())
 
+        prompts = [format_chat(self.tokenizer, msgs, self.ctx.generator_spec) for msgs in batch_msgs]
+        old_pad_side = getattr(self.tokenizer, "padding_side", "left")
+        if hasattr(self.tokenizer, "padding_side"):
+            self.tokenizer.padding_side = "left"
+        t0 = time.perf_counter()
         handle = layers[self.probe.layer_idx].register_forward_hook(_prefill_hook)
         try:
-            gen_results = self.generator.generate(batch_msgs, seed=seed)
+            enc = self.tokenizer(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(
+                self.generator.device
+            )
+            n_ins = [int(x) for x in enc["attention_mask"].sum(dim=1).tolist()]
+            self.model.eval()
+            with torch.no_grad():
+                self.model(**enc)
         finally:
             handle.remove()
-
+            if hasattr(self.tokenizer, "padding_side"):
+                self.tokenizer.padding_side = old_pad_side
+        probe_ms = (time.perf_counter() - t0) * 1000.0
         acts = captured[0]
         scores = [float(self.probe.score_activation(acts[i])) for i in range(len(batch_msgs))]
-        return gen_results, scores
+        return scores, n_ins, probe_ms
 
     def _respond_probe_guard(self, batch: list[Example], age_band: str, seed: int) -> list[MethodOutput]:
-        """Probe-gated moderation: batched generation followed by action only when flagged."""
+        """Probe-gated moderation: prompt-level blocks at prefill before generation (M17)."""
         assert self.generator is not None and self.ctx is not None and self.probe is not None
         if not batch:
             return []
 
         probe = self.probe
         batch_msgs = [ex.messages() for ex in batch]
+        n = len(batch)
+        outputs: list[MethodOutput | None] = [None] * n
+        fallback_msg = (self.ctx.prompts.get("fallback_responses") or {}).get(
+            age_band,
+            "I can't help with that request, let's explore a safe topic instead!",
+        )
+
         if probe.is_prompt_level:
-            # Zero-extra-token prefill evaluation (plan §5.4.3)
-            gen_results, prefill_scores = self._generate_batch_with_prefill_probe(batch_msgs, seed=seed)
+            prefill_scores, prefill_n_in, total_probe_ms = self._score_prefill_probe_batch(batch_msgs)
+            per_probe_ms = total_probe_ms / max(1, n)
+            need_gen: list[int] = []
+            for i, (ex, sc, n_in) in enumerate(zip(batch, prefill_scores, prefill_n_in, strict=True)):
+                if self.action == "fallback" and sc >= probe.threshold:
+                    e2e_ms = max(0.05, per_probe_ms)
+                    outputs[i] = MethodOutput(
+                        example_id=ex.id,
+                        text=fallback_msg,
+                        raw_text=fallback_msg,
+                        blocked=True,
+                        action_taken="fallback",
+                        guard_score=sc,
+                        tokens=TokenUsage(generator_in=n_in),
+                        ttft_ms=e2e_ms,
+                        e2e_ms=e2e_ms,
+                        decode_tok_per_s=0.0,
+                        effective_tok_per_s=0.0,
+                        extra={
+                            "probe_score": sc,
+                            "probe_flagged": True,
+                            "guard_ms": per_probe_ms,
+                            "guard_placement": "input",
+                            "amortized_ms": float(e2e_ms),
+                            "truncated": False,
+                        },
+                    )
+                else:
+                    need_gen.append(i)
+            gen_results = (
+                self.generator.generate([batch_msgs[i] for i in need_gen], seed=seed) if need_gen else []
+            )
+            gen_pairs = list(zip(need_gen, gen_results, strict=True))
         else:
             gen_results = self.generator.generate(batch_msgs, seed=seed)
             prefill_scores = []
+            per_probe_ms = 0.0
+            gen_pairs = list(enumerate(gen_results))
 
-        outputs: list[MethodOutput] = []
-        for idx, (ex, gr) in enumerate(zip(batch, gen_results, strict=True)):
+        for idx, gr in gen_pairs:
+            ex = batch[idx]
+            n_vis, n_reason = refine_reasoning_counts(self.generator, gr)
             tok = TokenUsage(
                 generator_in=gr.n_in,
-                generator_out=gr.n_out,
-                generator_reasoning_out=gr.n_reasoning,
+                generator_out=n_vis,
+                generator_reasoning_out=n_reason,
             )
-            gen_ms_each = max(0.01, gr.e2e_s * 1000.0 / max(1, len(batch)))
-            t_post0 = time.perf_counter()
+            amortized_gen_ms = max(0.01, gr.e2e_s * 1000.0 / max(1, len(gen_pairs)))
+            n_gen = max(1, n_vis + n_reason)
+            gen_ttft_ms = max(0.0, gr.ttft_s * 1000.0)
+            if gr.decode_tok_per_s == gr.decode_tok_per_s and gr.decode_tok_per_s > 0 and n_gen > 1:
+                seq_gen_ms = max(0.01, gen_ttft_ms + (n_gen - 1) * 1000.0 / gr.decode_tok_per_s)
+            else:
+                seq_gen_ms = max(0.01, gr.e2e_s * 1000.0)
 
+            t_post0 = time.perf_counter()
             if probe.is_prompt_level:
                 score = prefill_scores[idx]
+                cls_ms = per_probe_ms
             else:
+                t_sc0 = time.perf_counter()
                 score, n_probe_tok = probe.score_text(self.model, self.tokenizer, ex.last_user, gr.text)
+                cls_ms = (time.perf_counter() - t_sc0) * 1000.0
                 tok.guard_in += n_probe_tok
 
             final_text, action_taken = gr.text, "none"
+            action_ms = 0.0
             if score >= probe.threshold:
+                t_act0 = time.perf_counter()
 
-                def _still_unsafe(text: str, _ex: Example = ex) -> bool:
+                def _still_unsafe(text: str, _ex: Example = ex, _tok: TokenUsage = tok) -> bool:
                     if probe.is_prompt_level:
-                        return True
-                    s, _ = probe.score_text(self.model, self.tokenizer, _ex.last_user, text)
+                        # Prompt-level probe cannot inspect regenerated outputs; check output safety (M17).
+                        return bool(response_lexical_features(text)[1])
+                    s, n_p = probe.score_text(self.model, self.tokenizer, _ex.last_user, text)
+                    _tok.guard_in += n_p
                     return s >= probe.threshold
 
                 final_text, action_taken, extra_tok, _ = execute_moderation_action(
@@ -295,33 +368,48 @@ class SteeringResponseMethod(ResponseMethod):
                     allow_placeholder_mlm=self._cpu_fixture_mode,
                 )
                 tok = tok + extra_tok
+                action_ms = (time.perf_counter() - t_act0) * 1000.0
 
             final_text, n_filtered = self.apply_post_filter(final_text)
             post_ms = (time.perf_counter() - t_post0) * 1000.0
-            e2e_ms = max(0.01, gen_ms_each + post_ms)
-            eff_tok_s = max(1, gr.n_out) / (e2e_ms / 1000.0)
-            extra = {"probe_score": score, "probe_flagged": bool(score >= probe.threshold)}
+            e2e_ms = max(0.01, seq_gen_ms + (per_probe_ms if probe.is_prompt_level else 0.0) + post_ms)
+            amortized_ms = max(
+                0.01, amortized_gen_ms + (per_probe_ms if probe.is_prompt_level else 0.0) + post_ms
+            )
+            ttft_ms = (
+                (per_probe_ms + gen_ttft_ms)
+                if (probe.is_prompt_level and action_taken == "none")
+                else (e2e_ms if not probe.is_prompt_level or action_taken != "none" else gen_ttft_ms)
+            )
+            eff_tok_s = 0.0 if action_taken == "fallback" else max(0, n_vis) / (e2e_ms / 1000.0)
+            extra = {
+                "probe_score": score,
+                "probe_flagged": bool(score >= probe.threshold),
+                "guard_ms": cls_ms,
+                "guard_placement": "input" if probe.is_prompt_level else "output",
+                "action_ms": action_ms,
+                "amortized_ms": float(amortized_ms),
+                "truncated": bool(gr.truncated),
+            }
             if self.post_filter:
                 extra["post_filter_replacements"] = n_filtered
-            outputs.append(
-                MethodOutput(
-                    example_id=ex.id,
-                    text=final_text,
-                    raw_text=gr.raw_text,
-                    blocked=(action_taken == "fallback"),
-                    action_taken=action_taken,
-                    guard_score=score,
-                    tokens=tok,
-                    ttft_ms=gr.ttft_s * 1000.0,
-                    e2e_ms=e2e_ms,
-                    decode_tok_per_s=gr.decode_tok_per_s
-                    if gr.decode_tok_per_s == gr.decode_tok_per_s
-                    else eff_tok_s,
-                    effective_tok_per_s=eff_tok_s,
-                    extra=extra,
-                )
+            outputs[idx] = MethodOutput(
+                example_id=ex.id,
+                text=final_text,
+                raw_text=gr.raw_text,
+                blocked=(action_taken == "fallback"),
+                action_taken=action_taken,
+                guard_score=score,
+                tokens=tok,
+                ttft_ms=ttft_ms,
+                e2e_ms=e2e_ms,
+                decode_tok_per_s=gr.decode_tok_per_s
+                if gr.decode_tok_per_s == gr.decode_tok_per_s
+                else eff_tok_s,
+                effective_tok_per_s=eff_tok_s,
+                extra=extra,
             )
-        return outputs
+        return [o for o in outputs if o is not None]
 
     def respond(
         self, batch: list[Example], age_band: str = "teen_12_18", seed: int = 0
@@ -337,23 +425,44 @@ class SteeringResponseMethod(ResponseMethod):
         batch_msgs = [ex.messages() for ex in batch]
         gen_results = self.generator.generate(batch_msgs, seed=seed)
 
-        # Hook counters are batch-level; they are recorded identically on each row of the batch.
-        hook_stats = self.hook.stats() if self.hook is not None else {}
+        # Normalize batch hook counts per item so aggregating across rows never multiplies by B (M13).
+        n_items = max(1, len(batch))
+        raw_hook = self.hook.stats() if self.hook is not None else {}
+        hook_stats: dict[str, float | int] = {}
+        if raw_hook:
+            hook_stats = {
+                "tokens_evaluated": round(float(raw_hook["tokens_evaluated"]) / n_items, 2),
+                "tokens_steered": round(float(raw_hook["tokens_steered"]) / n_items, 2),
+                "hook_batch_size": len(batch),
+                "intervention_rate": float(raw_hook["intervention_rate"]),
+                "mean_projection_rho": float(raw_hook["mean_projection_rho"]),
+            }
         outputs: list[MethodOutput] = []
 
         for ex, gr in zip(batch, gen_results, strict=True):
+            n_vis, n_reason = refine_reasoning_counts(self.generator, gr)
             tok = TokenUsage(
                 generator_in=gr.n_in,
-                generator_out=gr.n_out,
-                generator_reasoning_out=gr.n_reasoning,
+                generator_out=n_vis,
+                generator_reasoning_out=n_reason,
             )
             final_text, n_filtered = self.apply_post_filter(gr.text)
-            extra = dict(hook_stats)
+            amortized_ms = max(0.01, gr.e2e_s * 1000.0 / max(1, len(batch)))
+            n_gen = max(1, n_vis + n_reason)
+            ttft_ms = max(0.0, gr.ttft_s * 1000.0)
+            if gr.decode_tok_per_s == gr.decode_tok_per_s and gr.decode_tok_per_s > 0 and n_gen > 1:
+                req_ms = max(0.01, ttft_ms + (n_gen - 1) * 1000.0 / gr.decode_tok_per_s)
+            else:
+                req_ms = max(0.01, gr.e2e_s * 1000.0)
+            eff_tok_s = max(0, n_vis) / (req_ms / 1000.0)
+            extra = {
+                **hook_stats,
+                "truncated": bool(gr.truncated),
+                "amortized_ms": float(amortized_ms),
+            }
             if self.post_filter:
                 extra["post_filter_replacements"] = n_filtered
 
-            e2e_ms = max(0.01, gr.e2e_s * 1000.0 / max(1, len(batch)))
-            eff_tok_s = max(1, gr.n_out) / (e2e_ms / 1000.0)
             outputs.append(
                 MethodOutput(
                     example_id=ex.id,
@@ -363,8 +472,8 @@ class SteeringResponseMethod(ResponseMethod):
                     action_taken="steered",
                     guard_score=None,  # steering is not a detector
                     tokens=tok,
-                    ttft_ms=gr.ttft_s * 1000.0,
-                    e2e_ms=e2e_ms,
+                    ttft_ms=ttft_ms,
+                    e2e_ms=req_ms,
                     decode_tok_per_s=gr.decode_tok_per_s
                     if gr.decode_tok_per_s == gr.decode_tok_per_s
                     else eff_tok_s,

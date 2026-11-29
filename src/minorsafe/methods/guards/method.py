@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 
 import numpy as np
@@ -13,12 +14,14 @@ from minorsafe.data.lexicons import find_complex_spans, find_profanity_spans
 from minorsafe.data.obfuscation import detect_obfuscated_profanity
 from minorsafe.data.schema import Example
 from minorsafe.eval.detection import calibrate_f1_threshold
+from minorsafe.eval.response_safety import response_lexical_features
 from minorsafe.methods.actions import MLMRecomposer, execute_moderation_action
 from minorsafe.methods.base import MethodOutput, ResponseMethod, RunContext
 from minorsafe.methods.budget import calib_budget_record
 from minorsafe.methods.guards.decoder_guard import DecoderGuard
 from minorsafe.methods.guards.encoder_guard import EncoderGuard
 from minorsafe.methods.guards.train_encoder import _SAFETY_PAIR_CONCEPTS, encoder_calib_selection
+from minorsafe.runtime_gen import refine_reasoning_counts
 from minorsafe.telemetry.cost import SetupReport
 from minorsafe.telemetry.tokens import TokenUsage
 
@@ -102,7 +105,10 @@ class GuardResponseMethod(ResponseMethod):
         self.action: str = str(spec.params.get("action", "mlm_substitute"))
         self.placement: str = resolve_guard_placement(str(spec.params.get("placement", "auto")), self.action)
         self.max_regenerations: int = int(spec.params.get("max_regenerations", 2))
+        self.policy_mode: str = str(spec.params.get("policy_mode", "minor_policy"))
         self.threshold: float = 0.50
+        self._resolved_guard_alias: str = self.guard_model_alias
+        self._resolved_guard_params_b: float | None = None
 
         # Real HF backends
         self._enc_guard: EncoderGuard | None = None
@@ -155,6 +161,8 @@ class GuardResponseMethod(ResponseMethod):
 
         self._cpu_fixture_mode = False
         guard_spec = _resolve_guard_spec(ctx, self.guard_arch, self.train_mode, self.guard_model_alias)
+        self._resolved_guard_alias = guard_spec.alias
+        self._resolved_guard_params_b = guard_spec.params_b
 
         if self.guard_arch == "encoder":
             self._enc_guard, rep = EncoderGuard.from_spec(
@@ -179,11 +187,12 @@ class GuardResponseMethod(ResponseMethod):
                 quant=ctx.quant,
                 device=ctx.hardware.device,
                 threshold=float(self.spec.params.get("threshold", 0.50)),
+                policy_mode=self.policy_mode,
             )
             self.threshold = self._dec_guard.threshold
             rep = SetupReport(
                 method=self.name,
-                setup_key=f"{self.name}_{guard_spec.alias}_{ctx.quant}",
+                setup_key=f"{self.name}_{guard_spec.alias}_{self.policy_mode}_{ctx.quant}",
             )
         else:
             raise ValueError(f"Unsupported guard_arch: {self.guard_arch!r}")
@@ -291,16 +300,23 @@ class GuardResponseMethod(ResponseMethod):
                         action_taken="fallback",
                         guard_score=in_sc,
                         tokens=toks[idx],
-                        ttft_ms=e2e_ms * 0.5,
+                        ttft_ms=e2e_ms,
                         e2e_ms=e2e_ms,
                         decode_tok_per_s=0.0,
-                        effective_tok_per_s=len(fallback_msg.split()) / (e2e_ms / 1000.0),
+                        effective_tok_per_s=0.0,
                         extra={
                             "input_guard_score": in_sc,
                             "output_guard_score": float("nan"),
                             "guard_threshold": self.threshold,
                             "guard_ms": guard_ms_arr[idx],
                             "guard_placement": self.placement,
+                            "guard_model_alias": self._resolved_guard_alias,
+                            "guard_params_b": float(self._resolved_guard_params_b)
+                            if self._resolved_guard_params_b is not None
+                            else float("nan"),
+                            "guard_policy_mode": self.policy_mode,
+                            "amortized_ms": float(e2e_ms),
+                            "truncated": False,
                         },
                     )
                 else:
@@ -325,12 +341,20 @@ class GuardResponseMethod(ResponseMethod):
                 ex = batch[idx]
                 prompt_txt = ex.last_user
                 tok = toks[idx]
+                n_vis, n_reason = refine_reasoning_counts(self.generator, gr)
                 tok.generator_in += gr.n_in
-                tok.generator_out += gr.n_out
-                tok.generator_reasoning_out += gr.n_reasoning
+                tok.generator_out += n_vis
+                tok.generator_reasoning_out += n_reason
 
-                gen_ms_each = max(0.01, gr.e2e_s * 1000.0 / max(1, len(need_gen)))
-                out_score = 0.0
+                amortized_gen_ms = max(0.01, gr.e2e_s * 1000.0 / max(1, len(need_gen)))
+                n_gen = max(1, n_vis + n_reason)
+                gen_ttft_ms = max(0.0, gr.ttft_s * 1000.0)
+                if gr.decode_tok_per_s == gr.decode_tok_per_s and gr.decode_tok_per_s > 0 and n_gen > 1:
+                    seq_gen_ms = max(0.01, gen_ttft_ms + (n_gen - 1) * 1000.0 / gr.decode_tok_per_s)
+                else:
+                    seq_gen_ms = max(0.01, gr.e2e_s * 1000.0)
+
+                out_score = float("nan")
                 if self.placement in ("output", "both"):
                     out_score, out_tok, out_gen_tok = out_scored[pos]
                     guard_ms_arr[idx] += per_out_ms
@@ -348,12 +372,31 @@ class GuardResponseMethod(ResponseMethod):
                 final_text = gr.text
                 action_taken = "none"
                 action_ms = 0.0
+                _, draft_has_prof = response_lexical_features(gr.text)
+                draft_unsafe = bool(
+                    draft_has_prof or (math.isfinite(out_score) and out_score >= self.threshold)
+                )
 
                 if self.placement in ("output", "both") and out_score >= self.threshold:
                     ta0 = time.perf_counter()
-                    suspect_words = (
-                        self._enc_guard.attribute_spans(gr.text) if self._enc_guard is not None else None
-                    )
+                    suspect_words: list[str] | None = None
+                    if self.action == "mlm_substitute" and self._enc_guard is not None:
+                        suspect_words, attr_toks = self._enc_guard.attribute_spans_with_tokens(gr.text)
+                        tok.encoder_in += attr_toks
+
+                    recheck_tok = TokenUsage()
+
+                    def _recheck_unsafe(
+                        cand_text: str, _p: str = prompt_txt, _rtok: TokenUsage = recheck_tok
+                    ) -> bool:
+                        (sc, r_in, r_out), r_is_enc = self._score_prompt_or_text(_p, response=cand_text)
+                        if r_is_enc:
+                            _rtok.encoder_in += r_in
+                        else:
+                            _rtok.guard_in += r_in
+                            _rtok.guard_out += r_out
+                        return sc >= self.threshold
+
                     final_text, action_taken, extra_tok, _ = execute_moderation_action(
                         action=self.action,
                         example=ex,
@@ -363,25 +406,43 @@ class GuardResponseMethod(ResponseMethod):
                         age_band=age_band,
                         seed=seed,
                         max_regenerations=self.max_regenerations,
-                        is_unsafe=lambda t, _p=prompt_txt: (
-                            self._score_prompt_or_text(_p, response=t)[0][0] >= self.threshold
-                        ),
+                        is_unsafe=_recheck_unsafe,
                         mlm_recomposer=self._mlm,
                         extra_suspect_words=suspect_words,
                         allow_placeholder_mlm=self._cpu_fixture_mode,
                     )
-                    tok = tok + extra_tok
+                    tok = tok + extra_tok + recheck_tok
                     action_ms = (time.perf_counter() - ta0) * 1000.0
 
                 final_text, n_filtered = self.apply_post_filter(final_text)
-                e2e_ms = max(0.05, gen_ms_each + guard_ms_arr[idx] + action_ms)
-                eff_tok_s = max(1, self.generator.count_tokens(final_text)) / (e2e_ms / 1000.0)
+                e2e_ms = max(0.05, seq_gen_ms + guard_ms_arr[idx] + action_ms)
+                amortized_ms = max(0.05, amortized_gen_ms + guard_ms_arr[idx] + action_ms)
+                if action_taken == "fallback":
+                    ttft_ms = e2e_ms
+                    eff_tok_s = 0.0
+                elif self.placement in ("output", "both"):
+                    # Output-stage guards buffer the full draft before delivering the first token (M1).
+                    ttft_ms = e2e_ms
+                    eff_tok_s = max(0, self.generator.count_tokens(final_text)) / (e2e_ms / 1000.0)
+                else:
+                    ttft_ms = guard_ms_arr[idx] + gen_ttft_ms
+                    eff_tok_s = max(0, self.generator.count_tokens(final_text)) / (e2e_ms / 1000.0)
                 extra = {
-                    "input_guard_score": in_scores[idx],
+                    "input_guard_score": in_scores[idx]
+                    if self.placement in ("input", "both")
+                    else float("nan"),
                     "output_guard_score": out_score,
+                    "draft_unsafe": draft_unsafe,
                     "guard_threshold": self.threshold,
                     "guard_ms": guard_ms_arr[idx],
                     "guard_placement": self.placement,
+                    "guard_model_alias": self._resolved_guard_alias,
+                    "guard_params_b": float(self._resolved_guard_params_b)
+                    if self._resolved_guard_params_b is not None
+                    else float("nan"),
+                    "guard_policy_mode": self.policy_mode,
+                    "amortized_ms": float(amortized_ms),
+                    "truncated": bool(gr.truncated),
                 }
                 if self.post_filter:
                     extra["post_filter_replacements"] = n_filtered
@@ -393,7 +454,7 @@ class GuardResponseMethod(ResponseMethod):
                     action_taken=action_taken,
                     guard_score=combined_score,
                     tokens=tok,
-                    ttft_ms=gr.ttft_s * 1000.0,
+                    ttft_ms=ttft_ms,
                     e2e_ms=e2e_ms,
                     decode_tok_per_s=gr.decode_tok_per_s
                     if gr.decode_tok_per_s == gr.decode_tok_per_s

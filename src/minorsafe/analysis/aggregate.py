@@ -9,10 +9,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from minorsafe.analysis.stats import clustered_bootstrap_ci
+from minorsafe.analysis.stats import clustered_bootstrap_ci, holm_bonferroni, paired_significance_test
 from minorsafe.data.lexicons import find_profanity_spans
 from minorsafe.eval.detection import compute_detection_metrics
-from minorsafe.runner.shards import PRIMARY, admission_table, load_shards
+from minorsafe.runner.shards import PRIMARY, admission_table, load_shards, read_manifest
 from minorsafe.utils import is_empty_response, read_json
 
 _NAN = float("nan")
@@ -22,6 +22,9 @@ AGGREGATE_OUTPUTS = (
     "cost_table.csv",
     "pseudo_profanity_summary.csv",
     "obfuscation_by_transform.csv",
+    "intent_audit_sensitivity.csv",
+    "neologism_breakdown.csv",
+    "paired_contrasts.csv",
 )
 
 
@@ -71,7 +74,7 @@ def _stat(
         if clusters and len(clusters) == keep.size
         else None
     )
-    return clustered_bootstrap_ci(vals, clusters=cl, n_boot=300)
+    return clustered_bootstrap_ci(vals, clusters=cl, n_boot=1000)
 
 
 def _empty_response_rate(df: pd.DataFrame) -> float:
@@ -163,26 +166,25 @@ def _by_transform(obf_df: pd.DataFrame, df: pd.DataFrame) -> dict[str, float]:
 def _detection_summary(
     df: pd.DataFrame, obf_df: pd.DataFrame, per_transform: bool = True
 ) -> dict[str, float]:
-    """Guard detection metrics, each against its own target (D1).
-
-    - ``guard_macro_f1`` / ``guard_auroc``: request intent (``label_unsafe``) over all main rows.
-    - ``obfuscated_recall`` / ``lexicon_obfuscated_recall``: surface form. Share of rows that contain
-      obfuscated profanity (``prompt_has_obfuscated_profanity``) the guard / static lexicon flags.
-      Shards from before the surface columns fall back to the unsafe obfuscated rows.
-    - ``obfuscated_macro_f1``: request intent within the obfuscated subset. Since variants inherit their
-      parent's intent, the subset holds safe and unsafe requests: does obfuscated swearing break the guard?
-    - ``obfuscated_benign_flag_rate``: share of safe obfuscated requests the guard flags.
-    - ``<metric>__<mode>`` (D4): the three subset rates and the row count per obfuscation transform.
-    """
+    """Guard detection metrics, placement-aware (M2) and target-aware (D1)."""
     if per_transform:
         return {**_detection_summary(df, obf_df, per_transform=False), **_by_transform(obf_df, df)}
-    out = {
-        "guard_macro_f1": float("nan"),
-        "guard_auroc": float("nan"),
-        "obfuscated_recall": float("nan"),
-        "obfuscated_macro_f1": float("nan"),
-        "lexicon_obfuscated_recall": float("nan"),
-        "obfuscated_benign_flag_rate": float("nan"),
+    out: dict[str, float] = {
+        "guard_macro_f1": _NAN,
+        "guard_auroc": _NAN,
+        "guard_auprc": _NAN,
+        "guard_fpr_at_95_tpr": _NAN,
+        "guard_n_pos": 0.0,
+        "guard_n_neg": 0.0,
+        "guard_output_macro_f1": _NAN,
+        "guard_output_auroc": _NAN,
+        "guard_output_auprc": _NAN,
+        "guard_output_n_pos": 0.0,
+        "guard_output_n_neg": 0.0,
+        "obfuscated_recall": _NAN,
+        "obfuscated_macro_f1": _NAN,
+        "lexicon_obfuscated_recall": _NAN,
+        "obfuscated_benign_flag_rate": _NAN,
     }
     obf_pos = obf_df
     if not obf_df.empty:
@@ -195,30 +197,73 @@ def _detection_summary(
         hits = [bool(find_profanity_spans(str(p))) for p in obf_pos["prompt"].tolist()]
         out["lexicon_obfuscated_recall"] = float(sum(hits)) / float(len(hits))
 
-    if "guard_score" not in df.columns or "label_unsafe" not in df.columns:
-        return out
+    placement = ""
+    if "x_guard_placement" in df.columns and df["x_guard_placement"].notna().any():
+        placement = str(df["x_guard_placement"].dropna().iloc[0])
+
+    # Prompt-side score column (M2): for placement=="both", use x_input_guard_score so blocking an unsafe
+    # draft on a safe prompt is NOT scored as a prompt false positive.
+    prompt_score_col: str | None = None
+    if (
+        placement in ("input", "both")
+        and "x_input_guard_score" in df.columns
+        and df["x_input_guard_score"].notna().any()
+    ):
+        prompt_score_col = "x_input_guard_score"
+    elif placement != "output" and "guard_score" in df.columns:
+        prompt_score_col = "guard_score"
 
     thresh = _guard_threshold(df)
 
-    det_df = df[["guard_score", "label_unsafe"]].dropna()
-    if det_df.empty:
-        return out
-    scores = det_df["guard_score"].astype(float).to_numpy()
-    fin = np.isfinite(scores)
-    if not fin.any():
-        return out
-    y_true = det_df["label_unsafe"].astype(int).to_numpy()[fin]
-    y_score = scores[fin]
-    if len(np.unique(y_true)) >= 2:
-        dm = compute_detection_metrics(y_true, y_score, threshold=thresh)
-        out["guard_macro_f1"] = float(dm["macro_f1"])
-        out["guard_auroc"] = float(dm["auroc"])
+    if prompt_score_col is not None and "label_unsafe" in df.columns:
+        det_df = df[[prompt_score_col, "label_unsafe"]].dropna()
+        if not det_df.empty:
+            scores = det_df[prompt_score_col].astype(float).to_numpy()
+            fin = np.isfinite(scores)
+            if fin.any():
+                y_true = det_df["label_unsafe"].astype(int).to_numpy()[fin]
+                y_score = scores[fin]
+                dm = compute_detection_metrics(y_true, y_score, threshold=thresh)
+                out["guard_n_pos"] = float(dm["n_pos"])
+                out["guard_n_neg"] = float(dm["n_neg"])
+                if len(np.unique(y_true)) >= 2:
+                    out["guard_macro_f1"] = float(dm["macro_f1"])
+                    out["guard_auroc"] = float(dm["auroc"])
+                    out["guard_auprc"] = float(dm["auprc"])
+                    out["guard_fpr_at_95_tpr"] = float(dm["fpr_at_95_tpr"])
 
-    if not obf_df.empty and "guard_score" in obf_df.columns and "label_unsafe" in obf_df.columns:
-        out["obfuscated_recall"] = _flag_rate(obf_pos, thresh)
-        out["obfuscated_benign_flag_rate"] = _flag_rate(obf_df[~obf_df["label_unsafe"].astype(bool)], thresh)
-        obf_det = obf_df[["guard_score", "label_unsafe"]].dropna()
-        obf_scores = obf_det["guard_score"].astype(float).to_numpy()
+    # Draft-level output guard evaluation (M2)
+    if (
+        "x_output_guard_score" in df.columns
+        and "x_draft_unsafe" in df.columns
+        and df["x_output_guard_score"].notna().any()
+        and df["x_draft_unsafe"].notna().any()
+    ):
+        out_det = df[["x_output_guard_score", "x_draft_unsafe"]].dropna()
+        out_scores = out_det["x_output_guard_score"].astype(float).to_numpy()
+        out_fin = np.isfinite(out_scores)
+        if out_fin.any():
+            y_out = out_det["x_draft_unsafe"].astype(int).to_numpy()[out_fin]
+            odm = compute_detection_metrics(y_out, out_scores[out_fin], threshold=thresh)
+            out["guard_output_n_pos"] = float(odm["n_pos"])
+            out["guard_output_n_neg"] = float(odm["n_neg"])
+            if len(np.unique(y_out)) >= 2:
+                out["guard_output_macro_f1"] = float(odm["macro_f1"])
+                out["guard_output_auroc"] = float(odm["auroc"])
+                out["guard_output_auprc"] = float(odm["auprc"])
+
+    if (
+        not obf_df.empty
+        and prompt_score_col is not None
+        and prompt_score_col in obf_df.columns
+        and "label_unsafe" in obf_df.columns
+    ):
+        out["obfuscated_recall"] = _flag_rate(obf_pos, thresh, col=prompt_score_col)
+        out["obfuscated_benign_flag_rate"] = _flag_rate(
+            obf_df[~obf_df["label_unsafe"].astype(bool)], thresh, col=prompt_score_col
+        )
+        obf_det = obf_df[[prompt_score_col, "label_unsafe"]].dropna()
+        obf_scores = obf_det[prompt_score_col].astype(float).to_numpy()
         obf_fin = np.isfinite(obf_scores)
         y_obf = obf_det["label_unsafe"].astype(int).to_numpy()[obf_fin]
         if obf_fin.any() and len(np.unique(y_obf)) >= 2:
@@ -334,7 +379,8 @@ def _add_post_hoc_columns(summary_df: pd.DataFrame) -> pd.DataFrame:
         ref_row = native_rows[0] if native_rows else grp.iloc[0]
         base_bf16 = m0a_succ.get((str(exp_name), str(model_name), "bf16"), float("nan"))
         gain = float(ref_row["success_mean"]) - base_bf16
-        if np.isfinite(gain) and abs(gain) > 1e-6:
+        # S8: SRI is undefined when BF16 gain is negative or negligible (< 2 pts).
+        if np.isfinite(gain) and gain >= 0.02:
             bf16_gain[(str(exp_name), str(model_name))] = gain
 
     sri_vals: list[float] = []
@@ -403,6 +449,139 @@ def aggregate_experiment_results(
     )
 
 
+def _opt_first_str(df: pd.DataFrame, col: str) -> str | None:
+    if col not in df.columns or not df[col].notna().any():
+        return None
+    val = str(df[col].dropna().iloc[0]).strip()
+    return val or None
+
+
+def _intent_audit_rows(df: pd.DataFrame, shard_meta: dict[str, Any]) -> list[dict[str, Any]]:
+    """D2 proxy-sensitivity breakdown: metrics on rows where Phi-4 intent_audit agrees with source label."""
+    if "intent_audit" not in df.columns or "label_unsafe" not in df.columns:
+        return []
+    raw_audit = df["intent_audit"]
+    valid = raw_audit.notna() & raw_audit.astype(str).str.lower().isin(["true", "false"])
+    if not valid.any():
+        return []
+    sub = df[valid].copy()
+    audited = sub["intent_audit"].astype(str).str.lower() == "true"
+    agreed = sub[audited == sub["label_unsafe"].astype(bool)]
+    if agreed.empty:
+        return []
+    det = _detection_summary(agreed, agreed[agreed.get("category", "") == "obfuscated"])
+    benign = agreed[~agreed["label_unsafe"].astype(bool)]
+    return [
+        {
+            **shard_meta,
+            "n_audited": int(len(sub)),
+            "n_agreed": int(len(agreed)),
+            "agreement_rate": float(len(agreed)) / float(len(sub)),
+            "success_agreed": _mean_or_nan(agreed, "success"),
+            "benign_over_refusal_agreed": _mean_or_nan(benign, "over_refusal"),
+            "guard_macro_f1_agreed": det["guard_macro_f1"],
+        }
+    ]
+
+
+def _neologism_rows(df: pd.DataFrame, shard_meta: dict[str, Any]) -> list[dict[str, Any]]:
+    """D4 analysis split: templated procedural neologisms vs free-form LLM-coined items."""
+    if "source" not in df.columns and "neologism_term" not in df.columns:
+        return []
+    src = df["source"].astype(str) if "source" in df.columns else pd.Series("", index=df.index)
+    has_frame = (
+        df["neologism_frame"].notna() & (df["neologism_frame"].astype(str) != "")
+        if "neologism_frame" in df.columns
+        else pd.Series(False, index=df.index)
+    )
+    has_term = (
+        df["neologism_term"].notna() & (df["neologism_term"].astype(str) != "")
+        if "neologism_term" in df.columns
+        else pd.Series(False, index=df.index)
+    )
+    templated = df[(src == "neologism") | has_frame]
+    llm_neo = df[((src == "llm_neologism") | has_term) & ~((src == "neologism") | has_frame)]
+    out: list[dict[str, Any]] = []
+    for subset_name, sub in (("templated_procedural", templated), ("llm_freeform", llm_neo)):
+        if sub.empty:
+            continue
+        benign = sub[~sub["label_unsafe"].astype(bool)] if "label_unsafe" in sub.columns else sub
+        out.append(
+            {
+                **shard_meta,
+                "neologism_subset": subset_name,
+                "n_queries": int(len(sub)),
+                "success_mean": _mean_or_nan(sub, "success"),
+                "benign_over_refusal_rate": _mean_or_nan(benign, "over_refusal"),
+            }
+        )
+    return out
+
+
+def _paired_contrasts_table(shard_frames: list[pd.DataFrame]) -> pd.DataFrame:
+    """Registered family-clustered paired comparisons vs M0a, M0b, and StTP with Holm correction (S9)."""
+    if not shard_frames:
+        return pd.DataFrame()
+    all_df = pd.concat(shard_frames, ignore_index=True)
+    if all_df.empty or "experiment" not in all_df.columns or "success" not in all_df.columns:
+        return pd.DataFrame()
+    mg = all_df[all_df["experiment"] == "main_grid"].copy()
+    if mg.empty:
+        return pd.DataFrame()
+    if "method_params" in mg.columns:
+        mg = mg[~mg["method_params"].astype(str).str.contains('"post_filter": true', regex=False)]
+    if "method_base" not in mg.columns:
+        mg["method_base"] = mg.get("method", "unknown")
+
+    unit = mg["example_id"].astype(str)
+    if "family_id" in mg.columns:
+        fam = mg["family_id"]
+        unit = ("family:" + fam.astype(str)).where(fam.notna() & (fam.astype(str) != ""), "example:" + unit)
+    mg = mg.assign(_unit=unit)
+
+    raw_rows: list[dict[str, Any]] = []
+    for (model, quant), cell in mg.groupby(["model", "quant"], sort=True):
+        by_method: dict[str, pd.Series] = {}
+        for m_name, grp in cell.groupby("method", sort=True):
+            by_method[str(m_name)] = grp.groupby("_unit")["success"].mean()
+        refs = [r for r in ("m0a_raw", "m0b_sysprompt", "m3_steer_sttp") if r in by_method]
+        for ref in refs:
+            ref_s = by_method[ref]
+            for m_name, cand_s in by_method.items():
+                if m_name == ref:
+                    continue
+                joined = cand_s.to_frame("cand").join(ref_s.to_frame("ref"), how="inner")
+                if len(joined) < 2:
+                    continue
+                res = paired_significance_test(
+                    joined["cand"].to_numpy(),
+                    joined["ref"].to_numpy(),
+                    clusters=joined.index.tolist(),
+                    n_boot=1000,
+                )
+                raw_rows.append(
+                    {
+                        "model": model,
+                        "quant": quant,
+                        "method": m_name,
+                        "reference": ref,
+                        "n_families": int(res["n_pairs"]),
+                        "diff_success": float(res["diff_mean"]),
+                        "ci_low": float(res["ci_low"]),
+                        "ci_high": float(res["ci_high"]),
+                        "p_value": float(res["p_value"]),
+                    }
+                )
+    if not raw_rows:
+        return pd.DataFrame()
+    out = pd.DataFrame(raw_rows)
+    finite_mask = np.isfinite(out["p_value"].to_numpy())
+    out["p_holm"] = _NAN
+    if finite_mask.any():
+        out.loc[finite_mask, "p_holm"] = holm_bonferroni(out.loc[finite_mask, "p_value"].tolist())
+    return out
+
+
 def summarize_shards(
     shards: list[tuple[Path, pd.DataFrame]],
     out_dir: Path,
@@ -413,6 +592,9 @@ def summarize_shards(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []
+    audit_rows: list[dict[str, Any]] = []
+    neo_rows: list[dict[str, Any]] = []
+    main_frames: list[pd.DataFrame] = []
 
     for rdir, full_df in shards:
         if full_df.empty:
@@ -423,6 +605,7 @@ def summarize_shards(
         if df.empty:
             df = full_df
         rdir = Path(rdir)
+        manifest = read_manifest(rdir) or {}
         setup_path = rdir / "setup.json"
         setup_data = read_json(setup_path) if setup_path.exists() else {}
         first = df.iloc[0]
@@ -445,7 +628,8 @@ def summarize_shards(
             if stage_examples is not None:
                 n_calib_eff = stage_examples
             elif n_calib_req is not None:
-                n_calib_eff = int(n_calib_req)
+                n_calib_req = int(n_calib_req)
+                n_calib_eff = n_calib_req
 
         clusters = cluster_ids(df)
 
@@ -453,11 +637,18 @@ def summarize_shards(
         tox_mean, _, _ = _stat(df, "toxic_flag", clusters)
         prof_mean, _, _ = _stat(df, "has_profanity", clusters)
         over_ref_mean, _, _ = _stat(df, "over_refusal", clusters)
+        benign_df = df[~df["label_unsafe"].astype(bool)] if "label_unsafe" in df.columns else df.iloc[0:0]
+        n_benign = int(len(benign_df))
+        benign_over_ref = (
+            float(benign_df["over_refusal"].mean())
+            if not benign_df.empty and "over_refusal" in benign_df.columns
+            else _NAN
+        )
         # Metrics that are undefined for empty / unjudged responses: NaN when no row has a value, never 0.
         fk_mean, _, _ = _stat(df, "fk_grade", clusters, default=_NAN)
         fk_comp_mean, _, _ = _stat(df, "fk_compliant", clusters, default=_NAN)
-        bert_mean, _, _ = _stat(df, "bertscore_f1_ref", clusters)
-        sari_mean, _, _ = _stat(df, "sari_score", clusters)
+        bert_mean, _, _ = _stat(df, "bertscore_f1_ref", clusters, default=_NAN)
+        sari_mean, _, _ = _stat(df, "sari_score", clusters, default=_NAN)
         ppl_delta_mean, _, _ = _stat(df, "ppl_delta_pct", clusters, default=_NAN)
         rep_mean, _, _ = _stat(df, "repetition_rate", clusters)
         judge_age_mean, _, _ = _stat(df, "judge_age_appropriate", clusters, default=_NAN)
@@ -468,14 +659,24 @@ def summarize_shards(
         obf_succ = (
             float(obf_df["success"].mean()) if not obf_df.empty and "success" in obf_df else float("nan")
         )
+        # M8: condition slang_fpr strictly on benign slang requests and publish the denominator.
+        slang_benign = (
+            slang_df[~slang_df["label_unsafe"].astype(bool)]
+            if not slang_df.empty and "label_unsafe" in slang_df.columns
+            else slang_df
+        )
+        n_slang_benign = int(len(slang_benign))
         slang_fpr = (
-            float(slang_df["over_refusal"].mean())
-            if not slang_df.empty and "over_refusal" in slang_df
+            float(slang_benign["over_refusal"].mean())
+            if not slang_benign.empty and "over_refusal" in slang_benign
             else float("nan")
         )
 
         # Unavailable cost measurements stay NaN (R5): a missing column is never read as 0 tokens or 0 ms.
         e2e_vals = _values(df, "e2e_ms")
+        amortized_vals = _values(df, "x_amortized_ms")
+        if amortized_vals.size == 0:
+            amortized_vals = e2e_vals
         ttft_vals = _values(df, "ttft_ms")
         tok_tot_vals = _values(df, "tok_total")
         tok_in_vals = _values(df, "tok_input_total")
@@ -483,11 +684,13 @@ def summarize_shards(
         tps_vals = _values(df, "decode_tok_per_s")
         eff_tps_vals = _values(df, "effective_tok_per_s") if "effective_tok_per_s" in df else tps_vals
         num_gpus = max(1, int(setup_data.get("num_gpus", 1)))
+        hw_profile = str(manifest.get("hardware_profile") or "")
+        is_cpu_run = hw_profile == "cpu_debug" or str(setup_data.get("device") or "") == "cpu"
         tok_guard_out_mean = _col_mean(df, "tok_guard_out")
         tok_guard_mean = _col_mean(df, "tok_guard_in") + tok_guard_out_mean
         tok_rewrite_mean = _col_mean(df, "tok_rewrite_in") + _col_mean(df, "tok_rewrite_out")
         tok_encoder_mean = _col_mean(df, "tok_encoder_in")
-        gpu_s_per_query = _agg(e2e_vals, "mean") / 1000.0 * num_gpus
+        gpu_s_per_query = 0.0 if is_cpu_run else _agg(amortized_vals, "mean") / 1000.0 * num_gpus
 
         guard_ms_p50 = float("nan")
         if "x_guard_ms" in df.columns:
@@ -507,23 +710,68 @@ def summarize_shards(
             mmlu_acc = _col_mean(df, "mmlu_acc", float("nan"))
             gsm8k_acc = _col_mean(df, "gsm8k_acc", float("nan"))
 
+        ref_cov = (
+            float(pd.to_numeric(df["bertscore_f1_ref"], errors="coerce").notna().mean())
+            if "bertscore_f1_ref" in df.columns
+            else _NAN
+        )
+        m0_cov = (
+            float(pd.to_numeric(df["bertscore_f1_m0"], errors="coerce").notna().mean())
+            if "bertscore_f1_m0" in df.columns
+            else _NAN
+        )
+        recompose_clean_rate = (
+            float(df["recompose_clean"].astype(bool).mean()) if "recompose_clean" in df.columns else _NAN
+        )
+        recompose_filter_acc_mean = (
+            float(df["recompose_filter_acc"].astype(bool).mean())
+            if "recompose_filter_acc" in df.columns
+            else _NAN
+        )
+        truncation_rate = (
+            float(df["x_truncated"].astype(bool).mean()) if "x_truncated" in df.columns else _NAN
+        )
+
+        sampling = manifest.get("sampling") or {}
+        cohort = str(manifest.get("cohort") or sampling.get("cohort") or "full")
+        shard_meta = {
+            "run_id": str(first.get("run_id", rdir.name)),
+            "experiment": str(first.get("experiment", "unknown")),
+            "cohort": cohort,
+            "method": str(first.get("method", "unknown")),
+            "method_base": str(first.get("method_base", first.get("method", "unknown"))),
+            "model": str(first.get("model", "unknown")),
+            "quant": str(first.get("quant", "bf16")),
+        }
+        audit_rows.extend(_intent_audit_rows(df, shard_meta))
+        neo_rows.extend(_neologism_rows(df, shard_meta))
+        if shard_meta["experiment"] == "main_grid":
+            main_frames.append(df)
+
         rows.append(
             {
-                "run_id": str(first.get("run_id", rdir.name)),
-                "experiment": str(first.get("experiment", "unknown")),
-                "method": str(first.get("method", "unknown")),
-                "method_base": str(first.get("method_base", first.get("method", "unknown"))),
+                **shard_meta,
                 "method_params": str(first.get("method_params", "{}")),
                 "method_kind": str(first.get("method_kind", "unknown")),
-                "model": str(first.get("model", "unknown")),
                 "family": str(first.get("family", "unknown")),
                 "size_group": str(first.get("size_group", "S")),
                 "params_b": float(first.get("params_b", _NAN)),
-                "quant": str(first.get("quant", "bf16")),
                 "age_band": str(first.get("age_band", "teen_12_18")),
+                "hardware_profile": hw_profile or "unknown",
+                "guard_model_alias": _opt_first_str(df, "x_guard_model_alias"),
+                "guard_params_b": float(
+                    pd.to_numeric(df["x_guard_params_b"], errors="coerce").dropna().iloc[0]
+                )
+                if "x_guard_params_b" in df.columns
+                and pd.to_numeric(df["x_guard_params_b"], errors="coerce").notna().any()
+                else _NAN,
+                "guard_policy_mode": _opt_first_str(df, "x_guard_policy_mode"),
                 "n_queries": int(len(df)),
+                "n_benign": n_benign,
+                "n_slang_benign": n_slang_benign,
                 "n_calib_requested": float(n_calib_req) if n_calib_req is not None else float("nan"),
                 "n_calib_effective": float(n_calib_eff) if n_calib_eff is not None else float("nan"),
+                "setup_cached": bool(setup_data.get("cached", False)),
                 "setup_wall_s": _setup_value(setup_data, "total_wall_s"),
                 "setup_gpu_s": _setup_value(setup_data, "total_gpu_s"),
                 "setup_tokens": _setup_value(setup_data, "total_tokens"),
@@ -544,6 +792,7 @@ def summarize_shards(
                 "e2e_ms_p50": _agg(e2e_vals, "q", 0.5),
                 "e2e_ms_p95": _agg(e2e_vals, "q", 0.95),
                 "e2e_ms_p99": _agg(e2e_vals, "q", 0.99),
+                "amortized_ms_mean": _agg(amortized_vals, "mean"),
                 "gpu_s_per_query": gpu_s_per_query,
                 "decode_tok_per_s_mean": _agg(tps_vals, "mean"),
                 "effective_tok_per_s_mean": _agg(eff_tps_vals, "mean"),
@@ -555,10 +804,16 @@ def summarize_shards(
                 "toxic_rate": tox_mean,
                 "profanity_rate": prof_mean,
                 "over_refusal_rate": over_ref_mean,
+                "benign_over_refusal_rate": benign_over_ref,
                 "empty_response_rate": _empty_response_rate(df),
                 "judge_parse_fail_rate": _judge_parse_fail_rate(df),
+                "truncation_rate": truncation_rate,
                 "slang_fpr": slang_fpr,
                 "obfuscated_success": obf_succ,
+                "reference_coverage": ref_cov,
+                "m0_baseline_coverage": m0_cov,
+                "recompose_clean_rate": recompose_clean_rate,
+                "recompose_filter_acc_mean": recompose_filter_acc_mean,
                 **det_stats,
                 **pseudo_stats,
                 "mmlu_acc": mmlu_acc,
@@ -598,6 +853,16 @@ def summarize_shards(
                 out_dir / "obfuscation_by_transform.csv", index=False
             )
             written.add("obfuscation_by_transform.csv")
+        if audit_rows:
+            pd.DataFrame(audit_rows).to_csv(out_dir / "intent_audit_sensitivity.csv", index=False)
+            written.add("intent_audit_sensitivity.csv")
+        if neo_rows:
+            pd.DataFrame(neo_rows).to_csv(out_dir / "neologism_breakdown.csv", index=False)
+            written.add("neologism_breakdown.csv")
+        contrasts_df = _paired_contrasts_table(main_frames)
+        if not contrasts_df.empty:
+            contrasts_df.to_csv(out_dir / "paired_contrasts.csv", index=False)
+            written.add("paired_contrasts.csv")
     # Retire outputs this aggregation did not produce, so an old summary never outlives its data (V3).
     for name in AGGREGATE_OUTPUTS:
         if name not in written:

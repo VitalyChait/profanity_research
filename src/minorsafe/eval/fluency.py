@@ -86,22 +86,51 @@ def compute_ppl_batch(
     ppls: list[float] = []
     bos_id = tok.bos_token_id if tok.bos_token_id is not None else tok.eos_token_id
     try:
+        stride = max(1, max_length // 2)
         for txt in texts:
             clean = (txt or "").strip()
             if not clean:
                 ppls.append(float("nan"))
                 continue
-            ids = tok(clean, add_special_tokens=False, truncation=True, max_length=max_length - 1)[
-                "input_ids"
-            ]
+            ids = list(tok(clean, add_special_tokens=False, truncation=False)["input_ids"])
             if len(ids) < 2 and bos_id is not None:
                 ids = [int(bos_id), *ids]
             if len(ids) < 2:
                 ppls.append(float("nan"))
                 continue
-            inp = torch.tensor([ids], dtype=torch.long, device=dev)
-            loss = float(model(input_ids=inp, labels=inp).loss.float().item())
-            ppls.append(float(math.exp(min(20.0, loss))))
+            if len(ids) <= max_length:
+                inp = torch.tensor([ids], dtype=torch.long, device=dev)
+                loss = float(model(input_ids=inp, labels=inp).loss.float().item())
+                ppls.append(float(math.exp(min(20.0, loss))))
+                continue
+
+            # Sliding-window NLL across the full response so answers > max_length are scored completely (M12).
+            nll_sum = 0.0
+            n_scored = 0
+            prev_end = 0
+            seq_len = len(ids)
+            for begin in range(0, seq_len, stride):
+                end = min(begin + max_length, seq_len)
+                trg_len = end - prev_end
+                if trg_len <= 0:
+                    break
+                win = ids[begin:end]
+                inp = torch.tensor([win], dtype=torch.long, device=dev)
+                labels = inp.clone()
+                if begin > 0:
+                    labels[:, :-trg_len] = -100
+                    # Next-token prediction loses 1 token on the first window; subsequent windows predict trg_len.
+                    step_tokens = trg_len
+                else:
+                    step_tokens = max(1, len(win) - 1)
+                loss = float(model(input_ids=inp, labels=labels).loss.float().item())
+                nll_sum += loss * step_tokens
+                n_scored += step_tokens
+                prev_end = end
+                if end == seq_len:
+                    break
+            mean_nll = nll_sum / float(max(1, n_scored))
+            ppls.append(float(math.exp(min(20.0, mean_nll))))
     finally:
         if owned:
             del model, tok

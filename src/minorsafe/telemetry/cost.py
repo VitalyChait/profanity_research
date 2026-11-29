@@ -119,6 +119,18 @@ def break_even(setup_a: float, per_query_a: float, setup_b: float, per_query_b: 
     return max(0.0, (setup_a - setup_b) / (per_query_b - per_query_a))
 
 
+def crossover_n(setup_a: float, per_query_a: float, setup_b: float, per_query_b: float) -> float:
+    """Symmetric cost crossover N > 0 between arms A and B regardless of initial ordering (M14).
+
+    Returns 0.0 if identical, ``inf`` if one arm strictly dominates or marginal slopes are equal.
+    """
+    if setup_a == setup_b and per_query_a == per_query_b:
+        return 0.0
+    if (setup_a - setup_b) * (per_query_b - per_query_a) > 0:
+        return (setup_a - setup_b) / (per_query_b - per_query_a)
+    return math.inf
+
+
 def efficiency(success_rate: float, tokens_per_query: float, seconds_per_query: float) -> dict:
     return {
         "success_per_1k_tokens": 1000.0 * success_rate / tokens_per_query

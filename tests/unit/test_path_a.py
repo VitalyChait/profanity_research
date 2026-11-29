@@ -417,9 +417,14 @@ def test_aggregate_computes_detection_capability_delta_and_sri(tmp_path: Path, s
         },
     )
     figs = generate_all_figures(summary_df, out_dir / "figures", tomography_dir=tomo_dir)
-    # These shards never measured decode throughput, so Fig 2 is skipped rather than drawn at 0 tok/s (R5, V3).
+    # Strict experiment scoping (V4): with only quant_grid + guards + tomography present (no main_grid,
+    # ramp_up, or recomposition), only Figs 5, 7, and 8 are drawn; Fig 2 (and Figs 1, 3, 4, 6) are skipped.
     assert summary_df["decode_tok_per_s_mean"].isna().all()
-    assert len(figs) == 7 and not any(p.stem.startswith("fig2_") for p in figs)
+    assert {p.stem for p in figs} == {
+        "fig5_encoder_vs_decoder_guards",
+        "fig7_subcultural_tomography",
+        "fig8_quantization_scaling",
+    }
     assert all(p.exists() for p in figs)
 
 

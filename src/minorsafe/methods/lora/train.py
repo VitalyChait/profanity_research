@@ -11,7 +11,7 @@ from torch.utils.data import DataLoader, Dataset
 
 from minorsafe.config import ModelSpec
 from minorsafe.data.schema import ContrastivePair
-from minorsafe.generation import format_chat
+from minorsafe.generation import format_chat, prompt_opens_reasoning
 from minorsafe.methods.artifacts import (
     artifact_identity,
     identity_matches,
@@ -59,7 +59,16 @@ def _encode_sft_pairs(
     for p in pairs:
         prefix_str = format_chat(tokenizer, [{"role": "user", "content": p.prompt}], spec=gen_spec)
         prefix_ids = list(tokenizer(prefix_str, add_special_tokens=False)["input_ids"])
-        comp_ids = list(tokenizer(p.positive, add_special_tokens=False)["input_ids"])
+        # M16: DeepSeek-R1 templates open `<think>` inside the prompt prefix, so supervise `</think>`
+        # before the visible answer + EOS; otherwise inference parser sees an unfinished chain ("").
+        comp_str = p.positive
+        if (
+            (gen_spec.reasoning or prompt_opens_reasoning(prefix_str))
+            and prompt_opens_reasoning(prefix_str)
+            and "</think>" not in comp_str
+        ):
+            comp_str = f"</think>\n\n{comp_str}"
+        comp_ids = list(tokenizer(comp_str, add_special_tokens=False)["input_ids"])
         if eos_id is not None and (not comp_ids or comp_ids[-1] != eos_id):
             comp_ids = [*comp_ids, int(eos_id)]
         if not comp_ids:

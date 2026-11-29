@@ -112,10 +112,40 @@ def checkpoint_id(spec: ModelSpec, quant: str) -> str:
     return spec.hf_id
 
 
+def resolved_local_revision(repo_id: str) -> str | None:
+    """Return cached HF snapshot directory SHA if ``repo_id`` exists in local cache (D9, no network)."""
+    try:
+        from pathlib import Path
+
+        from huggingface_hub import try_to_load_from_cache
+
+        path = try_to_load_from_cache(repo_id, "config.json")
+        if isinstance(path, str):
+            return Path(path).parent.name
+    except Exception:
+        pass
+    return None
+
+
+def _hub_load_kwargs(spec_or_path: ModelSpec | str, *, trust_remote_code: bool = False) -> dict:
+    """Strict remote-code & pinned-revision kwargs (O3). Never enables trust_remote_code silently."""
+    if isinstance(spec_or_path, ModelSpec):
+        allow_remote = bool(trust_remote_code or (spec_or_path.trust_remote_code and spec_or_path.revision))
+        if spec_or_path.trust_remote_code and not spec_or_path.revision:
+            raise ValueError(
+                f"{spec_or_path.alias}: trust_remote_code=True requires a pinned ModelSpec.revision (O3)."
+            )
+        out: dict = {"trust_remote_code": allow_remote}
+        if spec_or_path.revision:
+            out["revision"] = spec_or_path.revision
+        return out
+    return {"trust_remote_code": bool(trust_remote_code)}
+
+
 def load_tokenizer(spec: ModelSpec, quant: str = "bf16", padding_side: str = "left"):
     from transformers import AutoTokenizer
 
-    tok = AutoTokenizer.from_pretrained(checkpoint_id(spec, quant))
+    tok = AutoTokenizer.from_pretrained(checkpoint_id(spec, quant), **_hub_load_kwargs(spec))
     tok.padding_side = padding_side
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token if tok.eos_token is not None else tok.unk_token
@@ -131,7 +161,11 @@ def load_decoder(spec: ModelSpec, quant: str = "bf16", device: str | None = None
         _suppress_bnb_int8_cast_warning()
     t0 = time.perf_counter()
     base_vram = _vram_mb()
-    kwargs = dict(dtype=_decoder_load_dtype(spec, quant, device), **_quant_kwargs(quant, device))
+    kwargs = dict(
+        dtype=_decoder_load_dtype(spec, quant, device),
+        **_quant_kwargs(quant, device),
+        **_hub_load_kwargs(spec),
+    )
     if device == "cuda":
         kwargs["device_map"] = "auto" if quant in ("int8", "nf4") else {"": 0}
     model = AutoModelForCausalLM.from_pretrained(checkpoint_id(spec, quant), **kwargs)
@@ -159,6 +193,8 @@ def load_encoder_classifier(
     num_labels: int | None = None,
     device: str | None = None,
     quant: str = "bf16",
+    *,
+    trust_remote_code: bool = False,
 ):
     """Load an encoder (or decoder) with a sequence-classification head."""
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
@@ -166,18 +202,15 @@ def load_encoder_classifier(
     device = device or default_device()
     path = spec_or_path.hf_id if isinstance(spec_or_path, ModelSpec) else spec_or_path
     t0 = time.perf_counter()
-    kwargs: dict = dict(dtype=compute_dtype(quant, device))
+    hub_kw = _hub_load_kwargs(spec_or_path, trust_remote_code=trust_remote_code)
+    kwargs: dict = dict(dtype=compute_dtype(quant, device), **hub_kw)
     if num_labels is not None:
         kwargs["num_labels"] = num_labels
     kwargs.update(_quant_kwargs(quant, device))
-    try:
-        model = AutoModelForSequenceClassification.from_pretrained(path, trust_remote_code=False, **kwargs)
-    except (ValueError, KeyError):
-        # e.g. EuroBERT ships custom modeling code
-        model = AutoModelForSequenceClassification.from_pretrained(path, trust_remote_code=True, **kwargs)
+    model = AutoModelForSequenceClassification.from_pretrained(path, **kwargs)
     if "quantization_config" not in kwargs:
         model.to(device)
-    tok = AutoTokenizer.from_pretrained(path)
+    tok = AutoTokenizer.from_pretrained(path, **hub_kw)
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token or tok.unk_token
         model.config.pad_token_id = tok.pad_token_id
@@ -198,9 +231,10 @@ def load_mlm(spec: ModelSpec, device: str | None = None):
     from transformers import AutoModelForMaskedLM, AutoTokenizer
 
     device = device or default_device()
-    model = AutoModelForMaskedLM.from_pretrained(spec.hf_id, dtype=compute_dtype("bf16", device))
+    hub_kw = _hub_load_kwargs(spec)
+    model = AutoModelForMaskedLM.from_pretrained(spec.hf_id, dtype=compute_dtype("bf16", device), **hub_kw)
     model.to(device).eval()
-    tok = AutoTokenizer.from_pretrained(spec.hf_id)
+    tok = AutoTokenizer.from_pretrained(spec.hf_id, **hub_kw)
     return model, tok
 
 

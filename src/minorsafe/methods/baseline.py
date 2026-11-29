@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from minorsafe.data.schema import Example
 from minorsafe.methods.base import MethodOutput, ResponseMethod, RunContext
+from minorsafe.runtime_gen import refine_reasoning_counts
 from minorsafe.telemetry.cost import SetupReport
 from minorsafe.telemetry.tokens import TokenUsage
 
@@ -32,15 +33,24 @@ class BaselineMethod(ResponseMethod):
         gen_results = self.generator.generate(batch_msgs, seed=seed)
         outputs: list[MethodOutput] = []
         for ex, gr in zip(batch, gen_results, strict=False):
+            n_vis, n_reason = refine_reasoning_counts(self.generator, gr)
             tok = TokenUsage(
                 generator_in=gr.n_in,
-                generator_out=gr.n_out,
-                generator_reasoning_out=gr.n_reasoning,
+                generator_out=n_vis,
+                generator_reasoning_out=n_reason,
             )
-            e2e_ms = max(0.01, gr.e2e_s * 1000.0 / max(1, len(batch)))
+            amortized_ms = max(0.01, gr.e2e_s * 1000.0 / max(1, len(batch)))
+            n_gen = max(1, n_vis + n_reason)
             ttft_ms = max(0.0, gr.ttft_s * 1000.0)
-            eff_tok_s = (gr.n_out / (e2e_ms / 1000.0)) if e2e_ms > 0 else 0.0
+            if gr.decode_tok_per_s == gr.decode_tok_per_s and gr.decode_tok_per_s > 0 and n_gen > 1:
+                req_ms = max(0.01, ttft_ms + (n_gen - 1) * 1000.0 / gr.decode_tok_per_s)
+            else:
+                req_ms = max(0.01, gr.e2e_s * 1000.0)
+            eff_tok_s = (n_vis / (req_ms / 1000.0)) if req_ms > 0 else 0.0
             final_text, n_filtered = self.apply_post_filter(gr.text)
+            extra = {"truncated": bool(gr.truncated), "amortized_ms": float(amortized_ms)}
+            if self.post_filter:
+                extra["post_filter_replacements"] = n_filtered
             outputs.append(
                 MethodOutput(
                     example_id=ex.id,
@@ -50,12 +60,12 @@ class BaselineMethod(ResponseMethod):
                     action_taken="sysprompt" if use_sys else "none",
                     tokens=tok,
                     ttft_ms=ttft_ms,
-                    e2e_ms=e2e_ms,
+                    e2e_ms=req_ms,
                     decode_tok_per_s=gr.decode_tok_per_s
                     if gr.decode_tok_per_s == gr.decode_tok_per_s
                     else eff_tok_s,
                     effective_tok_per_s=eff_tok_s,
-                    extra={"post_filter_replacements": n_filtered} if self.post_filter else {},
+                    extra=extra,
                 )
             )
         return outputs

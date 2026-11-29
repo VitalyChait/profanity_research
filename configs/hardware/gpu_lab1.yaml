@@ -22,6 +22,7 @@ generators:
   - llama31_8b
 decoder_guards:
   - qwen3guard_06b
+  - qwen3guard_4b
   - llamaguard3_1b
 encoder_guards:
   - toxic_bert

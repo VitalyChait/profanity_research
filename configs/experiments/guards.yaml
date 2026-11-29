@@ -27,6 +27,12 @@ runs:
     params:
       action: fallback
     label: m1_dec
+  - method: m1_decoder_guard
+    generators: ["M"]
+    params:
+      action: fallback
+      guard_model: qwen3guard_4b
+    label: m1_dec_4b
   - method: m3_probe_guard
     generators: ["M"]
     params:

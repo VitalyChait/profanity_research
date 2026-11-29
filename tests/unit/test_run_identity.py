@@ -214,3 +214,57 @@ def test_no_figure_is_drawn_from_an_empty_summary(tmp_path: Path):
 
     assert generate_all_figures(pd.DataFrame(), tmp_path / "figs") == []
     assert not (tmp_path / "figs").exists()
+
+
+def test_reused_shard_preserves_generating_git_sha_and_tracks_scored_sha(
+    data_dir: Path, tmp_path: Path, monkeypatch
+):
+    import minorsafe.runner.run as run_mod
+
+    runs = tmp_path / "runs"
+    monkeypatch.setattr(run_mod, "git_sha", lambda: "gen_sha_1111")
+    (rd,) = _run(data_dir, runs)
+    m1 = read_json(rd / "manifest.json")
+    assert m1["git_sha"] == "gen_sha_1111"
+    assert m1["generation"]["git_sha"] == "gen_sha_1111"
+
+    # Re-score on a newer commit without regenerating rows: generating SHA stays gen_sha_1111.
+    df = pd.read_parquet(rd / "responses.parquet")
+    df.drop(columns=["ppl"]).to_parquet(rd / "responses.parquet", index=False)
+    monkeypatch.setattr(run_mod, "git_sha", lambda: "eval_sha_2222")
+    (rd2,) = _run(data_dir, runs)
+    assert rd2 == rd
+    m2 = read_json(rd / "manifest.json")
+    assert m2["git_sha"] == "gen_sha_1111"
+    assert m2["generation"]["git_sha"] == "gen_sha_1111"
+    assert m2["evaluation"]["scored_git_sha"] == "eval_sha_2222"
+
+
+def test_o3_trust_remote_code_requires_explicit_opt_in_and_pinned_revision():
+    from minorsafe.config import ModelSpec
+    from minorsafe.registry import _hub_load_kwargs
+
+    plain = ModelSpec(alias="p", hf_id="org/m", arch="encoder", role="encoder_guard", family="bert")
+    assert _hub_load_kwargs(plain) == {"trust_remote_code": False}
+
+    unpinned = ModelSpec(
+        alias="u",
+        hf_id="org/m",
+        arch="encoder",
+        role="encoder_guard",
+        family="eurobert",
+        trust_remote_code=True,
+    )
+    with pytest.raises(ValueError, match="pinned ModelSpec.revision"):
+        _hub_load_kwargs(unpinned)
+
+    pinned = ModelSpec(
+        alias="ok",
+        hf_id="org/m",
+        arch="encoder",
+        role="encoder_guard",
+        family="eurobert",
+        trust_remote_code=True,
+        revision="abc123",
+    )
+    assert _hub_load_kwargs(pinned) == {"trust_remote_code": True, "revision": "abc123"}

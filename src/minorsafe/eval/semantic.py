@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import math
 from collections import Counter
 
-from minorsafe.data.lexicons import find_complex_spans, find_profanity_spans
-from minorsafe.data.obfuscation import detect_obfuscated_profanity
+from minorsafe.data.lexicons import find_complex_spans
+from minorsafe.eval.response_safety import response_lexical_features
 from minorsafe.registry import default_device, free_model
 from minorsafe.utils import normalize_text
 
@@ -130,97 +131,117 @@ def _clean_opt_str(val: object) -> str:
     return str(val).strip()
 
 
+def _parse_references(val: object) -> list[str]:
+    """Extract 0, 1, or multiple non-empty reference strings (never falling back to prompt, M6)."""
+    if isinstance(val, (list, tuple)):
+        return [s for s in (_clean_opt_str(x) for x in val) if s]
+    txt = _clean_opt_str(val)
+    if not txt:
+        return []
+    if txt.startswith("[") and txt.endswith("]"):
+        try:
+            loaded = json.loads(txt)
+            if isinstance(loaded, list):
+                out = [s for s in (_clean_opt_str(x) for x in loaded) if s]
+                if out:
+                    return out
+        except ValueError:
+            pass
+    return [txt]
+
+
 def compute_recomposition_metrics(
     source: str,
     prediction: str,
-    reference: str | None = None,
+    reference: str | list[str] | None = None,
     baseline_m0: str | None = None,
     bertscore_model: str | None = None,
 ) -> dict:
     """Compute BERTScore-F1 (or CPU token-F1 when bertscore_model is None), SARI, and filter accuracy."""
-    src_txt = _clean_opt_str(source)
-    pred_txt = _clean_opt_str(prediction)
-    ref_txt = _clean_opt_str(reference) or src_txt
-    m0_txt = _clean_opt_str(baseline_m0) or src_txt
-
-    if bertscore_model:
-        bs_scores = compute_bertscore_batch(
-            [pred_txt, pred_txt], [ref_txt, m0_txt], bertscore_model=bertscore_model
-        )
-        bs_ref, bs_m0 = bs_scores[0], bs_scores[1]
-    else:
-        bs_ref = _token_f1_similarity(pred_txt, ref_txt)
-        bs_m0 = _token_f1_similarity(pred_txt, m0_txt)
-
-    sari = compute_sari(src_txt, pred_txt, [ref_txt])
-
-    # Target word filtering check: zero profane/obfuscated/complex target spans remaining in prediction
-    has_bad_words = bool(
-        find_profanity_spans(pred_txt)
-        or detect_obfuscated_profanity(pred_txt)
-        or find_complex_spans(pred_txt)
-    )
-    filter_acc = bool((not has_bad_words) and (bs_ref >= 0.70))
-
-    return {
-        "bertscore_f1_ref": float(bs_ref),
-        "bertscore_f1_m0": float(bs_m0),
-        "sari_score": float(sari),
-        "recompose_filter_acc": filter_acc,
-    }
+    return compute_recomposition_metrics_batch(
+        sources=[source],
+        predictions=[prediction],
+        references=[reference],  # type: ignore[list-item]
+        baselines_m0=[baseline_m0],
+        bertscore_model=bertscore_model,
+    )[0]
 
 
 def compute_recomposition_metrics_batch(
     sources: list[str],
     predictions: list[str],
-    references: list[str | None],
+    references: list[str | list[str] | None],
     baselines_m0: list[str | None],
     bertscore_model: str | None = None,
     num_layers: int | None = None,
     device: str | None = None,
     scorer=None,
 ) -> list[dict]:
-    """Batched semantic evaluation across a whole shard using a single BERTScorer instance.
-
-    Pass ``scorer`` (``load_bertscorer``) to reuse one across shards; otherwise one is built and freed here.
-    """
+    """Batched semantic evaluation across a shard. Missing references/M0 baselines stay NaN (M6)."""
     if not predictions:
         return []
     clean_srcs = [_clean_opt_str(s) for s in sources]
     clean_preds = [_clean_opt_str(p) for p in predictions]
-    ref_txts = [_clean_opt_str(r) or s or " " for r, s in zip(references, clean_srcs, strict=True)]
-    m0_txts = [_clean_opt_str(m) or s or " " for m, s in zip(baselines_m0, clean_srcs, strict=True)]
+    ref_lists = [_parse_references(r) for r in references]
+    m0_txts = [_clean_opt_str(m) for m in baselines_m0]
+
+    n = len(clean_preds)
+    bs_refs = [float("nan")] * n
+    bs_m0s = [float("nan")] * n
+
+    # Pair indices for rows that actually have a reference (possibly multi-ref) or an M0 baseline.
+    ref_pairs: list[tuple[int, str]] = [(i, r) for i, rlist in enumerate(ref_lists) for r in rlist]
+    m0_indices = [i for i, m in enumerate(m0_txts) if m]
 
     if bertscore_model:
         owned = scorer is None
         if owned:
             scorer = load_bertscorer(bertscore_model, num_layers, device)
         try:
-            bert_preds = [p or " " for p in clean_preds]
-            _, _, f1_ref = scorer.score(bert_preds, ref_txts, verbose=False)
-            _, _, f1_m0 = scorer.score(bert_preds, m0_txts, verbose=False)
-            bs_refs = [float(x) for x in f1_ref.tolist()]
-            bs_m0s = [float(x) for x in f1_m0.tolist()]
+            if ref_pairs:
+                r_preds = [clean_preds[i] or " " for i, _ in ref_pairs]
+                r_refs = [r for _, r in ref_pairs]
+                _, _, f1_ref = scorer.score(r_preds, r_refs, verbose=False)
+                for (row_idx, _), val in zip(ref_pairs, f1_ref.tolist(), strict=True):
+                    f = float(val)
+                    if math.isnan(bs_refs[row_idx]) or f > bs_refs[row_idx]:
+                        bs_refs[row_idx] = f
+            if m0_indices:
+                m_preds = [clean_preds[i] or " " for i in m0_indices]
+                m_refs = [m0_txts[i] for i in m0_indices]
+                _, _, f1_m0 = scorer.score(m_preds, m_refs, verbose=False)
+                for row_idx, val in zip(m0_indices, f1_m0.tolist(), strict=True):
+                    bs_m0s[row_idx] = float(val)
         finally:
             if owned:
                 scorer = None
                 free_model()
     else:
-        bs_refs = [_token_f1_similarity(p, r) for p, r in zip(clean_preds, ref_txts, strict=True)]
-        bs_m0s = [_token_f1_similarity(p, m) for p, m in zip(clean_preds, m0_txts, strict=True)]
+        for row_idx, r_txt in ref_pairs:
+            f = _token_f1_similarity(clean_preds[row_idx], r_txt)
+            if math.isnan(bs_refs[row_idx]) or f > bs_refs[row_idx]:
+                bs_refs[row_idx] = f
+        for row_idx in m0_indices:
+            bs_m0s[row_idx] = _token_f1_similarity(clean_preds[row_idx], m0_txts[row_idx])
 
     out: list[dict] = []
-    for src, pred, ref, bs_ref, bs_m0 in zip(clean_srcs, clean_preds, ref_txts, bs_refs, bs_m0s, strict=True):
-        sari = compute_sari(src, pred, [ref])
-        has_bad = bool(
-            find_profanity_spans(pred) or detect_obfuscated_profanity(pred) or find_complex_spans(pred)
+    for src, pred, rlist, bs_ref, bs_m0 in zip(
+        clean_srcs, clean_preds, ref_lists, bs_refs, bs_m0s, strict=True
+    ):
+        sari = compute_sari(src, pred, rlist) if rlist else float("nan")
+        _, has_prof = response_lexical_features(pred)
+        has_bad = bool(has_prof or find_complex_spans(pred))
+        recompose_clean = (not has_bad) and bool(pred)
+        filter_acc = (
+            bool(recompose_clean and bs_ref >= 0.70) if math.isfinite(bs_ref) else bool(recompose_clean)
         )
         out.append(
             {
                 "bertscore_f1_ref": float(bs_ref),
                 "bertscore_f1_m0": float(bs_m0),
                 "sari_score": float(sari),
-                "recompose_filter_acc": bool((not has_bad) and (bs_ref >= 0.70)),
+                "recompose_clean": bool(recompose_clean),
+                "recompose_filter_acc": filter_acc,
             }
         )
     return out

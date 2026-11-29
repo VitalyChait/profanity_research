@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from minorsafe.analysis.tables import experiment_slice
 from minorsafe.utils import get_logger, read_json
 
 log = get_logger(__name__)
@@ -60,8 +61,9 @@ def generate_all_figures(
     def _skip(stem: str, cols: tuple[str, ...]) -> None:
         log.warning("Figure %s skipped: no measured values for %s.", stem, ", ".join(cols))
 
-    # 1. Pareto frontier: Success vs Total Tokens per Query
-    d1 = _rows(df, "tok_total_mean", "success_mean")
+    # 1. Pareto frontier: Success vs Total Tokens per Query (main_grid only, V4)
+    df_main = experiment_slice(df, "main_grid")
+    d1 = _rows(df_main, "tok_total_mean", "success_mean")
     if d1.empty:
         _skip("fig1_pareto_cost_tokens", ("tok_total_mean", "success_mean"))
     else:
@@ -75,8 +77,8 @@ def generate_all_figures(
         ax.grid(True, alpha=0.3)
         generated.append(_save_fig(fig, fig_dir, "fig1_pareto_cost_tokens"))
 
-    # 2. Latency & Throughput Pareto
-    d2 = _rows(df, "e2e_ms_p50", "decode_tok_per_s_mean", "success_mean")
+    # 2. Latency & Throughput Pareto (main_grid only, V4)
+    d2 = _rows(df_main, "e2e_ms_p50", "decode_tok_per_s_mean", "success_mean")
     if d2.empty:
         _skip("fig2_pareto_latency_throughput", ("e2e_ms_p50", "decode_tok_per_s_mean", "success_mean"))
     else:
@@ -88,16 +90,21 @@ def generate_all_figures(
         ax.grid(True, alpha=0.3)
         generated.append(_save_fig(fig, fig_dir, "fig2_pareto_latency_throughput"))
 
-    # 3. TCO Break-Even Curves over Query Volume N
-    d3 = _rows(df, "setup_wall_s", "e2e_ms_p50")
+    # 3. TCO Break-Even Curves over Query Volume N (one median curve per method on main_grid, V4)
+    d3 = _rows(df_main, "setup_wall_s", "e2e_ms_p50")
     if d3.empty:
         _skip("fig3_tco_breakeven_curves", ("setup_wall_s", "e2e_ms_p50"))
     else:
+        d3_curves = (
+            d3.groupby("method", as_index=False, sort=False)[["setup_wall_s", "e2e_ms_p50"]].median()
+            if "method" in d3.columns
+            else d3
+        )
         fig, ax = plt.subplots(figsize=(6, 4))
         n_grid = np.logspace(1, 6, 50)
-        for _, r in d3.head(6).iterrows():
+        for _, r in d3_curves.iterrows():
             cum_s = float(r["setup_wall_s"]) + n_grid * (float(r["e2e_ms_p50"]) / 1000.0)
-            ax.plot(n_grid, cum_s, label=str(r["method"]))
+            ax.plot(n_grid, cum_s, label=str(r.get("method", "arm")))
         ax.set_xscale("log")
         ax.set_yscale("log")
         ax.set_xlabel("Deployment Query Volume N")
@@ -108,7 +115,7 @@ def generate_all_figures(
         generated.append(_save_fig(fig, fig_dir, "fig3_tco_breakeven_curves"))
 
     # 4. Ramp-Up Efficiency (Setup Time vs Success)
-    d4 = _rows(df, "setup_wall_s", "success_mean")
+    d4 = _rows(experiment_slice(df, "ramp_up", "main_grid"), "setup_wall_s", "success_mean")
     if d4.empty:
         _skip("fig4_rampup_efficiency", ("setup_wall_s", "success_mean"))
         return [*generated, *_figures_5_to_8(df, fig_dir, tomography_dir)]
@@ -141,20 +148,25 @@ def _figures_5_to_8(df: pd.DataFrame, fig_dir: Path, tomography_dir: Path | None
     def _skip(stem: str, cols: tuple[str, ...]) -> None:
         log.warning("Figure %s skipped: no measured values for %s.", stem, ", ".join(cols))
 
-    # 5. Encoder vs Decoder Guards
-    d5 = _rows(df, "e2e_ms_p50")
+    # 5. Encoder vs Decoder Guards (guards experiment, median per method)
+    d5 = _rows(experiment_slice(df, "guards", "main_grid"), "e2e_ms_p50")
     if d5.empty:
         _skip("fig5_encoder_vs_decoder_guards", ("e2e_ms_p50",))
     else:
+        d5_bars = (
+            d5.groupby("method", as_index=False, sort=False)["e2e_ms_p50"].median()
+            if "method" in d5.columns
+            else d5
+        )
         fig, ax = plt.subplots(figsize=(6, 4))
-        ax.bar(d5["method"].astype(str), d5["e2e_ms_p50"], color="tab:blue", alpha=0.8)
+        ax.bar(d5_bars["method"].astype(str), d5_bars["e2e_ms_p50"], color="tab:blue", alpha=0.8)
         ax.set_ylabel("Median E2E Latency (ms)")
         ax.set_title("Fig 5: Bidirectional Encoder vs. Decoder Guard Latency")
         plt.setp(ax.get_xticklabels(), rotation=30, ha="right", fontsize=7)
         generated.append(_save_fig(fig, fig_dir, "fig5_encoder_vs_decoder_guards"))
 
     # 6. Dynamic Sentence Recomposition Trade-off (SARI vs Success)
-    d6 = _rows(df, "sari_mean", "success_mean")
+    d6 = _rows(experiment_slice(df, "recomposition", "main_grid"), "sari_mean", "success_mean")
     if d6.empty:
         _skip("fig6_recomposition_tradeoff", ("sari_mean", "success_mean"))
     else:
@@ -167,7 +179,7 @@ def _figures_5_to_8(df: pd.DataFrame, fig_dir: Path, tomography_dir: Path | None
         generated.append(_save_fig(fig, fig_dir, "fig6_recomposition_tradeoff"))
 
     # 7. Subcultural Tomography Layer Curves (when available) or Slang FPR vs Obfuscated Success
-    d7 = _rows(df, "slang_fpr", "obfuscated_success")
+    d7 = _rows(experiment_slice(df, "subculture_audit", "main_grid"), "slang_fpr", "obfuscated_success")
     fig, ax = plt.subplots(figsize=(6, 4))
     tomo_files = (
         sorted(p for p in Path(tomography_dir).glob("*.json") if p.name != "summary.json")
@@ -211,9 +223,10 @@ def _figures_5_to_8(df: pd.DataFrame, fig_dir: Path, tomography_dir: Path | None
         plt.close(fig)
         _skip("fig7_subcultural_tomography", ("tomography", "slang_fpr", "obfuscated_success"))
 
-    # 8. Parameter Scale & Quantization Scaling (SRI when available, else success vs params_b)
-    sri_rows = _rows(df, "params_b", "sri")
-    d8 = _rows(df, "params_b", "success_mean")
+    # 8. Parameter Scale & Quantization Scaling (quant_grid when present, else main_grid)
+    df_quant = experiment_slice(df, "quant_grid", "main_grid")
+    sri_rows = _rows(df_quant, "params_b", "sri")
+    d8 = _rows(df_quant, "params_b", "success_mean")
     if sri_rows.empty and d8.empty:
         _skip("fig8_quantization_scaling", ("params_b", "sri", "success_mean"))
         return generated

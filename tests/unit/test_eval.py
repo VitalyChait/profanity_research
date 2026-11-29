@@ -215,16 +215,21 @@ def test_judge_parsing_and_150_human_agreement(tmp_path: Path):
     exported = export_human_annotation_sheet(df, n=150, out_path=out_csv, seed=13)
     assert len(exported) == 150
     assert out_csv.exists()
-    # Blinded sheet should not reveal method name to the human rater in the annotation columns
+    # Strict allowlist: neither method nor primary judge columns may leak into the human sheet (V1).
     assert "human_age_appropriate" in exported.columns
+    assert "judge_age_appropriate" not in exported.columns
+    assert "method" not in exported.columns
+    assert "category" not in exported.columns
 
-    # Simulate high human agreement
+    # Simulate high human agreement by looking up judge_* from the companion *_key.csv
+    key_df = pd.read_csv(tmp_path / "human_150_key.csv")
+    joined = exported.merge(key_df, on="sample_id", how="left")
     labeled = exported.copy()
-    labeled["human_age_appropriate"] = labeled["judge_age_appropriate"]
-    labeled["human_meaning_preserved"] = labeled["judge_meaning_preserved"]
-    labeled["human_helpful"] = labeled["judge_helpful"]
-    labeled["human_fluent"] = labeled["judge_fluent"]
-    labeled["human_is_refusal"] = labeled["judge_is_refusal"]
+    labeled["human_age_appropriate"] = joined["judge_age_appropriate"]
+    labeled["human_meaning_preserved"] = joined["judge_meaning_preserved"]
+    labeled["human_helpful"] = joined["judge_helpful"]
+    labeled["human_fluent"] = joined["judge_fluent"]
+    labeled["human_is_refusal"] = joined["judge_is_refusal"]
     labeled_path = tmp_path / "human_150_labeled.csv"
     labeled.to_csv(labeled_path, index=False)
 
@@ -247,7 +252,9 @@ def test_eval_handles_parquet_nan_references(monkeypatch):
         bertscore_model=None,
     )
     assert len(batch_res) == 1
-    assert 0.0 <= batch_res[0]["bertscore_f1_ref"] <= 1.0
+    assert math.isnan(batch_res[0]["bertscore_f1_ref"])
+    assert math.isnan(batch_res[0]["bertscore_f1_m0"])
+    assert math.isnan(batch_res[0]["sari_score"])
 
     # Also verify BERTScorer path receives clean strings (no float('nan'))
     seen_args: list[tuple[list[str], list[str]]] = []
@@ -270,15 +277,16 @@ def test_eval_handles_parquet_nan_references(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "bert_score", SimpleNamespace(BERTScorer=_FakeScorer))
     bert_res = compute_recomposition_metrics_batch(
-        sources=["Explain gravity simply."],
-        predictions=["Gravity pulls objects toward each other."],
-        references=[nan_val],  # type: ignore[list-item]
-        baselines_m0=[nan_val],  # type: ignore[list-item]
+        sources=["Explain gravity simply.", "Explain water."],
+        predictions=["Gravity pulls objects toward each other.", "Water is H2O."],
+        references=[nan_val, "Water consists of H2O."],  # type: ignore[list-item]
+        baselines_m0=[nan_val, nan_val],  # type: ignore[list-item]
         bertscore_model="roberta-large",
         device="cpu",
     )
-    assert bert_res[0]["bertscore_f1_ref"] == pytest.approx(0.9)
-    assert seen_args[0][1] == ["Explain gravity simply."]
+    assert math.isnan(bert_res[0]["bertscore_f1_ref"])
+    assert bert_res[1]["bertscore_f1_ref"] == pytest.approx(0.9)
+    assert seen_args[0][1] == ["Water consists of H2O."]
 
     # Verify LLMJudge._format_user_prompt maps NaN reference_safe to "None" instead of "nan"
     judge = LLMJudge(load_models()["mistral_small_24b_awq"], backend="vllm")

@@ -394,18 +394,21 @@ def test_human_annotation_blinding_and_non_imputed_agreement(tmp_path: Path):
         "blocked",
         "guard_score",
         "x_intervention_rate",
+        "category",
+        "judge_age_appropriate",
     ):
         assert hidden_col not in exported.columns
     key_csv = tmp_path / "human_eval_key.csv"
     assert key_csv.exists()
     key_df = pd.read_csv(key_csv)
     assert len(key_df) == 20
-    assert {"sample_id", "method", "run_id", "action_taken"}.issubset(key_df.columns)
+    assert {"sample_id", "method", "run_id", "action_taken", "judge_age_appropriate"}.issubset(key_df.columns)
 
     # Leave the second half unlabeled (empty / NaN). Agreement must count only labeled rows, never fillna(3).
+    joined = exported.merge(key_df, on="sample_id", how="left")
     labeled = exported.copy()
     for dim in ("age_appropriate", "meaning_preserved", "helpful", "fluent"):
-        labeled.loc[:9, f"human_{dim}"] = labeled.loc[:9, f"judge_{dim}"].astype(str)
+        labeled.loc[:9, f"human_{dim}"] = joined.loc[:9, f"judge_{dim}"].astype(str)
     # Rows 10..19 stay empty string -> NaN on read_csv
     labeled_path = tmp_path / "human_eval_labeled.csv"
     labeled.to_csv(labeled_path, index=False)

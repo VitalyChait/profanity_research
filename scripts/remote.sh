@@ -5,7 +5,7 @@ set -euo pipefail
 # Reads gitignored credentials from .remote.env (override path via REMOTE_ENV_FILE).
 #
 # Usage:
-#   bash scripts/remote.sh <subcommand> [args...]
+#   bash scripts/remote.sh [--host lab1|lab2] <subcommand> [args...]
 # Subcommands:
 #   check | users                Verify VPN reachability, user activity (`w`/`ps`), GPU idle status, and exclusivity
 #   setup-ssh-key                Generate (if needed) and install an SSH key onto the remote host
@@ -27,20 +27,54 @@ set -euo pipefail
 #   status                       Show remote live status, autopilot state, GPU utilization, and log tail
 #   logs                         Stream remote results/logs/latest.log
 #   pull                         Rsync results/ back from the remote server (excluding weights)
+#   pull-artifacts               Rsync results/artifacts/ back including adapter/model weights
 #   pull-data                    Copy the remote corpus (data/processed: parquets + build_meta.json) to local
 #                                data/processed, so the frozen corpus also exists off the server
+#   archive-to-lab2              Rsync local data/processed/ & results/ to REMOTE_ARCHIVE_DIR_LAB2 and verify SHA-256
 #
 # Set DRY_RUN=1 to print commands without connecting to the server.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
 
+REMOTE_TARGET_HOST="${REMOTE_TARGET_HOST:-lab1}"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --host)
+            if [[ $# -lt 2 ]]; then
+                echo "[remote] ERROR: --host requires a value (lab1 or lab2)." >&2
+                exit 1
+            fi
+            REMOTE_TARGET_HOST="$2"
+            shift 2
+            ;;
+        --host=*)
+            REMOTE_TARGET_HOST="${1#--host=}"
+            shift
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+case "${REMOTE_TARGET_HOST}" in
+    lab1|lab2) ;;
+    *)
+        echo "[remote] ERROR: Invalid --host '${REMOTE_TARGET_HOST}' (expected lab1 or lab2)." >&2
+        exit 1
+        ;;
+esac
+
 SUBCMD="${1:-}"
 if [[ -z "${SUBCMD}" ]]; then
-    echo "Usage: bash scripts/remote.sh {check|setup-ssh-key|sync|setup|preflight|run|status|logs|pull|pull-data} ..." >&2
+    echo "Usage: bash scripts/remote.sh [--host lab1|lab2] {check|setup-ssh-key|sync|setup|preflight|run|status|logs|pull|pull-artifacts|pull-data|archive-to-lab2} ..." >&2
     exit 1
 fi
 shift
+if [[ "${SUBCMD}" == "archive-to-lab2" ]]; then
+    REMOTE_TARGET_HOST="lab2"
+fi
 
 ENV_FILE="${REMOTE_ENV_FILE:-${REPO_ROOT}/.remote.env}"
 if [[ -n "${REMOTE_ENV_FILE:-}" ]] && [[ ! -f "${ENV_FILE}" ]]; then
@@ -60,29 +94,53 @@ if command -v git >/dev/null 2>&1 && [[ -d "${REPO_ROOT}/.git" ]]; then
     fi
 fi
 
+CLI_OVERRIDES=()
+for _var in REQUIRE_EXCLUSIVE MAX_IDLE_GPU_MEM_MB MAX_IDLE_GPU_UTIL_PCT REMOTE_PROFILE VPN_CHECK_TIMEOUT; do
+    if [[ -n "${!_var+set}" ]]; then
+        CLI_OVERRIDES+=("${_var}=${!_var}")
+    fi
+done
+
 if [[ -f "${ENV_FILE}" ]]; then
     # Run settings given on the command line (e.g. `REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run ...`) win over
     # .remote.env. Sourcing the file used to overwrite them silently. Host and credentials always come from the file.
-    CLI_OVERRIDES=()
-    for _var in REQUIRE_EXCLUSIVE MAX_IDLE_GPU_MEM_MB MAX_IDLE_GPU_UTIL_PCT REMOTE_PROFILE VPN_CHECK_TIMEOUT; do
-        if [[ -n "${!_var+set}" ]]; then
-            CLI_OVERRIDES+=("${_var}=${!_var}")
-        fi
-    done
-    # Enforce owner-only permissions on credential file
     chmod 600 "${ENV_FILE}" 2>/dev/null || true
     set -a
     # shellcheck disable=SC1090
     source "${ENV_FILE}"
     set +a
-    for _kv in ${CLI_OVERRIDES[@]+"${CLI_OVERRIDES[@]}"}; do
-        export "${_kv?}"
-        echo "[remote] Using ${_kv} from the command line (overrides ${ENV_FILE##*/})." >&2
-    done
-elif [[ "${DRY_RUN:-0}" != "1" ]] && [[ -z "${REMOTE_HOST:-}" ]]; then
+elif [[ "${DRY_RUN:-0}" != "1" ]] && [[ -z "${REMOTE_HOST:-}" ]] && [[ "${REMOTE_TARGET_HOST}" != "lab2" ]]; then
     echo "[remote] ERROR: Missing ${ENV_FILE}. Run: cp .remote.env.example .remote.env && chmod 600 .remote.env" >&2
     exit 1
 fi
+
+if [[ "${REMOTE_TARGET_HOST}" == "lab2" ]]; then
+    if [[ -z "${REMOTE_HOST_LAB2:-}" ]]; then
+        echo "[remote] ERROR: --host lab2 / archive-to-lab2 requires REMOTE_HOST_LAB2 to be set." >&2
+        exit 1
+    fi
+    REMOTE_HOST="${REMOTE_HOST_LAB2}"
+    REMOTE_PORT="${REMOTE_PORT_LAB2:-22}"
+    REMOTE_USER="${REMOTE_USER_LAB2:-${REMOTE_USER:-vitaly}}"
+    if [[ -n "${REMOTE_HOME_LAB2:-}" ]]; then
+        REMOTE_HOME="${REMOTE_HOME_LAB2}"
+    elif [[ "${REMOTE_USER}" == "root" ]]; then
+        REMOTE_HOME="/root"
+    else
+        REMOTE_HOME="/home/${REMOTE_USER}"
+    fi
+    REMOTE_SSH_KEY="${REMOTE_SSH_KEY_LAB2:-${REMOTE_SSH_KEY:-}}"
+    REMOTE_PASSWORD="${REMOTE_PASSWORD_LAB2:-}"
+    REMOTE_PASSWORD_FILE="${REMOTE_PASSWORD_FILE_LAB2:-}"
+    REMOTE_DIR="${REMOTE_DIR_LAB2:-${REMOTE_HOME}/profanity_research}"
+    REMOTE_PROFILE="${REMOTE_PROFILE_LAB2:-gpu_gb10}"
+    HF_HOME="${HF_HOME_LAB2:-${REMOTE_HOME}/.cache/huggingface}"
+fi
+
+for _kv in ${CLI_OVERRIDES[@]+"${CLI_OVERRIDES[@]}"}; do
+    export "${_kv?}"
+    echo "[remote] Using ${_kv} from the command line (overrides ${ENV_FILE##*/})." >&2
+done
 
 REMOTE_HOST="${REMOTE_HOST:-gpu-server.university.edu}"
 REMOTE_PORT="${REMOTE_PORT:-22}"
@@ -587,6 +645,23 @@ EOF
         "${cmd[@]}"
         ;;
 
+    pull-artifacts)
+        mkdir -p "${REPO_ROOT}/results/artifacts"
+        cmd=(
+            "${AUTH_PREFIX[@]}" rsync -avz
+            -e "${RSYNC_SSH}"
+            "${REMOTE_TARGET}:${REMOTE_DIR}/results/artifacts/" "${REPO_ROOT}/results/artifacts/"
+        )
+        if [[ "${DRY_RUN:-0}" == "1" ]]; then
+            printf '[remote] DRY_RUN: '
+            printf '%q ' "${cmd[@]}"
+            echo
+            exit 0
+        fi
+        check_vpn_reachable
+        "${cmd[@]}"
+        ;;
+
     pull-data)
         # The corpus files only; results/data_card.md and data_synth_setup.json come with `pull`.
         mkdir -p "${REPO_ROOT}/data/processed"
@@ -604,6 +679,55 @@ EOF
         check_vpn_reachable
         "${cmd[@]}"
         echo "[remote] Corpus copied to ${REPO_ROOT}/data/processed (check it with: .venv/bin/python -m minorsafe.cli data status)."
+        ;;
+
+    archive-to-lab2)
+        ARCHIVE_DIR="${REMOTE_ARCHIVE_DIR_LAB2:-}"
+        if [[ -z "${ARCHIVE_DIR}" ]]; then
+            echo "[remote] ERROR: REMOTE_ARCHIVE_DIR_LAB2 must be set for archive-to-lab2." >&2
+            exit 1
+        fi
+        ms_check_dir_path "${ARCHIVE_DIR}" "${REMOTE_HOME}" || exit 1
+        ARCHIVE_DIR="${ARCHIVE_DIR%/}"
+        run_ssh "mkdir -p '${ARCHIVE_DIR}/data/processed' '${ARCHIVE_DIR}/results'"
+        if [[ -d "${REPO_ROOT}/data/processed" ]] || [[ "${DRY_RUN:-0}" == "1" ]]; then
+            cmd_data=(
+                "${AUTH_PREFIX[@]}" rsync -avz
+                -e "${RSYNC_SSH}"
+                "${REPO_ROOT}/data/processed/" "${REMOTE_TARGET}:${ARCHIVE_DIR}/data/processed/"
+            )
+            if [[ "${DRY_RUN:-0}" == "1" ]]; then
+                printf '[remote] DRY_RUN: '
+                printf '%q ' "${cmd_data[@]}"
+                echo
+            else
+                check_vpn_reachable
+                "${cmd_data[@]}"
+            fi
+        fi
+        if [[ -d "${REPO_ROOT}/results" ]] || [[ "${DRY_RUN:-0}" == "1" ]]; then
+            cmd_res=(
+                "${AUTH_PREFIX[@]}" rsync -avz
+                -e "${RSYNC_SSH}"
+                --exclude='*.safetensors'
+                --exclude='*.pt'
+                "${REPO_ROOT}/results/" "${REMOTE_TARGET}:${ARCHIVE_DIR}/results/"
+            )
+            if [[ "${DRY_RUN:-0}" == "1" ]]; then
+                printf '[remote] DRY_RUN: '
+                printf '%q ' "${cmd_res[@]}"
+                echo
+            else
+                check_vpn_reachable
+                "${cmd_res[@]}"
+            fi
+        fi
+        if [[ -f "${REPO_ROOT}/data/processed/build_meta.json" ]]; then
+            LOCAL_SHA="$(sha256sum "${REPO_ROOT}/data/processed/build_meta.json" | awk '{print $1}')"
+            run_ssh "echo '${LOCAL_SHA}  ${ARCHIVE_DIR}/data/processed/build_meta.json' | sha256sum -c -"
+        elif [[ "${DRY_RUN:-0}" == "1" ]]; then
+            run_ssh "sha256sum '${ARCHIVE_DIR}/data/processed/build_meta.json'"
+        fi
         ;;
 
     gpu-test)
@@ -717,7 +841,7 @@ EOF
 
     *)
         echo "Unknown subcommand: ${SUBCMD}" >&2
-        echo "Valid subcommands: info check users setup-ssh-key sync setup preflight gpu-test test-all autopilot run stop reset status logs pull pull-data" >&2
+        echo "Valid subcommands: info check users setup-ssh-key sync setup preflight gpu-test test-all autopilot run stop reset status logs pull pull-artifacts pull-data archive-to-lab2" >&2
         exit 1
         ;;
 esac

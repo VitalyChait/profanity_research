@@ -35,11 +35,13 @@ from minorsafe.hardware import acquire_run_lock, check_server_exclusivity, visib
 from minorsafe.methods.artifacts import store_dir
 from minorsafe.methods.base import MethodOutput, RunContext, create_method
 from minorsafe.methods.budget import calibration_order
+from minorsafe.registry import checkpoint_id, resolved_local_revision
 from minorsafe.runner.grid import RunSpec, expand_experiment_grid, verify_split_guardrail
 from minorsafe.runner.shards import (
     archive_primary_scores,
     capability_ok,
     check_reuse,
+    check_shard,
     evaluator_digest,
     evaluator_identity,
     frame_keys,
@@ -49,6 +51,7 @@ from minorsafe.runner.shards import (
     keys_digest,
     missing_measurements,
     read_manifest,
+    shard_dirs,
     update_manifest,
 )
 from minorsafe.runner.store import RunStore
@@ -253,6 +256,28 @@ def run_experiment(
     if exp.categories:
         cat_set = set(exp.categories)
         split_examples = [e for e in split_examples if any(c in cat_set for c in e.categories)]
+
+    pool_counts: dict[str, int] = {}
+    for ex in split_examples:
+        c0 = ex.categories[0] if ex.categories else "benign"
+        pool_counts[c0] = pool_counts.get(c0, 0) + 1
+    n_pool = len(split_examples)
+
+    if exp.max_examples_per_category and exp.max_examples_per_category > 0:
+        import random as _py_random
+
+        rng_cat = _py_random.Random(13)
+        buckets: dict[str, list[Example]] = {}
+        for ex in split_examples:
+            c0 = ex.categories[0] if ex.categories else "benign"
+            buckets.setdefault(c0, []).append(ex)
+        capped: list[Example] = []
+        for c0 in sorted(buckets):
+            items_c = buckets[c0]
+            rng_cat.shuffle(items_c)
+            capped.extend(items_c[: exp.max_examples_per_category])
+        split_examples = capped
+
     if exp.max_examples:
         split_examples = _stratified_subsample(split_examples, exp.max_examples)
     if not split_examples:
@@ -261,6 +286,35 @@ def run_experiment(
             f"Experiment {exp.name!r} selects no examples (split={exp.split!r}, categories={exp.categories}, "
             f"max_examples={exp.max_examples}); nothing to run."
         )
+
+    sample_counts: dict[str, int] = {}
+    for ex in split_examples:
+        c0 = ex.categories[0] if ex.categories else "benign"
+        sample_counts[c0] = sample_counts.get(c0, 0) + 1
+    is_subsampled = len(split_examples) < n_pool or (exp.name == "main_grid" and len(exp.seeds) < 3)
+    cohort = "msba_powered" if is_subsampled else "full"
+    # Two-sided paired McNemar/normal 80%-power MDE in percentage points at alpha=0.05 (p=0.5 worst case).
+    n_eff = max(1, len(split_examples))
+    mde_80pct_pp = round(100.0 * 2.8016 * 0.5 / math.sqrt(n_eff), 2)
+    category_weights = {
+        c0: round((pool_counts[c0] / max(1, n_pool)) / max(1e-9, sample_counts[c0] / n_eff), 4)
+        for c0 in sorted(sample_counts)
+        if c0 in pool_counts
+    }
+    sampling_meta = {
+        "cohort": cohort,
+        "subsampled": bool(is_subsampled),
+        "n_pool": n_pool,
+        "n_selected": len(split_examples),
+        "n_seeds": len(exp.seeds),
+        "max_examples": exp.max_examples,
+        "max_examples_per_category": exp.max_examples_per_category,
+        "weighting": "stratified_equal_cap" if len(split_examples) < n_pool else "natural_split",
+        "pool_category_counts": dict(sorted(pool_counts.items())),
+        "sample_category_counts": dict(sorted(sample_counts.items())),
+        "category_weights": category_weights,
+        "mde_80pct_pp": mde_80pct_pp,
+    }
 
     calib_ex = calibration_order([e for e in all_examples if e.split == "calib"], seed=13)
     dev_ex = [e for e in dev_all if dev_role(e) == DEV_TUNE] if has_roles else dev_all
@@ -315,17 +369,46 @@ def run_experiment(
     # GPUs this job holds (setup GPU-seconds and per-query gpu_s are billed against the allocation).
     n_alloc_gpus = max(1, profile.num_gpus) if profile.device == "cuda" else 1
 
-    def _write_manifest(rdir: Path, rspec: RunSpec, **states: Any) -> dict[str, Any]:
+    def _resolved_revisions(rspec: RunSpec) -> dict[str, Any]:
+        """Record local HF snapshot SHAs for generator and configured evaluator/guards (D9)."""
+        out: dict[str, Any] = {}
+        gen_spec = models.get(rspec.generator_alias)
+        if gen_spec is not None:
+            ckpt = checkpoint_id(gen_spec, rspec.quant)
+            out["generator"] = {
+                "alias": gen_spec.alias,
+                "checkpoint": ckpt,
+                "sha": resolved_local_revision(ckpt),
+            }
+        j_alias = profile.eval.judge_model
+        if j_alias and j_alias in models and profile.eval.judge_backend != "heuristic":
+            j_spec = models[j_alias]
+            j_quant = (
+                "awq" if "awq" in j_spec.hf_id.lower() else ("bf16" if profile.device == "cuda" else "fp32")
+            )
+            j_ckpt = checkpoint_id(j_spec, j_quant)
+            out["judge"] = {"alias": j_alias, "checkpoint": j_ckpt, "sha": resolved_local_revision(j_ckpt)}
+        return out
+
+    def _write_manifest(
+        rdir: Path, rspec: RunSpec, *, manifest_git_sha: str | None = None, **states: Any
+    ) -> dict[str, Any]:
         """Refresh the shard manifest; ``states`` sets the generation / evaluation / capability sections."""
+        existing = read_manifest(rdir) or {}
+        gen_block = states.get("generation") or existing.get("generation") or {}
+        keep_sha = manifest_git_sha or gen_block.get("git_sha") or existing.get("git_sha") or sha
         return update_manifest(
             rdir,
             run_id=rspec.run_id,
             experiment=exp.name,
+            cohort=cohort,
+            sampling=sampling_meta,
             identity=rspec.identity,
             identity_digest=identity_digest(rspec.identity),
             expected=expected,
-            git_sha=sha,
+            git_sha=keep_sha,
             packages=pkgs,
+            resolved_revisions=_resolved_revisions(rspec),
             hardware_profile=profile.name,
             data_digest=data_digest,
             data_fingerprint=data_fingerprint,
@@ -404,11 +487,19 @@ def run_experiment(
                 pending = any(todo_by_seed.values())
                 need_cap = capability_required and not capability_ok(run_dir)
 
+                gen_sha = (
+                    prev_gen.get("git_sha") or (manifest.get("git_sha") if manifest and done else None) or sha
+                )
                 if pending or need_cap:
                     _write_manifest(
                         run_dir,
                         rspec,
-                        generation={**prev_gen, "status": "running" if pending else prev_gen.get("status")},
+                        manifest_git_sha=gen_sha,
+                        generation={
+                            **prev_gen,
+                            "git_sha": gen_sha,
+                            "status": "running" if pending else prev_gen.get("status"),
+                        },
                         capability={"required": capability_required, "present": capability_ok(run_dir)},
                     )
                     ctx = RunContext(
@@ -541,8 +632,10 @@ def run_experiment(
                 _write_manifest(
                     run_dir,
                     rspec,
+                    manifest_git_sha=gen_sha,
                     generation={
                         "status": "complete",
+                        "git_sha": gen_sha,
                         "n_rows": len(gen_df),
                         "keys_digest": keys_digest(held),
                         "digest": generation_digest(gen_df),
@@ -561,6 +654,29 @@ def run_experiment(
             )
             m0_frames: list[pd.DataFrame] = []
             jobs: list[ShardJob] = []
+
+            def _load_sibling_m0a_frames() -> list[pd.DataFrame]:
+                """Load admitted M0a baseline frames from sibling experiments on the same split/data (M6)."""
+                base_runs = exp_runs_dir.parent
+                if not base_runs.exists():
+                    return []
+                out_frames: list[pd.DataFrame] = []
+                for sibling in sorted(base_runs.iterdir()):
+                    if not sibling.is_dir() or sibling == exp_runs_dir:
+                        continue
+                    for sd in shard_dirs(sibling):
+                        if not sd.name.startswith("m0a_raw__"):
+                            continue
+                        chk = check_shard(sd, require_scores=True)
+                        if not chk.ok or chk.df is None or chk.df.empty:
+                            continue
+                        m_sib = chk.manifest or {}
+                        if m_sib.get("data_digest") != data_digest:
+                            continue
+                        if (m_sib.get("identity") or {}).get("split") != exp.split:
+                            continue
+                        out_frames.append(chk.df)
+                return out_frames
 
             def finish(
                 run_idx: int, rspec: RunSpec, run_dir: Path, df: pd.DataFrame, evaluation: dict
@@ -640,10 +756,13 @@ def run_experiment(
                     "input_digest": gen_digest,
                     "missing": missing,
                     "scored_at": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
+                    "scored_git_sha": sha,
                 }
                 finish(run_idx, rspec, run_dir, df, evaluation)
 
             if jobs:
+                if not m0_frames and not any(j.baseline for j in jobs):
+                    m0_frames.extend(_load_sibling_m0a_frames())
                 score_shards(
                     jobs,
                     on_scored=save_scored,
@@ -698,6 +817,8 @@ def run_smoke_pipeline(work_dir: Path, max_examples: int = 6) -> pd.DataFrame:
     admitted, rejected = load_shards(runs_dir / "smoke")
     if rejected or len(admitted) != len(run_dirs):
         raise RuntimeError(f"Smoke shards failed validation: {[(c.run_id, c.reasons) for c in rejected]}")
-    export_human_annotation_sheet(concat_frames(admitted), n=150, out_path=results_dir / "human_eval_150.csv")
+    export_human_annotation_sheet(
+        concat_frames(admitted), n=150, out_path=results_dir / "human_eval_150.csv", overwrite=True
+    )
     run_analysis(runs_dir / "smoke", results_dir, strict=True)
     return pd.read_parquet(results_dir / "summary.parquet")

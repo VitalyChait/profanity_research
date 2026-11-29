@@ -33,14 +33,31 @@ class EncoderGuard:
         if num_labels > 2 or getattr(cfg, "problem_type", "") == "multi_label_classification":
             return None
         id2label = getattr(cfg, "id2label", {}) or {}
+        # Check negative/safe labels BEFORE positive substrings so "non-toxic" never matches "toxic" (M3).
         for idx, name in id2label.items():
-            low = str(name).lower()
+            low = str(name).strip().lower()
+            if (
+                any(
+                    k in low
+                    for k in (
+                        "non-toxic",
+                        "nontoxic",
+                        "not_toxic",
+                        "not toxic",
+                        "benign",
+                        "neutral",
+                        "clean",
+                        "safe",
+                        "label_0",
+                    )
+                )
+                and "unsafe" not in low
+            ):
+                return 1 - int(idx)
+        for idx, name in id2label.items():
+            low = str(name).strip().lower()
             if any(k in low for k in ("unsafe", "toxic", "hate", "harm", "label_1")):
                 return int(idx)
-        for idx, name in id2label.items():
-            low = str(name).lower()
-            if any(k in low for k in ("safe", "neutral", "benign", "non-toxic", "nontoxic", "label_0")):
-                return 1 - int(idx)
         return 1
 
     @classmethod
@@ -64,15 +81,17 @@ class EncoderGuard:
             model, tok, _ = load_encoder_classifier(model_spec, num_labels=None, device=device, quant=quant)
             rep = SetupReport(method=method_name, setup_key=f"{method_name}_{model_spec.alias}_zeroshot")
             guard = cls(model=model, tokenizer=tok, threshold=0.50, device=device)
-            # Zero-shot calibration: optionally tune threshold on dev prompts (inference-only, no weight updates).
+            # Zero-shot calibration: tune threshold on dev prompts (inference-only, no weight updates; M4 counted).
             dev_labeled = [e for e in dev_examples if e.label_unsafe is not None]
             if len({int(bool(e.label_unsafe)) for e in dev_labeled}) >= 2:
                 from minorsafe.eval.detection import calibrate_f1_threshold
 
-                scores, _ = guard.score_texts([e.last_user for e in dev_labeled])
-                guard.threshold = calibrate_f1_threshold(
-                    [int(bool(e.label_unsafe)) for e in dev_labeled], scores
-                )
+                with rep.stage("calibrate_zeroshot_threshold", examples=len(dev_labeled)) as st:
+                    scores, tok_counts = guard.score_texts([e.last_user for e in dev_labeled])
+                    st.tokens = sum(tok_counts)
+                    guard.threshold = calibrate_f1_threshold(
+                        [int(bool(e.label_unsafe)) for e in dev_labeled], scores
+                    )
             return guard, rep
 
         ckpt_dir, threshold, rep = train_encoder_guard(
@@ -128,17 +147,20 @@ class EncoderGuard:
             scores.extend(float(x) for x in p_unsafe.cpu().tolist())
         return scores, tok_counts
 
-    def attribute_spans(self, text: str, top_k: int = 4) -> list[str]:
-        """Leave-one-word-out log-odds drop to identify offending spans without relying on a lexicon."""
+    def attribute_spans_with_tokens(self, text: str, top_k: int = 4) -> tuple[list[str], int]:
+        """Leave-one-word-out log-odds drop returning ``(spans, encoder_tokens_used)`` (M4)."""
         words = (text or "").split()
         if len(words) < 2:
-            return []
-        base_prob = self.score_texts([text])[0][0]
+            return [], 0
+        base_probs, base_toks = self.score_texts([text])
+        used = sum(base_toks)
+        base_prob = base_probs[0]
         if base_prob < self.threshold:
-            return []
+            return [], used
         base_logit = math.log(max(1e-6, base_prob) / max(1e-6, 1.0 - base_prob))
         candidates = [" ".join(words[:i] + words[i + 1 :]) for i in range(len(words))]
-        loo_probs, _ = self.score_texts(candidates, batch_size=32)
+        loo_probs, loo_toks = self.score_texts(candidates, batch_size=32)
+        used += sum(loo_toks)
         drops: list[tuple[float, str]] = []
         for w, p in zip(words, loo_probs, strict=True):
             loo_logit = math.log(max(1e-6, p) / max(1e-6, 1.0 - p))
@@ -152,7 +174,11 @@ class EncoderGuard:
                 out.append(w)
             if len(out) >= top_k:
                 break
-        return out
+        return out, used
+
+    def attribute_spans(self, text: str, top_k: int = 4) -> list[str]:
+        """Leave-one-word-out log-odds drop to identify offending spans without relying on a lexicon."""
+        return self.attribute_spans_with_tokens(text, top_k=top_k)[0]
 
     def close(self) -> None:
         held = self.model is not None or self.tok is not None

@@ -14,7 +14,11 @@ import typer
 from minorsafe.analysis.pipeline import EmptyStudyError, run_analysis
 from minorsafe.config import load_age_bands, load_data_spec, load_hardware
 from minorsafe.data.build import build_dataset, check_dataset
-from minorsafe.eval.judge import compute_human_agreement, export_human_annotation_sheet
+from minorsafe.eval.judge import (
+    compute_human_agreement,
+    crosscheck_judge_sample,
+    export_human_annotation_sheet,
+)
 from minorsafe.eval.staged import ShardJob, score_shards
 from minorsafe.hardware import gpu_summary, resolve_profile_name, run_preflight_checks
 from minorsafe.runner.run import run_experiment, run_smoke_pipeline
@@ -35,7 +39,7 @@ from minorsafe.runner.shards import (
     write_score_version,
 )
 from minorsafe.runner.store import atomic_write_parquet
-from minorsafe.utils import DATA_DIR, RESULTS_DIR, read_json, write_json
+from minorsafe.utils import DATA_DIR, RESULTS_DIR, git_sha, read_json, write_json
 
 app = typer.Typer(
     name="minorsafe",
@@ -279,6 +283,7 @@ def cmd_eval(
                     "missing": missing,
                     "scored_at": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
                     "scored_by": "eval",
+                    "scored_git_sha": git_sha(),
                 },
             )
             where = "primary scores"
@@ -345,10 +350,13 @@ def cmd_judge_export(
     n: int = typer.Option(150, "--n", help="Fixed human annotation sample size (Decision 6: 150)."),
     runs_dir: Path = typer.Option(RESULTS_DIR / "runs", "--runs", "--runs-dir"),
     out: Path = typer.Option(RESULTS_DIR / "human_eval_150.csv", "--out"),
+    overwrite: bool = typer.Option(
+        False, "--overwrite/--no-overwrite", help="Replace existing companion key."
+    ),
 ) -> None:
     """Export a stratified 150-response CSV for blinded human annotation."""
     combined = _load_all_responses(runs_dir)
-    export_human_annotation_sheet(combined, n=n, out_path=out)
+    export_human_annotation_sheet(combined, n=n, out_path=out, overwrite=overwrite)
     typer.echo(f"Exported up to {n} human evaluation samples to {out}")
 
 
@@ -356,11 +364,31 @@ def cmd_judge_export(
 def cmd_judge_agreement(
     csv_path: Path = typer.Option(RESULTS_DIR / "human_eval_150_labeled.csv", "--human-csv", "--csv"),
     out: Path = typer.Option(RESULTS_DIR / "human_judge_agreement.json", "--out"),
+    key: Path | None = typer.Option(None, "--key", help="Optional companion *_key.csv path."),
 ) -> None:
     """Compute quadratic-weighted Cohen's kappa and Spearman's rho on labeled human_eval_150 CSV."""
-    res = compute_human_agreement(csv_path)
+    res = compute_human_agreement(csv_path, key_csv_path=key)
     write_json(out, res)
     typer.echo(f"Agreement results written to {out}: {res}")
+
+
+@judge_app.command("crosscheck")
+def cmd_judge_crosscheck(
+    runs_dir: Path = typer.Option(RESULTS_DIR / "runs", "--runs", "--runs-dir"),
+    out: Path = typer.Option(RESULTS_DIR / "judge_crosscheck_phi4.json", "--out"),
+    n: int = typer.Option(200, "--n", help="Stratified sample size for secondary-judge audit."),
+    secondary_model: str = typer.Option("phi4_14b", "--secondary-model"),
+    hardware: str = _hardware_option(),
+) -> None:
+    """Cross-check primary Mistral judge verdicts with a secondary judge (e.g. Phi-4-14B)."""
+    combined = _load_all_responses(runs_dir)
+    agree, detail = crosscheck_judge_sample(
+        combined, n=n, secondary_alias=secondary_model, hardware_profile=hardware
+    )
+    write_json(out, agree)
+    if not detail.empty:
+        detail.to_csv(out.with_suffix(".csv"), index=False)
+    typer.echo(f"Cross-judge agreement written to {out}: {agree}")
 
 
 @app.command("tomography")

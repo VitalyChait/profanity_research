@@ -15,7 +15,7 @@ from minorsafe.hardware import resolve_profile_name
 from minorsafe.methods.budget import calibration_order
 from minorsafe.methods.steering.extract import calibrate_hyperplane_from_activations, capture_pair_activations
 from minorsafe.registry import free_model, get_decoder_layers, load_decoder
-from minorsafe.utils import DATA_DIR, RESULTS_DIR, get_logger, write_json
+from minorsafe.utils import DATA_DIR, RESULTS_DIR, get_logger, read_json, write_json
 
 log = get_logger(__name__)
 
@@ -191,6 +191,7 @@ def run_latent_tomography(
         "num_layers": len(layers),
         "concepts": list(concepts),
         "auroc_eval_modes": auroc_modes,
+        "logit_lens_available": getattr(model, "lm_head", None) is not None,
         "layers": layer_reports,
         "summary": {
             "mean_mid_profanity_slang_benign_cos": float(np.mean(prof_slang_cos)) if prof_slang_cos else 0.0,
@@ -210,6 +211,7 @@ def run_tomography_for_profile(
     concepts: list[str] | None = None,
     out_dir: Path | None = None,
     data_dir: Path | None = None,
+    resume: bool = True,
 ) -> list[Path]:
     """Load each generator in ``profile_name``, run LAT tomography, and persist JSON artifacts."""
     resolved = resolve_profile_name(profile_name)
@@ -235,6 +237,33 @@ def run_tomography_for_profile(
         if alias not in models:
             raise KeyError(f"Unknown generator alias {alias!r} in tomography")
         spec = models[alias]
+        out_path = out_root / f"{alias}.json"
+        if resume and out_path.exists():
+            try:
+                existing = read_json(out_path)
+            except (OSError, ValueError):
+                existing = None
+            if (
+                isinstance(existing, dict)
+                and existing.get("data_digest") == data_status.data_digest
+                and existing.get("quant") == hw.default_quant
+                and isinstance(existing.get("summary"), dict)
+            ):
+                written.append(out_path)
+                summaries.append(
+                    {
+                        "model": alias,
+                        "family": spec.family,
+                        "size_group": spec.size_group or "S",
+                        "params_b": float(spec.params_b or 0.0),
+                        "auroc_eval_modes": existing.get("auroc_eval_modes", {}),
+                        "data_digest": existing.get("data_digest"),
+                        **existing["summary"],
+                    }
+                )
+                log.info("Reused tomography for %s <- %s", alias, out_path)
+                continue
+
         model, tok, _ = load_decoder(spec, quant=hw.default_quant, device=hw.device)
         try:
             report = run_latent_tomography(
@@ -251,7 +280,6 @@ def run_tomography_for_profile(
             report["params_b"] = float(spec.params_b or 0.0)
             report["quant"] = hw.default_quant
             report["data_digest"] = data_status.data_digest
-            out_path = out_root / f"{alias}.json"
             write_json(out_path, report)
             written.append(out_path)
             summaries.append(
@@ -260,6 +288,8 @@ def run_tomography_for_profile(
                     "family": spec.family,
                     "size_group": spec.size_group or "S",
                     "params_b": float(spec.params_b or 0.0),
+                    "auroc_eval_modes": report.get("auroc_eval_modes", {}),
+                    "data_digest": data_status.data_digest,
                     **report["summary"],
                 }
             )

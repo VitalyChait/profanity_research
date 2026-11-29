@@ -17,15 +17,45 @@ def _nvml_handle(nvml, device_index: int | None):
     """NVML handle of ``device_index``, or by default of the GPU PyTorch is computing on.
 
     NVML numbers GPUs physically and ignores ``CUDA_VISIBLE_DEVICES``, so on a pinned or SLURM-allocated GPU
-    NVML index 0 can be another job's GPU. The default therefore matches PyTorch's device by PCI bus id.
+    NVML index 0 can be another job's GPU. Match by PCI bus id first, then device UUID (M11) for stub builds.
     """
     if device_index is not None:
         return nvml.nvmlDeviceGetHandleByIndex(device_index)
     if not torch.cuda.is_available():
         raise RuntimeError("no CUDA device to measure")
     props = torch.cuda.get_device_properties(torch.cuda.current_device())
-    bus_id = f"{props.pci_domain_id:04x}:{props.pci_bus_id:02x}:{props.pci_device_id:02x}.0"
-    return nvml.nvmlDeviceGetHandleByPciBusId(bus_id)
+    pci = (
+        getattr(props, "pci_domain_id", None),
+        getattr(props, "pci_bus_id", None),
+        getattr(props, "pci_device_id", None),
+    )
+    if all(isinstance(v, int) for v in pci):
+        try:
+            bus_id = f"{pci[0]:04x}:{pci[1]:02x}:{pci[2]:02x}.0"
+            return nvml.nvmlDeviceGetHandleByPciBusId(bus_id)
+        except Exception:
+            pass
+    uuid = getattr(props, "uuid", None)
+    if uuid is not None:
+        raw_uuid = str(uuid)
+        for cand in (raw_uuid if raw_uuid.startswith("GPU-") else f"GPU-{raw_uuid}", raw_uuid):
+            try:
+                return nvml.nvmlDeviceGetHandleByUUID(cand)
+            except Exception:
+                continue
+    return nvml.nvmlDeviceGetHandleByIndex(torch.cuda.current_device())
+
+
+def nvml_device_used_mb(device_index: int | None = None) -> float:
+    """Device-wide NVML memory used in MiB (captures spawned worker processes such as vLLM, M11)."""
+    try:
+        import pynvml
+
+        pynvml.nvmlInit()
+        handle = _nvml_handle(pynvml, device_index)
+        return float(pynvml.nvmlDeviceGetMemoryInfo(handle).used) / 2**20
+    except Exception:
+        return 0.0
 
 
 class GPUSampler:

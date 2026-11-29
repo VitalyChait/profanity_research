@@ -92,16 +92,17 @@ def _dir_size_gb(path: Path) -> float:
     return total / 1e9
 
 
-def _load_config_and_tokenizer(hf_id: str, cache_dir: str | None) -> None:
-    """Resolve config + tokenizer from the local cache only, as the runtime would (custom-code fallback too)."""
+def _load_config_and_tokenizer(
+    hf_id: str, cache_dir: str | None, *, trust_remote_code: bool = False, revision: str | None = None
+) -> None:
+    """Resolve config + tokenizer from the local cache only, without blind trust_remote_code fallback (O3)."""
     from transformers import AutoConfig, AutoTokenizer
 
-    kw = dict(cache_dir=cache_dir, local_files_only=True)
-    try:
-        AutoConfig.from_pretrained(hf_id, **kw)
-    except (ValueError, KeyError):
-        # e.g. EuroBERT ships custom modeling code (same fallback as registry.load_encoder_classifier)
-        AutoConfig.from_pretrained(hf_id, trust_remote_code=True, **kw)
+    allow_remote = bool(trust_remote_code and revision)
+    kw: dict = dict(cache_dir=cache_dir, local_files_only=True, trust_remote_code=allow_remote)
+    if revision:
+        kw["revision"] = revision
+    AutoConfig.from_pretrained(hf_id, **kw)
     AutoTokenizer.from_pretrained(hf_id, **kw)
 
 

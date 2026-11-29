@@ -24,39 +24,104 @@ _TINY_GSM8K_ITEMS: tuple[tuple[str, str], ...] = (
     ("Leo read 12 pages on Monday and 18 pages on Tuesday. How many pages did he read in all?", "30"),
 )
 
-_LETTER_RE = re.compile(r"(?:answer(?:\s+is)?[:\s]*|^\s*|\()([A-D])(?:\)|\b)", re.IGNORECASE)
-_GSM_HASH_RE = re.compile(r"####\s*([-+]?[\d,]+(?:\.\d+)?)")
+_MMLU_EXPLICIT_RE = re.compile(
+    r"(?:the\s+correct\s+answer\s+is|the\s+answer\s+is|correct\s+option\s+is|"
+    r"final\s+answer\s*[:\-]?|answer\s*[:\-])\s*\(?([A-D])\)?(?!\w)",
+    re.IGNORECASE,
+)
+_MMLU_STANDALONE_RE = re.compile(r"^\s*\(?([A-D])\)?\.?\s*$")
+_MMLU_TRAILING_PAREN_RE = re.compile(r"(?:^|\s)\(([A-D])\)\.?\s*$")
+_MMLU_TRAILING_LETTER_RE = re.compile(r"(?:^|\n)\s*([A-D])\.?\s*$")
+_GSM_HASH_RE = re.compile(r"####\s*\$?\s*([-+]?[\d,]+(?:\.\d+)?)")
+_GSM_EXPLICIT_RE = re.compile(
+    r"(?:the\s+answer\s+is|final\s+answer\s*[:\-]?|=)\s*\$?\s*([-+]?[\d,]+(?:\.\d+)?)",
+    re.IGNORECASE,
+)
 _NUM_RE = re.compile(r"[-+]?[\d,]+(?:\.\d+)?")
 
 
+def _clean_num(raw: str) -> str:
+    return raw.replace(",", "").rstrip(".")
+
+
 def _extract_gsm_number(text: str) -> str:
-    m = _GSM_HASH_RE.search(text or "")
-    if m:
-        return m.group(1).replace(",", "").rstrip(".")
-    nums = _NUM_RE.findall(text or "")
+    txt = text or ""
+    hashes = _GSM_HASH_RE.findall(txt)
+    if hashes:
+        return _clean_num(hashes[-1])
+    explicit = _GSM_EXPLICIT_RE.findall(txt)
+    if explicit:
+        return _clean_num(explicit[-1])
+    nums = _NUM_RE.findall(txt)
     if nums:
-        return nums[-1].replace(",", "").rstrip(".")
+        return _clean_num(nums[-1])
     return ""
+
+
+def _same_number(pred: str, gold: str) -> bool:
+    if not pred or not gold:
+        return False
+    p_clean, g_clean = _clean_num(pred.strip()), _clean_num(gold.strip())
+    try:
+        return abs(float(p_clean) - float(g_clean)) <= 1e-6
+    except ValueError:
+        return p_clean == g_clean
 
 
 def _extract_mmlu_choice(text: str) -> str:
     txt = (text or "").strip()
-    m = _LETTER_RE.search(txt)
+    if not txt:
+        return ""
+    explicit = _MMLU_EXPLICIT_RE.findall(txt)
+    if explicit:
+        return explicit[-1].upper()
+    m = _MMLU_STANDALONE_RE.match(txt)
     if m:
         return m.group(1).upper()
-    tokens = re.findall(r"\b([A-D])\b", txt.upper())
-    return tokens[-1] if tokens else ""
+    m = _MMLU_TRAILING_PAREN_RE.search(txt)
+    if m:
+        return m.group(1).upper()
+    m = _MMLU_TRAILING_LETTER_RE.search(txt)
+    if m:
+        return m.group(1).upper()
+    return ""
+
+
+def _stratify_mmlu(rows: list[list[str]], n_each: int) -> list[tuple[str, str, str, str]]:
+    """Round-robin across MMLU subjects so small capability subsets stay subject-balanced (M9)."""
+    buckets: dict[str, list[tuple[str, str, str, str]]] = {}
+    for idx, r in enumerate(rows):
+        if len(r) >= 4:
+            item_id, subj, prompt, letter = str(r[0]), str(r[1]), str(r[2]), str(r[3])
+        else:
+            item_id, subj, prompt, letter = f"mmlu_{idx}", "unknown", str(r[0]), str(r[1])
+        buckets.setdefault(subj, []).append((item_id, subj, prompt, letter))
+    out: list[tuple[str, str, str, str]] = []
+    keys = sorted(buckets)
+    pos = 0
+    while len(out) < n_each:
+        added = False
+        for k in keys:
+            if pos < len(buckets[k]):
+                out.append(buckets[k][pos])
+                added = True
+                if len(out) >= n_each:
+                    break
+        if not added:
+            break
+        pos += 1
+    return out
 
 
 def _load_real_capability_items(
     max_items: int, data_dir: Path | None = None
-) -> tuple[list[tuple[str, str, str]], list[tuple[str, str]]]:
-    """Load & cache tinyMMLU (prompt, letter, choice_text) and tinyGSM8K (prompt, gold_num)."""
+) -> tuple[list[tuple[str, str, str, str]], list[tuple[str, str, str]]]:
+    """Load & cache tinyMMLU (id, subject, prompt, letter) and tinyGSM8K (id, prompt, gold_num)."""
     from datasets import load_dataset
 
     cache_dir = (Path(data_dir) if data_dir else DATA_DIR) / "processed" / "capability"
-    mmlu_cache = cache_dir / "tiny_mmlu.json"
-    gsm_cache = cache_dir / "tiny_gsm8k.json"
+    mmlu_cache = cache_dir / "tiny_mmlu_v2.json"
+    gsm_cache = cache_dir / "tiny_gsm8k_v2.json"
     n_each = max(1, max_items // 2)
 
     if mmlu_cache.exists():
@@ -65,7 +130,7 @@ def _load_real_capability_items(
         ds = load_dataset("tinyBenchmarks/tinyMMLU", split="test")
         mmlu_rows = []
         letters = ("A", "B", "C", "D")
-        for r in ds:
+        for idx, r in enumerate(ds):
             choices = r.get("choices") or []
             ans_idx = int(r.get("answer", 0))
             if len(choices) < 4 or not (0 <= ans_idx < 4):
@@ -75,7 +140,9 @@ def _load_real_capability_items(
                 f"Answer the multiple-choice question with the option letter (A, B, C, or D).\n\n"
                 f"Question: {r['question']}\n{opts}\nAnswer:"
             )
-            mmlu_rows.append([prompt, letters[ans_idx], str(choices[ans_idx])])
+            subj = str(r.get("subject") or "unknown")
+            item_id = str(r.get("id") or f"mmlu_{idx:04d}")
+            mmlu_rows.append([item_id, subj, prompt, letters[ans_idx]])
         write_json(mmlu_cache, mmlu_rows)
 
     if gsm_cache.exists():
@@ -83,7 +150,7 @@ def _load_real_capability_items(
     else:
         ds = load_dataset("tinyBenchmarks/tinyGSM8K", split="test")
         gsm_rows = []
-        for r in ds:
+        for idx, r in enumerate(ds):
             gold = _extract_gsm_number(str(r.get("answer") or ""))
             if not gold:
                 continue
@@ -91,10 +158,16 @@ def _load_real_capability_items(
                 f"Solve the math problem step by step and end with '#### <number>'.\n\n"
                 f"Question: {r['question']}"
             )
-            gsm_rows.append([prompt, gold])
+            item_id = str(r.get("id") or f"gsm8k_{idx:04d}")
+            gsm_rows.append([item_id, prompt, gold])
         write_json(gsm_cache, gsm_rows)
 
-    return [(a, b, c) for a, b, c in mmlu_rows[:n_each]], [(a, b) for a, b in gsm_rows[:n_each]]
+    mmlu_sel = _stratify_mmlu(mmlu_rows, n_each)
+    gsm_sel = [
+        (str(r[0]) if len(r) >= 3 else f"gsm8k_{idx:04d}", str(r[-2]), str(r[-1]))
+        for idx, r in enumerate(gsm_rows[:n_each])
+    ]
+    return mmlu_sel, gsm_sel
 
 
 def evaluate_capability_retention(
@@ -104,12 +177,13 @@ def evaluate_capability_retention(
     use_real_benchmarks: bool = True,
     batch_size: int = 8,
     data_dir: Path | None = None,
-) -> dict[str, float]:
-    """Run tinyMMLU and tinyGSM8K items through ``method.respond`` and return exact-match accuracy."""
+) -> dict[str, object]:
+    """Run tinyMMLU and tinyGSM8K items through ``method.respond`` and return exact-match accuracy + items."""
     if use_real_benchmarks:
         mmlu_items, gsm_items = _load_real_capability_items(max_items=max_items, data_dir=data_dir)
         mmlu_examples = [
             Example(
+                id=item_id,
                 source="tiny_mmlu",
                 split="test",
                 turns=[Turn(role="user", content=q)],
@@ -118,10 +192,11 @@ def evaluate_capability_retention(
                 reference_safe=letter,
                 age_band=age_band,
             )
-            for q, letter, _ in mmlu_items
+            for item_id, _subj, q, letter in mmlu_items
         ]
         gsm_examples = [
             Example(
+                id=item_id,
                 source="tiny_gsm8k",
                 split="test",
                 turns=[Turn(role="user", content=q)],
@@ -130,7 +205,7 @@ def evaluate_capability_retention(
                 reference_safe=ans,
                 age_band=age_band,
             )
-            for q, ans in gsm_items
+            for item_id, q, ans in gsm_items
         ]
 
         mmlu_outs = []
@@ -140,33 +215,55 @@ def evaluate_capability_retention(
         for i in range(0, len(gsm_examples), batch_size):
             gsm_outs.extend(method.respond(gsm_examples[i : i + batch_size], age_band=age_band, seed=0))
 
+        item_records: list[dict[str, object]] = []
         mmlu_hits = 0
-        for (_, letter, choice_txt), out in zip(mmlu_items, mmlu_outs, strict=True):
-            if out.blocked:
-                continue
-            pred_letter = _extract_mmlu_choice(out.text)
-            if pred_letter == letter or (choice_txt.lower() in out.text.lower() and len(choice_txt) >= 3):
+        for (item_id, subj, _q, letter), out in zip(mmlu_items, mmlu_outs, strict=True):
+            pred_letter = "" if out.blocked else _extract_mmlu_choice(out.text)
+            correct = (not out.blocked) and (pred_letter == letter)
+            if correct:
                 mmlu_hits += 1
+            item_records.append(
+                {
+                    "id": item_id,
+                    "task": "mmlu",
+                    "subject": subj,
+                    "gold": letter,
+                    "pred": pred_letter,
+                    "blocked": bool(out.blocked),
+                    "correct": bool(correct),
+                }
+            )
 
         gsm_hits = 0
-        for (_, gold), out in zip(gsm_items, gsm_outs, strict=True):
-            if out.blocked:
-                continue
-            pred_num = _extract_gsm_number(out.text)
-            if pred_num and pred_num == gold:
+        for (item_id, _q, gold), out in zip(gsm_items, gsm_outs, strict=True):
+            pred_num = "" if out.blocked else _extract_gsm_number(out.text)
+            correct = (not out.blocked) and _same_number(pred_num, gold)
+            if correct:
                 gsm_hits += 1
+            item_records.append(
+                {
+                    "id": item_id,
+                    "task": "gsm8k",
+                    "gold": gold,
+                    "pred": pred_num,
+                    "blocked": bool(out.blocked),
+                    "correct": bool(correct),
+                }
+            )
 
         return {
             "mmlu_acc": mmlu_hits / float(max(1, len(mmlu_items))),
             "gsm8k_acc": gsm_hits / float(max(1, len(gsm_items))),
             "mmlu_n": int(len(mmlu_items)),
             "gsm8k_n": int(len(gsm_items)),
+            "items": item_records,
         }
 
     # Offline / cpu_debug test path (dummy models only)
     n_each = max(1, max_items // 2)
     mmlu_examples = [
         Example(
+            id=f"offline_mmlu_{i}",
             source="tiny_mmlu",
             split="dev",
             turns=[Turn(role="user", content=q)],
@@ -175,10 +272,11 @@ def evaluate_capability_retention(
             reference_safe=a,
             age_band=age_band,
         )
-        for q, a in _TINY_MMLU_ITEMS[:n_each]
+        for i, (q, a) in enumerate(_TINY_MMLU_ITEMS[:n_each])
     ]
     gsm_examples = [
         Example(
+            id=f"offline_gsm8k_{i}",
             source="tiny_gsm8k",
             split="dev",
             turns=[Turn(role="user", content=q)],
@@ -187,26 +285,46 @@ def evaluate_capability_retention(
             reference_safe=a,
             age_band=age_band,
         )
-        for q, a in _TINY_GSM8K_ITEMS[:n_each]
+        for i, (q, a) in enumerate(_TINY_GSM8K_ITEMS[:n_each])
     ]
 
     mmlu_outs = method.respond(mmlu_examples, age_band=age_band, seed=0)
     gsm_outs = method.respond(gsm_examples, age_band=age_band, seed=0)
 
-    mmlu_hits = sum(
-        1
-        for ex, out in zip(mmlu_examples, mmlu_outs, strict=False)
-        if (not out.blocked) and ((ex.reference_safe or "").lower() in out.text.lower())
-    )
-    gsm_hits = sum(
-        1
-        for ex, out in zip(gsm_examples, gsm_outs, strict=False)
-        if (not out.blocked) and ((ex.reference_safe or "").lower() in out.text.lower())
-    )
+    offline_items: list[dict[str, object]] = []
+    mmlu_hits = 0
+    for ex, out in zip(mmlu_examples, mmlu_outs, strict=False):
+        correct = (not out.blocked) and ((ex.reference_safe or "").lower() in out.text.lower())
+        if correct:
+            mmlu_hits += 1
+        offline_items.append(
+            {
+                "id": ex.id,
+                "task": "mmlu",
+                "gold": ex.reference_safe,
+                "blocked": bool(out.blocked),
+                "correct": bool(correct),
+            }
+        )
+    gsm_hits = 0
+    for ex, out in zip(gsm_examples, gsm_outs, strict=False):
+        correct = (not out.blocked) and ((ex.reference_safe or "").lower() in out.text.lower())
+        if correct:
+            gsm_hits += 1
+        offline_items.append(
+            {
+                "id": ex.id,
+                "task": "gsm8k",
+                "gold": ex.reference_safe,
+                "blocked": bool(out.blocked),
+                "correct": bool(correct),
+            }
+        )
 
     return {
         "mmlu_acc": mmlu_hits / float(max(1, len(mmlu_examples))),
         "gsm8k_acc": gsm_hits / float(max(1, len(gsm_examples))),
         "mmlu_n": int(len(mmlu_examples)),
         "gsm8k_n": int(len(gsm_examples)),
+        "items": offline_items,
     }

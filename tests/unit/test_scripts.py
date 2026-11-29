@@ -141,6 +141,79 @@ def test_remote_script_dry_run_subcommands(tmp_path: Path):
     assert "std-ai@10.0.0.1:/home/std-ai/profanity_research/" in res_std.stdout
 
 
+def test_remote_multihost_lab2_pull_artifacts_and_gpu_csv_fields(tmp_path: Path):
+    env_file = tmp_path / ".remote_lab2.env"
+    env_file.write_text(
+        "\n".join(
+            [
+                'REMOTE_HOST="10.0.0.1"',
+                'REMOTE_USER="user1"',
+                'REMOTE_DIR="/home/user1/profanity_research"',
+                'REMOTE_PROFILE="gpu_lab1"',
+                'REMOTE_HOST_LAB2="10.0.0.2"',
+                'REMOTE_PORT_LAB2="2222"',
+                'REMOTE_USER_LAB2="user2"',
+                'REMOTE_DIR_LAB2="/home/user2/profanity_research"',
+                'REMOTE_PROFILE_LAB2="gpu_gb10"',
+                'REMOTE_ARCHIVE_DIR_LAB2="/home/user2/minorsafe_archive"',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    env_file.chmod(0o600)
+    script = REPO_ROOT / "scripts" / "remote.sh"
+    base_env = {**os.environ, "DRY_RUN": "1", "REMOTE_ENV_FILE": str(env_file)}
+
+    # --host lab2 routes ssh/profile to lab2_* variables
+    res_pre = subprocess.run(
+        ["bash", str(script), "--host", "lab2", "preflight"],
+        env=base_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_pre.returncode == 0, res_pre.stderr + res_pre.stdout
+    assert "user2@10.0.0.2" in res_pre.stdout
+    assert "2222" in res_pre.stdout
+    assert "gpu_gb10" in res_pre.stdout
+
+    # pull-artifacts fetches results/artifacts/ WITHOUT excluding safetensors/pt
+    res_art = subprocess.run(
+        ["bash", str(script), "--host=lab2", "pull-artifacts"],
+        env=base_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_art.returncode == 0, res_art.stderr + res_art.stdout
+    unesc_art = res_art.stdout.replace("\\", "")
+    assert "user2@10.0.0.2:/home/user2/profanity_research/results/artifacts/" in unesc_art
+    assert "--exclude=*.safetensors" not in unesc_art
+
+    # archive-to-lab2 targets REMOTE_ARCHIVE_DIR_LAB2 + sha256 verification
+    res_arch = subprocess.run(
+        ["bash", str(script), "archive-to-lab2"],
+        env=base_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_arch.returncode == 0, res_arch.stderr + res_arch.stdout
+    unesc_arch = res_arch.stdout.replace("\\", "")
+    assert "user2@10.0.0.2:/home/user2/minorsafe_archive/data/processed/" in unesc_arch
+    assert "sha256sum" in unesc_arch
+
+    # A2: run_phase.sh records clocks, thermal slowdown, and power draw
+    run_phase = (REPO_ROOT / "scripts" / "run_phase.sh").read_text(encoding="utf-8")
+    for field in (
+        "clocks.current.sm",
+        "clocks_throttle_reasons.hw_thermal_slowdown",
+        "power.draw",
+    ):
+        assert field in run_phase
+
+
 def test_root_setup_script_dry_run(tmp_path: Path):
     env_file = tmp_path / ".remote.env"
     pw = "test_root_pw_value"

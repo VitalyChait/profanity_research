@@ -69,6 +69,19 @@ def _df_to_latex(df: pd.DataFrame, caption: str, label: str) -> str:
     )
 
 
+def experiment_slice(df: pd.DataFrame, *exps: str) -> pd.DataFrame:
+    """Select target experiment(s) when present; fall back only for standalone synthetic/pilot frames (V4)."""
+    if df.empty or "experiment" not in df.columns:
+        return df
+    matched = df[df["experiment"].isin(exps)]
+    if not matched.empty:
+        return matched
+    present = {str(x) for x in df["experiment"].dropna().unique()}
+    if present <= {"smoke", "pilot", "unknown"}:
+        return df
+    return df.iloc[0:0]
+
+
 def generate_all_tables(
     summary_df: pd.DataFrame,
     tables_dir: Path,
@@ -83,12 +96,14 @@ def generate_all_tables(
     tables_dir.mkdir(parents=True, exist_ok=True)
     paths: list[Path] = []
 
+    main_src = experiment_slice(summary_df, "main_grid")
     display_cols = [
         c
         for c in (
             "method",
             "model",
             "quant",
+            "cohort",
             "setup_wall_s",
             "setup_tokens",
             "tok_total_mean",
@@ -96,9 +111,9 @@ def generate_all_tables(
             "decode_tok_per_s_mean",
             "success_mean",
         )
-        if c in summary_df.columns
+        if c in main_src.columns
     ]
-    sub_df = summary_df[display_cols] if display_cols else summary_df
+    sub_df = main_src[display_cols] if display_cols else main_src
 
     md_main = tables_dir / "main_benchmark.md"
     tex_main = tables_dir / "main_benchmark.tex"

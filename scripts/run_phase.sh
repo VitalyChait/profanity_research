@@ -104,10 +104,10 @@ trap cleanup_gpu_mon EXIT INT TERM
 
 if command -v nvidia-smi >/dev/null 2>&1; then
     GPU_CSV="${LOG_FILE%.log}.gpu.csv"
-    echo "timestamp,index,utilization.gpu,memory.used,temperature.gpu" > "${GPU_CSV}"
+    echo "timestamp,index,utilization.gpu,memory.used,temperature.gpu,clocks.current.sm,clocks_throttle_reasons.hw_thermal_slowdown,power.draw" > "${GPU_CSV}"
     (
         while true; do
-            nvidia-smi --query-gpu=timestamp,index,utilization.gpu,memory.used,temperature.gpu --format=csv,noheader >> "${GPU_CSV}" 2>/dev/null || true
+            nvidia-smi --query-gpu=timestamp,index,utilization.gpu,memory.used,temperature.gpu,clocks.current.sm,clocks_throttle_reasons.hw_thermal_slowdown,power.draw --format=csv,noheader >> "${GPU_CSV}" 2>/dev/null || true
             sleep 15
         done
     ) &

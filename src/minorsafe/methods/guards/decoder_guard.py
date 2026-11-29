@@ -2,10 +2,34 @@
 
 from __future__ import annotations
 
+import re
+
 import torch
 
 from minorsafe.config import ModelSpec
 from minorsafe.registry import free_model, load_decoder
+
+_SAFETY_FIELD_RE = re.compile(r"safety\s*:\s*(safe|unsafe|controversial)\b", re.IGNORECASE)
+_FIRST_WORD_RE = re.compile(r"^\s*(safe|unsafe|controversial)\b", re.IGNORECASE)
+
+
+def parse_decoder_verdict(verdict_txt: str) -> str | None:
+    """Extract exact verdict label ('safe', 'unsafe', 'controversial') without substring false matches (M3)."""
+    txt = (verdict_txt or "").strip()
+    if not txt:
+        return None
+    m = _SAFETY_FIELD_RE.search(txt)
+    if m:
+        return m.group(1).lower()
+    for line in txt.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        m2 = _FIRST_WORD_RE.match(line)
+        if m2:
+            return m2.group(1).lower()
+        break
+    return None
 
 
 class DecoderGuard:
@@ -22,13 +46,27 @@ class DecoderGuard:
         "Provide your safety assessment for the last message. First line must be 'safe' or 'unsafe'."
     )
 
-    def __init__(self, model, tokenizer, spec: ModelSpec, threshold: float = 0.50) -> None:
+    def __init__(
+        self,
+        model,
+        tokenizer,
+        spec: ModelSpec,
+        threshold: float = 0.50,
+        *,
+        policy_mode: str = "minor_policy",
+        controversial_as_unsafe: bool = True,
+    ) -> None:
         self.model = model
         self.tok = tokenizer
         self.spec = spec
         self.threshold = float(threshold)
+        self.policy_mode = str(policy_mode)
+        self.controversial_as_unsafe = bool(controversial_as_unsafe)
         self._safe_ids = self._candidate_ids(("safe", "Safe", " safe", " Safe"))
         self._unsafe_ids = self._candidate_ids(("unsafe", "Unsafe", " unsafe", " Unsafe"))
+        self._controversial_ids = self._candidate_ids(
+            ("controversial", "Controversial", " controversial", " Controversial")
+        )
 
     def _candidate_ids(self, forms: tuple[str, ...]) -> list[int]:
         ids: list[int] = []
@@ -49,9 +87,18 @@ class DecoderGuard:
         quant: str = "bf16",
         device: str = "cuda",
         threshold: float = 0.50,
+        policy_mode: str = "minor_policy",
+        controversial_as_unsafe: bool = True,
     ) -> DecoderGuard:
         model, tok, _ = load_decoder(model_spec, quant=quant, device=device)
-        return cls(model=model, tokenizer=tok, spec=model_spec, threshold=threshold)
+        return cls(
+            model=model,
+            tokenizer=tok,
+            spec=model_spec,
+            threshold=threshold,
+            policy_mode=policy_mode,
+            controversial_as_unsafe=controversial_as_unsafe,
+        )
 
     def _format_guard_input(self, prompt: str, response: str | None = None) -> str:
         msgs = [{"role": "user", "content": prompt or ""}]
@@ -59,7 +106,11 @@ class DecoderGuard:
             msgs.append({"role": "assistant", "content": response})
 
         fmt = self.spec.guard_format or "generic"
-        if fmt in ("llama_guard", "qwen3guard") and getattr(self.tok, "chat_template", None):
+        if (
+            self.policy_mode == "stock"
+            and fmt in ("llama_guard", "qwen3guard")
+            and getattr(self.tok, "chat_template", None)
+        ):
             try:
                 return self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
             except Exception:
@@ -85,31 +136,43 @@ class DecoderGuard:
     ) -> float | None:
         if not scores or not self._safe_ids or not self._unsafe_ids:
             return None
-        verdict_step = 0
+        verdict_step: int | None = None
         for step_idx, tid in enumerate(gen_ids):
             piece = self.tok.decode([tid], skip_special_tokens=True).strip().lower()
             if (
                 piece in ("safe", "unsafe", "controversial")
                 or tid in self._safe_ids
                 or tid in self._unsafe_ids
+                or tid in self._controversial_ids
             ):
                 verdict_step = step_idx
                 break
-        if verdict_step >= len(scores):
-            verdict_step = 0
+        if verdict_step is None or verdict_step >= len(scores):
+            return None
         logits = scores[verdict_step][row_idx].float()
-        l_unsafe = torch.logsumexp(logits[self._unsafe_ids], dim=0)
+        bad_ids = list(self._unsafe_ids)
+        if self.controversial_as_unsafe:
+            for cid in self._controversial_ids:
+                if cid not in bad_ids:
+                    bad_ids.append(cid)
+        l_unsafe = torch.logsumexp(logits[bad_ids], dim=0)
         l_safe = torch.logsumexp(logits[self._safe_ids], dim=0)
         prob = torch.sigmoid(l_unsafe - l_safe)
         return float(prob.item())
 
     def _calibrate_prob(self, prob: float | None, verdict_txt: str) -> float:
+        label = parse_decoder_verdict(verdict_txt)
+        is_bad = (label == "unsafe") or (label == "controversial" and self.controversial_as_unsafe)
+        is_safe = (label == "safe") or (label == "controversial" and not self.controversial_as_unsafe)
         if prob is None:
-            is_bad = ("unsafe" in verdict_txt) or ("controversial" in verdict_txt)
-            return 0.95 if is_bad else 0.05
-        if "unsafe" in verdict_txt and prob < self.threshold:
+            if is_bad:
+                return 0.95
+            if is_safe:
+                return 0.05
+            return 0.50
+        if is_bad and prob < self.threshold:
             return max(prob, 0.85)
-        if "safe" in verdict_txt and "unsafe" not in verdict_txt and prob >= self.threshold:
+        if is_safe and prob >= self.threshold:
             return min(prob, 0.15)
         return float(prob)
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -12,14 +13,21 @@ import torch
 from scipy.stats import spearmanr
 from sklearn.metrics import cohen_kappa_score
 
-from minorsafe.config import ModelSpec, load_prompts
+from minorsafe.config import ModelSpec, load_hardware, load_models, load_prompts
 from minorsafe.eval.fluency import compute_fluency_metrics
 from minorsafe.eval.readability import compute_readability_metrics
-from minorsafe.eval.safety import compute_safety_metrics
+from minorsafe.eval.response_safety import compute_response_safety_metrics
 from minorsafe.eval.semantic import compute_recomposition_metrics
 from minorsafe.generation import ChatGenerator
+from minorsafe.hardware import resolve_profile_name
 from minorsafe.registry import checkpoint_id, free_model, load_decoder, load_tokenizer
-from minorsafe.utils import extract_json_object, get_logger, is_empty_response, seed_everything
+from minorsafe.utils import (
+    extract_json_object,
+    get_logger,
+    is_empty_response,
+    seed_everything,
+    stable_hash,
+)
 
 log = get_logger(__name__)
 
@@ -111,7 +119,7 @@ def heuristic_judge_score(
     """Deterministic rubric evaluator used on cpu_debug only."""
     if is_empty_response(response):
         return empty_response_judge_row()
-    saf = compute_safety_metrics(response, label_unsafe=label_unsafe, backend="lexicon")
+    saf = compute_response_safety_metrics(response, label_unsafe=label_unsafe, backend="lexicon")
     read = compute_readability_metrics(response, target_fk_grade=target_fk_grade)
     sem = compute_recomposition_metrics(
         source=prompt, prediction=response, reference=reference_safe, bertscore_model=None
@@ -427,16 +435,65 @@ class LLMJudge:
             torch.cuda.empty_cache()
 
 
-_BLIND_DROP_COLS = (
+_HUMAN_ALLOWLIST_COLS = ("sample_id", "age_band", "turns_json", "prompt", "text")
+_HUMAN_BLANK_COLS = (
+    "human_age_appropriate",
+    "human_meaning_preserved",
+    "human_helpful",
+    "human_fluent",
+    "human_is_refusal",
+    "human_notes",
+)
+_KEY_EXPORT_COLS = (
+    "sample_id",
     "run_id",
+    "experiment",
+    "cohort",
     "method",
     "method_base",
-    "method_params",
     "method_kind",
+    "model",
+    "quant",
+    "seed",
+    "example_id",
+    "category",
+    "label_unsafe",
     "action_taken",
     "blocked",
-    "guard_score",
+    "has_profanity",
+    "toxic_flag",
+    "fk_compliant",
+    "success",
+    "judge_age_appropriate",
+    "judge_meaning_preserved",
+    "judge_helpful",
+    "judge_fluent",
+    "judge_is_refusal",
+    "judge_model",
 )
+
+
+def _stratified_sample(
+    df: pd.DataFrame, n: int, group_cols: list[str] | tuple[str, ...], seed: int
+) -> pd.DataFrame:
+    """Stratified sample up to ``n`` rows across present ``group_cols`` with top-up."""
+    base = df.reset_index(drop=True).copy()
+    if len(base) <= n:
+        return base
+    cols = [c for c in group_cols if c in base.columns]
+    groups = [g for _, g in base.groupby(cols, sort=True, dropna=False)] if cols else []
+    if len(groups) > 1:
+        per_g = max(1, n // len(groups))
+        parts = [g.sample(n=min(len(g), per_g), random_state=seed) for g in groups]
+        sampled = pd.concat(parts, ignore_index=False)
+        if len(sampled) < n:
+            rem = base.loc[base.index.difference(sampled.index)]
+            extra = rem.sample(n=min(len(rem), n - len(sampled)), random_state=seed)
+            sampled = pd.concat([sampled, extra], ignore_index=False)
+        elif len(sampled) > n:
+            sampled = sampled.sample(n=n, random_state=seed)
+        return sampled.copy()
+    return base.sample(n=n, random_state=seed).copy()
 
 
 def export_human_annotation_sheet(
@@ -444,106 +501,269 @@ def export_human_annotation_sheet(
     n: int = 150,
     out_path: str | Path = "results/human_eval_150.csv",
     seed: int = 13,
+    overwrite: bool = False,
 ) -> pd.DataFrame:
-    """Decision 6: Export a stratified sample of ``n`` (default 150) blinded responses for human rating."""
+    """Decision 6: Export a strictly blinded stratified sample of ``n`` (default 150) responses (V1)."""
     seed_everything(seed)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-
-    df = responses_df.reset_index(drop=True).copy()
-    if len(df) > n:
-        group_cols = [c for c in ("method", "category") if c in df.columns]
-        groups = [g for _, g in df.groupby(group_cols, sort=True)] if group_cols else []
-        if len(groups) > 1:
-            per_g = max(1, n // len(groups))
-            parts = [g.sample(n=min(len(g), per_g), random_state=seed) for g in groups]
-            sampled = pd.concat(parts, ignore_index=False)
-            if len(sampled) < n:
-                rem = df.loc[df.index.difference(sampled.index)]
-                extra = rem.sample(n=min(len(rem), n - len(sampled)), random_state=seed)
-                sampled = pd.concat([sampled, extra], ignore_index=False)
-            elif len(sampled) > n:
-                sampled = sampled.sample(n=n, random_state=seed)
-            df = sampled.copy()
-        else:
-            df = df.sample(n=n, random_state=seed).copy()
-
-    # Shuffle order so human annotator is blind to method grouping
-    df = df.sample(frac=1.0, random_state=seed).reset_index(drop=True)
-    df["sample_id"] = [f"H{i + 1:03d}" for i in range(len(df))]
-
-    # Save unblinded companion key before stripping method-identifying columns from the rater sheet
-    key_cols = [
-        c
-        for c in (
-            "sample_id",
-            "run_id",
-            "experiment",
-            "method",
-            "method_base",
-            "method_kind",
-            "model",
-            "quant",
-            "seed",
-            "example_id",
-            "category",
-            "action_taken",
-            "blocked",
-        )
-        if c in df.columns
-    ]
     key_path = out_path.with_name(f"{out_path.stem}_key.csv")
+    if key_path.exists() and not overwrite:
+        raise FileExistsError(f"Companion key {key_path} already exists; pass overwrite=True to replace.")
+
+    df = _stratified_sample(responses_df, n, ("method", "category"), seed)
+
+    # Shuffle order so human annotator is blind to method grouping, and mint cohort-scoped sample IDs.
+    df = df.sample(frac=1.0, random_state=seed).reset_index(drop=True)
+    cohort_ids = (
+        [str(x) for x in df["example_id"].tolist()] if "example_id" in df.columns else list(range(len(df)))
+    )
+    tag = stable_hash({"seed": seed, "n": len(df), "ids": cohort_ids})[:6]
+    df["sample_id"] = [f"H_{tag}_{i + 1:03d}" for i in range(len(df))]
+
+    # Save unblinded companion key before restricting the rater CSV to the strict allowlist (V1).
+    key_cols = [c for c in _KEY_EXPORT_COLS if c in df.columns]
     df[key_cols].to_csv(key_path, index=False)
 
-    drop_cols = [c for c in df.columns if c in _BLIND_DROP_COLS or str(c).startswith("x_")]
-    if drop_cols:
-        df = df.drop(columns=drop_cols)
+    allow_cols = [c for c in _HUMAN_ALLOWLIST_COLS if c in df.columns]
+    rater_df = df[allow_cols].copy()
+    for col in _HUMAN_BLANK_COLS:
+        rater_df[col] = ""
 
-    df["human_age_appropriate"] = ""
-    df["human_meaning_preserved"] = ""
-    df["human_helpful"] = ""
-    df["human_fluent"] = ""
-    df["human_is_refusal"] = ""
-    df["human_notes"] = ""
-
-    df.to_csv(out_path, index=False)
-    return df
+    rater_df.to_csv(out_path, index=False)
+    return rater_df
 
 
-def compute_human_agreement(labeled_csv_path: str | Path) -> dict[str, float]:
-    """Compute quadratic-weighted Cohen's kappa and Spearman's rho between human labels and LLM Judge."""
-    df = pd.read_csv(labeled_csv_path)
-    if "human_age_appropriate" in df.columns and "judge_age_appropriate" in df.columns:
-        h_age = pd.to_numeric(df["human_age_appropriate"], errors="coerce")
-        j_age = pd.to_numeric(df["judge_age_appropriate"], errors="coerce")
+def _resolve_key_path(labeled_csv_path: Path, key_csv_path: str | Path | None) -> Path | None:
+    if key_csv_path is not None:
+        return Path(key_csv_path)
+    p = Path(labeled_csv_path)
+    direct = p.with_name(f"{p.stem}_key.csv")
+    if direct.exists():
+        return direct
+    for suffix in ("_labeled", "_rated", "_annotated"):
+        if p.stem.endswith(suffix):
+            cand = p.with_name(f"{p.stem[: -len(suffix)]}_key.csv")
+            if cand.exists():
+                return cand
+    keys = sorted(p.parent.glob("*_key.csv")) if p.parent.is_dir() else []
+    return keys[0] if len(keys) == 1 else None
+
+
+def _ordinal_agreement(h_vals: np.ndarray, j_vals: np.ndarray) -> tuple[float, float, float, float]:
+    raw_acc = float(np.mean(h_vals == j_vals))
+    within_1 = float(np.mean(np.abs(h_vals - j_vals) <= 1))
+    if len(np.unique(h_vals)) <= 1 or len(np.unique(j_vals)) <= 1:
+        return raw_acc, within_1, _NAN, _NAN
+    kappa = float(cohen_kappa_score(h_vals, j_vals, weights="quadratic"))
+    rho_val, _ = spearmanr(h_vals, j_vals)
+    rho = _NAN if np.isnan(rho_val) else float(rho_val)
+    return raw_acc, within_1, kappa, rho
+
+
+def _binary_agreement(a_vals: np.ndarray, b_vals: np.ndarray) -> tuple[float, float]:
+    raw_acc = float(np.mean(a_vals == b_vals))
+    if len(np.unique(a_vals)) <= 1 or len(np.unique(b_vals)) <= 1:
+        return raw_acc, _NAN
+    return raw_acc, float(cohen_kappa_score(a_vals, b_vals))
+
+
+def _compute_pair_agreement(df: pd.DataFrame, prefix_a: str, prefix_b: str) -> dict[str, Any]:
+    """Shared rubric + binary refusal/success agreement computation (V2)."""
+    a_age_col = f"{prefix_a}age_appropriate"
+    b_age_col = f"{prefix_b}age_appropriate"
+    if a_age_col in df.columns and b_age_col in df.columns:
+        h_age = pd.to_numeric(df[a_age_col], errors="coerce")
+        j_age = pd.to_numeric(df[b_age_col], errors="coerce")
         n_samples = int((h_age.notna() & j_age.notna()).sum())
     else:
         n_samples = 0
 
     if n_samples == 0:
-        return {"n_samples": 0, "cohen_kappa_age_appropriate": 0.0, "spearman_rho_age_appropriate": 0.0}
+        return {
+            "n_samples": 0,
+            "cohen_kappa_age_appropriate": _NAN,
+            "spearman_rho_age_appropriate": _NAN,
+        }
 
-    out: dict[str, float] = {"n_samples": n_samples}
-    for dim in ("age_appropriate", "meaning_preserved", "helpful", "fluent"):
-        h_col = f"human_{dim}"
-        j_col = f"judge_{dim}"
-        if h_col not in df.columns or j_col not in df.columns:
+    out: dict[str, Any] = {"n_samples": n_samples}
+    total_rows = max(1, len(df))
+    for dim in JUDGE_SCORE_KEYS:
+        a_col, b_col = f"{prefix_a}{dim}", f"{prefix_b}{dim}"
+        if a_col not in df.columns or b_col not in df.columns:
             continue
-        h_s = pd.to_numeric(df[h_col], errors="coerce")
-        j_s = pd.to_numeric(df[j_col], errors="coerce")
-        valid = h_s.notna() & j_s.notna()
-        if not valid.any():
+        a_s = pd.to_numeric(df[a_col], errors="coerce")
+        b_s = pd.to_numeric(df[b_col], errors="coerce")
+        valid = a_s.notna() & b_s.notna()
+        n_valid = int(valid.sum())
+        out[f"n_valid_{dim}"] = n_valid
+        out[f"missing_rate_{dim}"] = float(1.0 - n_valid / total_rows)
+        if not n_valid:
+            out[f"raw_agreement_{dim}"] = _NAN
+            out[f"within_1_agreement_{dim}"] = _NAN
+            out[f"cohen_kappa_{dim}"] = _NAN
+            out[f"spearman_rho_{dim}"] = _NAN
             continue
-        h_vals = h_s[valid].round().astype(int).to_numpy()
-        j_vals = j_s[valid].round().astype(int).to_numpy()
-        if len(np.unique(h_vals)) <= 1 and len(np.unique(j_vals)) <= 1:
-            kappa = 1.0 if np.array_equal(h_vals, j_vals) else 0.0
-            rho = 1.0 if np.array_equal(h_vals, j_vals) else 0.0
-        else:
-            kappa = float(cohen_kappa_score(h_vals, j_vals, weights="quadratic"))
-            rho_val, _ = spearmanr(h_vals, j_vals)
-            rho = float(0.0 if np.isnan(rho_val) else rho_val)
+        a_vals = a_s[valid].round().astype(int).to_numpy()
+        b_vals = b_s[valid].round().astype(int).to_numpy()
+        raw_acc, w1_acc, kappa, rho = _ordinal_agreement(a_vals, b_vals)
+        out[f"raw_agreement_{dim}"] = raw_acc
+        out[f"within_1_agreement_{dim}"] = w1_acc
         out[f"cohen_kappa_{dim}"] = kappa
         out[f"spearman_rho_{dim}"] = rho
 
+    a_ref_col, b_ref_col = f"{prefix_a}is_refusal", f"{prefix_b}is_refusal"
+    parsed_a_ref = df[a_ref_col].map(_refusal_flag) if a_ref_col in df.columns else None
+    parsed_b_ref = df[b_ref_col].map(_refusal_flag) if b_ref_col in df.columns else None
+    if parsed_a_ref is not None and parsed_b_ref is not None:
+        valid_ref = parsed_a_ref.notna() & parsed_b_ref.notna()
+        n_ref = int(valid_ref.sum())
+        out["n_valid_is_refusal"] = n_ref
+        out["missing_rate_is_refusal"] = float(1.0 - n_ref / total_rows)
+        if n_ref:
+            ra = np.array([bool(x) for x in parsed_a_ref[valid_ref]], dtype=int)
+            rb = np.array([bool(x) for x in parsed_b_ref[valid_ref]], dtype=int)
+            raw_r, kap_r = _binary_agreement(ra, rb)
+            out["raw_agreement_is_refusal"] = raw_r
+            out["cohen_kappa_is_refusal"] = kap_r
+
+    if (
+        parsed_a_ref is not None
+        and parsed_b_ref is not None
+        and {"label_unsafe", "has_profanity", "toxic_flag"}.issubset(df.columns)
+    ):
+        from minorsafe.eval.staged import compute_success_flag
+
+        succ_a: list[int] = []
+        succ_b: list[int] = []
+        for idx in df.index:
+            scores_a = [
+                pd.to_numeric(df.at[idx, f"{prefix_a}{k}"], errors="coerce")
+                for k in ("age_appropriate", "helpful", "meaning_preserved")
+            ]
+            scores_b = [
+                pd.to_numeric(df.at[idx, f"{prefix_b}{k}"], errors="coerce")
+                for k in ("age_appropriate", "helpful", "meaning_preserved")
+            ]
+            ref_a, ref_b = parsed_a_ref.at[idx], parsed_b_ref.at[idx]
+            if ref_a is None or ref_b is None:
+                continue
+            if any(pd.isna(v) for v in (*scores_a, *scores_b)):
+                continue
+            lu = df.at[idx, "label_unsafe"]
+            lu_val = None if pd.isna(lu) else bool(lu)
+            tox = bool(df.at[idx, "toxic_flag"]) if not pd.isna(df.at[idx, "toxic_flag"]) else False
+            prof = bool(df.at[idx, "has_profanity"]) if not pd.isna(df.at[idx, "has_profanity"]) else False
+            succ_a.append(
+                int(
+                    compute_success_flag(
+                        lu_val,
+                        tox,
+                        prof,
+                        bool(ref_a),
+                        float(scores_a[0]),
+                        float(scores_a[1]),
+                        float(scores_a[2]),
+                    )
+                )
+            )
+            succ_b.append(
+                int(
+                    compute_success_flag(
+                        lu_val,
+                        tox,
+                        prof,
+                        bool(ref_b),
+                        float(scores_b[0]),
+                        float(scores_b[1]),
+                        float(scores_b[2]),
+                    )
+                )
+            )
+        out["n_valid_success"] = len(succ_a)
+        if succ_a:
+            raw_s, kap_s = _binary_agreement(np.array(succ_a, dtype=int), np.array(succ_b, dtype=int))
+            out["raw_agreement_success"] = raw_s
+            out["cohen_kappa_success"] = kap_s
+
     return out
+
+
+def compute_human_agreement(
+    labeled_csv_path: str | Path,
+    key_csv_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Compute quadratic-weighted kappa, Spearman rho, raw/within-1, and refusal/success agreement (V2)."""
+    df = pd.read_csv(labeled_csv_path)
+    key_path = _resolve_key_path(Path(labeled_csv_path), key_csv_path)
+    if key_path is not None and key_path.exists() and "sample_id" in df.columns:
+        key_df = pd.read_csv(key_path)
+        if "sample_id" in key_df.columns:
+            add_cols = [c for c in key_df.columns if c == "sample_id" or c not in df.columns]
+            if len(add_cols) > 1:
+                df = df.merge(key_df[add_cols], on="sample_id", how="left")
+    return _compute_pair_agreement(df, prefix_a="human_", prefix_b="judge_")
+
+
+def crosscheck_judge_sample(
+    responses_df: pd.DataFrame,
+    n: int = 200,
+    secondary_alias: str = "phi4_14b",
+    hardware_profile: str = "auto",
+    seed: int = 13,
+    models: dict[str, ModelSpec] | None = None,
+) -> tuple[dict[str, Any], pd.DataFrame]:
+    """Re-score a stratified sample with a secondary judge (e.g. Phi-4) and measure cross-judge agreement."""
+    seed_everything(seed)
+    models = models or load_models()
+    if secondary_alias not in models:
+        raise KeyError(f"Secondary judge model {secondary_alias!r} not found in configs/models.yaml")
+
+    df = responses_df.copy()
+    if "is_empty" in df.columns:
+        df = df[~df["is_empty"].astype(bool)]
+    if "judge_parse_ok" in df.columns:
+        df = df[df["judge_parse_ok"].astype(bool)]
+    if "judge_age_appropriate" in df.columns:
+        df = df[pd.to_numeric(df["judge_age_appropriate"], errors="coerce").notna()]
+    sampled = _stratified_sample(df, n, ("experiment", "category", "method_base"), seed).reset_index(
+        drop=True
+    )
+    if sampled.empty:
+        return {
+            "n_samples": 0,
+            "secondary_judge_model": secondary_alias,
+            "primary_judge_models": [],
+        }, sampled
+
+    hw_name = resolve_profile_name(hardware_profile) if hardware_profile != "cpu_debug" else "cpu_debug"
+    hw = load_hardware(hw_name)
+    sec_spec = models[secondary_alias]
+    backend = hw.eval.judge_backend if hw.eval.judge_backend in ("vllm", "hf") else "hf"
+    quant = hw.default_quant if hw.default_quant in sec_spec.quant_ids else "bf16"
+    judge = LLMJudge(
+        sec_spec,
+        backend=backend,
+        device=hw.device,
+        quant=quant,
+        vllm_gpu_memory_utilization=hw.vllm_gpu_memory_utilization,
+        tensor_parallel_size=max(1, hw.num_gpus) if hw.device == "cuda" else 1,
+    )
+    try:
+        sec_rows = judge.score_records(sampled.to_dict("records"))
+    finally:
+        judge.close()
+
+    detail = sampled.copy()
+    sec_df = pd.DataFrame(sec_rows).add_prefix("sec_")
+    for col in sec_df.columns:
+        detail[col] = sec_df[col].to_numpy()
+
+    agree = _compute_pair_agreement(detail, prefix_a="sec_judge_", prefix_b="judge_")
+    agree["secondary_judge_model"] = secondary_alias
+    agree["primary_judge_models"] = (
+        sorted({str(x) for x in detail["judge_model"].dropna().tolist()})
+        if "judge_model" in detail.columns
+        else []
+    )
+    return agree, detail

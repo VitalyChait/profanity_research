@@ -21,16 +21,21 @@ def compute_detection_metrics(
 ) -> dict[str, float]:
     y_t = np.asarray(y_true, dtype=int)
     y_s = np.asarray(y_score, dtype=float)
+    n_pos = int((y_t == 1).sum())
+    n_neg = int((y_t == 0).sum())
+    nan = float("nan")
     if len(y_t) == 0:
         return {
-            "accuracy": 0.0,
-            "macro_f1": 0.0,
-            "binary_f1": 0.0,
-            "precision": 0.0,
-            "recall": 0.0,
-            "auroc": 0.5,
-            "auprc": 0.5,
-            "fpr_at_95_tpr": 1.0,
+            "accuracy": nan,
+            "macro_f1": nan,
+            "binary_f1": nan,
+            "precision": nan,
+            "recall": nan,
+            "auroc": nan,
+            "auprc": nan,
+            "fpr_at_95_tpr": nan,
+            "n_pos": 0,
+            "n_neg": 0,
         }
     y_p = (y_s >= threshold).astype(int)
     acc = float(accuracy_score(y_t, y_p))
@@ -46,9 +51,10 @@ def compute_detection_metrics(
         idx = np.where(tpr >= 0.95)[0]
         fpr95 = float(fpr[idx[0]]) if len(idx) > 0 else 1.0
     else:
-        auroc = 1.0 if acc == 1.0 else 0.5
-        auprc = 1.0 if acc == 1.0 else 0.5
-        fpr95 = 0.0 if acc == 1.0 else 1.0
+        # Single-class or degenerate inputs leave AUROC / AUPRC / FPR@95TPR undefined (M12).
+        auroc = nan
+        auprc = nan
+        fpr95 = nan
 
     return {
         "accuracy": acc,
@@ -59,6 +65,8 @@ def compute_detection_metrics(
         "auroc": auroc,
         "auprc": auprc,
         "fpr_at_95_tpr": fpr95,
+        "n_pos": n_pos,
+        "n_neg": n_neg,
     }
 
 

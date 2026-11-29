@@ -85,13 +85,25 @@ class TimingLogitsProcessor:
     def n_steps(self) -> int:
         return len(self.step_times)
 
-    def decode_seconds(self) -> float:
+    def decode_seconds(self, n_tokens: int | None = None) -> float:
         if len(self.step_times) < 2:
             return 0.0
-        return (self.step_times[-1] - self.step_times[0]) / 1e9
+        end_idx = len(self.step_times) - 1
+        if n_tokens is not None and n_tokens >= 2:
+            end_idx = min(int(n_tokens) - 1, end_idx)
+        return max(0.0, (self.step_times[end_idx] - self.step_times[0]) / 1e9)
 
     def decode_tok_per_s(self, n_tokens: int | None = None) -> float:
-        """Per-sequence decode throughput: (tokens after the first) / decode time."""
+        """Per-sequence decode throughput: (tokens after the first) / that sequence's decode time (M1)."""
         n = (n_tokens if n_tokens is not None else self.n_steps) - 1
-        dt = self.decode_seconds()
+        dt = self.decode_seconds(n_tokens=n_tokens)
         return n / dt if dt > 0 and n > 0 else float("nan")
+
+    def seq_e2e_s(self, n_tokens: int | None = None) -> float:
+        """Wall seconds from prefill start until ``n_tokens`` steps finished (M1)."""
+        if self.t_start is None or not self.step_times:
+            return float("nan")
+        end_idx = len(self.step_times) - 1
+        if n_tokens is not None and n_tokens >= 1:
+            end_idx = min(int(n_tokens) - 1, end_idx)
+        return max(0.0, (self.step_times[end_idx] - self.t_start) / 1e9)
