@@ -30,6 +30,9 @@ class RunSpec:
     split: str
     method_params: dict[str, Any] = field(default_factory=dict)
     label: str | None = None
+    # Everything that decides what this run generates (R1). Its digest is in ``run_id``, and the runner
+    # compares it with the stored manifest before reusing any row.
+    identity: dict[str, Any] = field(default_factory=dict)
 
 
 def verify_split_guardrail(exp: ExperimentSpec, final: bool = False) -> None:
@@ -57,8 +60,15 @@ def expand_experiment_grid(
     exp: ExperimentSpec,
     profile: HardwareProfile,
     models: dict[str, ModelSpec],
+    run_identity: dict[str, Any] | None = None,
 ) -> list[RunSpec]:
     """Expand an ExperimentSpec into concrete (method, generator, quant, sweep, age_band) RunSpecs.
+
+    The run ID hashes the run's full identity (R1): method, parameters and label, generator, quant and age
+    band, plus the resolved generation settings (split, evaluation set, seeds, temperature, token budget,
+    batch size, hardware profile). ``run_identity`` adds what only the runner knows, such as the data
+    digest and the selected example IDs. Changing any of them gives a new run ID, so a shard is never
+    resumed under other settings.
 
     On profiles with ``lora_large_mode: qlora`` the default-precision LoRA arm of an L-tier generator
     runs as QLoRA (``nf4`` base); the run keeps ``quant='nf4'`` and records
@@ -102,17 +112,25 @@ def expand_experiment_grid(
                             kind=base_method.kind,
                             params=merged_params,
                         )
-                        suffix_hash = stable_hash(
-                            {
-                                "m": base_method.name,
-                                "g": gen_alias,
-                                "q": quant,
-                                "a": age_band,
-                                "p": merged_params,
-                                "l": group.label,
-                            },
-                            length=8,
-                        )
+                        identity = {
+                            "method": base_method.name,
+                            "params": merged_params,
+                            "label": group.label,
+                            "generator": gen_alias,
+                            "quant": quant,
+                            "age_band": age_band,
+                            "split": exp.split,
+                            "eval_set": exp.eval_set,
+                            "seeds": list(exp.seeds),
+                            "temperature": exp.temperature,
+                            "max_new_tokens": exp.max_new_tokens
+                            or models[gen_alias].max_new_tokens
+                            or profile.max_new_tokens,
+                            "batch_size": max(1, int(exp.batch_size or profile.batch_size)),
+                            "hardware": profile.name,
+                            **(run_identity or {}),
+                        }
+                        suffix_hash = stable_hash(identity, length=8)
                         # Sweep variants must be distinguishable in results (e.g. the four M1 actions).
                         sweep_suffix = ".".join(f"{k}-{v}" for k, v in zip(sweep_keys, combo, strict=True))
                         auto_label = f"{base_method.name}.{sweep_suffix}" if sweep_suffix else None
@@ -131,6 +149,7 @@ def expand_experiment_grid(
                                 split=exp.split,
                                 method_params=merged_params,
                                 label=label,
+                                identity=identity,
                             )
                         )
     return specs

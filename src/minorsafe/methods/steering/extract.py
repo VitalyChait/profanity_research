@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -13,6 +14,13 @@ from sklearn.metrics import roc_auc_score
 
 from minorsafe.data.schema import ContrastivePair
 from minorsafe.generation import format_chat
+from minorsafe.methods.artifacts import (
+    artifact_identity,
+    identity_matches,
+    identity_suffix,
+    pair_inputs,
+    write_identity,
+)
 from minorsafe.methods.budget import N_CALIB_DEFINITION
 from minorsafe.methods.steering.hooks import ConceptDirection
 from minorsafe.registry import get_decoder_layers
@@ -465,18 +473,56 @@ def steering_setup_key(
     n_calib: int,
     concepts: list[str],
     orthogonal_concept: str | None = None,
+    identity: dict | None = None,
 ) -> str:
     """Cache key covering every input that changes the extracted directions.
 
     ``target_offset_sigma`` is deliberately excluded: ``s_l`` is recomputed on load via
-    :func:`apply_target_offset`. The nuisance concept only matters for the ``ortho`` estimator.
+    :func:`apply_target_offset`. The nuisance concept only matters for the ``ortho`` estimator. Concepts
+    keep their order, which the hook applies them in (R3); ``identity`` (:func:`steering_identity`) adds the
+    checkpoint, resolved dtype, ordered calibration pairs, data digest and code version.
     """
-    c_hash = stable_hash(sorted(concepts), length=6)
+    c_hash = stable_hash(list(concepts), length=6)
     l_tag = "-".join(str(x) for x in layer_indices)
     key = f"steer_{model_alias}_{quant}_{estimator}_{pooling}_L{l_tag}_N{n_calib}_{c_hash}"
     if estimator == "ortho" and orthogonal_concept:
         key += f"_O{orthogonal_concept}"
-    return key
+    return key + identity_suffix(identity)
+
+
+def steering_identity(
+    *,
+    model_spec: Any,
+    quant: str,
+    device: str,
+    estimator: str,
+    pooling: str,
+    layer_indices: list[int],
+    n_calib: int,
+    concepts: list[str],
+    orthogonal_concept: str | None,
+    pairs: list[ContrastivePair],
+    data_digest: str | None,
+) -> dict:
+    """Everything that shapes a set of extracted steering directions (R3)."""
+    ortho = orthogonal_concept if estimator == "ortho" and orthogonal_concept else None
+    return artifact_identity(
+        "steering_vectors",
+        model_spec=model_spec,
+        quant=quant,
+        device=device,
+        params={
+            "estimator": estimator,
+            "pooling": pooling,
+            "layers": [int(x) for x in layer_indices],
+            "n_calib": n_calib,
+            "concepts": list(concepts),
+            "orthogonal_concept": ortho,
+        },
+        inputs=pair_inputs(pairs, [*concepts, *([ortho] if ortho else [])], n_calib),
+        data_digest=data_digest,
+        code_modules=("minorsafe.methods.steering.extract",),
+    )
 
 
 def apply_target_offset(directions: list[ConceptDirection], target_offset_sigma: float) -> None:
@@ -494,6 +540,7 @@ def save_steering_artifact(
     setup_key: str,
     directions: list[ConceptDirection],
     report: SetupReport,
+    identity: dict | None = None,
 ) -> Path:
     out_dir = Path(artifact_dir) / setup_key
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -517,14 +564,15 @@ def save_steering_artifact(
             }
         )
     write_json(out_dir / "steering_meta.json", {"directions": meta_items, "setup": report.to_dict()})
+    write_identity(out_dir, identity)
     return out_dir
 
 
 def load_steering_artifact(
-    artifact_dir: Path, setup_key: str
+    artifact_dir: Path, setup_key: str, identity: dict | None = None
 ) -> tuple[list[ConceptDirection], SetupReport] | None:
     meta_path = Path(artifact_dir) / setup_key / "steering_meta.json"
-    if not meta_path.exists():
+    if not meta_path.exists() or not identity_matches(meta_path.parent, identity):
         return None
     meta = read_json(meta_path)
     out_dir = meta_path.parent
@@ -566,13 +614,28 @@ def extract_or_load_directions(
     pooling: str = "mean_completion",
     target_offset_sigma: float = 0.5,
     n_calib: int = 100,
+    model_spec: Any = None,
+    data_digest: str | None = None,
 ) -> tuple[list[ConceptDirection], SetupReport]:
     """Load cached steering directions from ``artifact_dir`` when available, else extract and cache."""
+    identity = steering_identity(
+        model_spec=model_spec if model_spec is not None else model_alias,
+        quant=quant,
+        device=next(model.parameters()).device.type,
+        estimator=estimator,
+        pooling=pooling,
+        layer_indices=layer_indices,
+        n_calib=n_calib,
+        concepts=concepts,
+        orthogonal_concept=orthogonal_concept,
+        pairs=pairs,
+        data_digest=data_digest,
+    )
     key = steering_setup_key(
-        model_alias, quant, estimator, pooling, layer_indices, n_calib, concepts, orthogonal_concept
+        model_alias, quant, estimator, pooling, layer_indices, n_calib, concepts, orthogonal_concept, identity
     )
     if artifact_dir is not None:
-        cached = load_steering_artifact(artifact_dir, key)
+        cached = load_steering_artifact(artifact_dir, key, identity)
         if cached is not None:
             directions, rep = cached
             apply_target_offset(directions, target_offset_sigma)
@@ -592,5 +655,5 @@ def extract_or_load_directions(
     )
     rep.setup_key = key
     if artifact_dir is not None:
-        save_steering_artifact(artifact_dir, key, directions, rep)
+        save_steering_artifact(artifact_dir, key, directions, rep, identity)
     return directions, rep

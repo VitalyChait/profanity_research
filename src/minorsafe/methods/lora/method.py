@@ -90,6 +90,7 @@ class LoRAResponseMethod(ResponseMethod):
             batch_size=batch_size,
             quant=ctx.quant,
             method_name=self.name,
+            data_digest=ctx.data_digest,
         )
 
         # Merge adapter into base weights when unquantized so inference adds zero adapter latency.

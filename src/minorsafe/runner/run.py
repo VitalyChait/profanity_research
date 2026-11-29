@@ -8,7 +8,6 @@ import json
 import math
 import os
 from dataclasses import asdict
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -33,9 +32,25 @@ from minorsafe.eval.capability import evaluate_capability_retention
 from minorsafe.eval.evaluate import evaluate_responses_df
 from minorsafe.eval.judge import export_human_annotation_sheet
 from minorsafe.hardware import acquire_run_lock, check_server_exclusivity, visible_gpu_indices
+from minorsafe.methods.artifacts import store_dir
 from minorsafe.methods.base import MethodOutput, RunContext, create_method
 from minorsafe.methods.budget import calibration_order
 from minorsafe.runner.grid import RunSpec, expand_experiment_grid, verify_split_guardrail
+from minorsafe.runner.shards import (
+    archive_primary_scores,
+    capability_ok,
+    check_reuse,
+    evaluator_digest,
+    evaluator_identity,
+    frame_keys,
+    generation_digest,
+    generation_frame,
+    identity_digest,
+    keys_digest,
+    missing_measurements,
+    read_manifest,
+    update_manifest,
+)
 from minorsafe.runner.store import RunStore
 from minorsafe.telemetry import GPUSampler, SmartRunLogger
 from minorsafe.telemetry.cost import gpu_allocation
@@ -240,6 +255,12 @@ def run_experiment(
         split_examples = [e for e in split_examples if any(c in cat_set for c in e.categories)]
     if exp.max_examples:
         split_examples = _stratified_subsample(split_examples, exp.max_examples)
+    if not split_examples:
+        # An empty pool used to "complete" every shard with no rows (R2).
+        raise ValueError(
+            f"Experiment {exp.name!r} selects no examples (split={exp.split!r}, categories={exp.categories}, "
+            f"max_examples={exp.max_examples}); nothing to run."
+        )
 
     calib_ex = calibration_order([e for e in all_examples if e.split == "calib"], seed=13)
     dev_ex = [e for e in dev_all if dev_role(e) == DEV_TUNE] if has_roles else dev_all
@@ -252,8 +273,25 @@ def run_experiment(
     }
     calib_pairs = calibration_order([p for p in all_pairs if p.split == "calib"], seed=13)
 
-    specs = expand_experiment_grid(exp, profile, models)
+    # The exact example x seed set every shard of this experiment must hold (R1, R2).
+    expected_keys = {(e.id, int(s)) for e in split_examples for s in exp.seeds}
+    expected = {"n": len(expected_keys), "keys_digest": keys_digest(expected_keys)}
+    specs = expand_experiment_grid(
+        exp,
+        profile,
+        models,
+        run_identity={
+            "data_digest": data_digest,
+            "eval_digest": eval_digest,
+            "eval_partition": partition["eval_partition"],
+            "example_ids": expected["keys_digest"],
+            "tune_ids": partition["tune_ids_digest"],
+        },
+    )
     exp_runs_dir = (runs_root or (RESULTS_DIR / "runs")) / exp.name
+    # One content-addressed store of trained artifacts shared by every experiment (A2, R3): keys cover
+    # every input, so main_grid, recomposition and subculture_audit reuse one adapter instead of retraining.
+    artifact_store = store_dir(runs_root.parent if runs_root else RESULTS_DIR)
     completed_dirs: list[Path] = []
 
     batch_size = max(1, int(exp.batch_size or profile.batch_size))
@@ -277,24 +315,25 @@ def run_experiment(
     # GPUs this job holds (setup GPU-seconds and per-query gpu_s are billed against the allocation).
     n_alloc_gpus = max(1, profile.num_gpus) if profile.device == "cuda" else 1
 
-    def _write_manifest(rdir: Path, rspec: RunSpec, status: str) -> None:
-        write_json(
-            rdir / "manifest.json",
-            {
-                "run_id": rspec.run_id,
-                "experiment": exp.name,
-                "git_sha": sha,
-                "packages": pkgs,
-                "hardware_profile": profile.name,
-                "data_digest": data_digest,
-                "data_fingerprint": data_fingerprint,
-                "eval_set": exp.eval_set,
-                "eval_digest": eval_digest,
-                **partition,
-                "run_spec": asdict(rspec),
-                "status": status,
-                "updated_at": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
-            },
+    def _write_manifest(rdir: Path, rspec: RunSpec, **states: Any) -> dict[str, Any]:
+        """Refresh the shard manifest; ``states`` sets the generation / evaluation / capability sections."""
+        return update_manifest(
+            rdir,
+            run_id=rspec.run_id,
+            experiment=exp.name,
+            identity=rspec.identity,
+            identity_digest=identity_digest(rspec.identity),
+            expected=expected,
+            git_sha=sha,
+            packages=pkgs,
+            hardware_profile=profile.name,
+            data_digest=data_digest,
+            data_fingerprint=data_fingerprint,
+            eval_set=exp.eval_set,
+            eval_digest=eval_digest,
+            **partition,
+            run_spec=asdict(rspec),
+            **states,
         )
 
     def _run_batch_with_oom_retry(method, chunk: list[Example], age_band_name: str, seed: int, bs: int):
@@ -330,6 +369,25 @@ def run_experiment(
         return outputs, cur_bs
 
     run_records: list[tuple[int, RunSpec, Path, RunStore, bool]] = []
+    not_complete: list[str] = []
+    capability_required = bool(exp.capability_eval)
+
+    def _check_stored_rows(run_dir: Path, rspec: RunSpec, done: set[tuple[str, int]]) -> dict[str, Any]:
+        """R1: verify identity and exact membership before any reuse or manifest update."""
+        manifest = read_manifest(run_dir) or {}
+        why = check_reuse(run_dir, manifest or None, len(done), rspec.identity)
+        if why:
+            raise RuntimeError(
+                f"{why} Resuming would mix two runs in one shard; move the shard aside and re-run."
+            )
+        extra = done - expected_keys
+        if extra:
+            raise RuntimeError(
+                f"Run shard {run_dir} holds {len(extra)} responses outside the requested example x seed set "
+                f"(e.g. {sorted(extra)[:3]}); move the shard aside and re-run it."
+            )
+        check_shard_dataset(run_dir, len(done), data_digest, strict=strict_data, eval_digest=eval_digest)
+        return manifest
 
     try:
         with lock_ctx:
@@ -337,17 +395,22 @@ def run_experiment(
                 run_dir = exp_runs_dir / rspec.run_id
                 store = RunStore(run_dir)
                 done = store.completed_keys()
+                manifest = _check_stored_rows(run_dir, rspec, done)
+                prev_gen = dict(manifest.get("generation") or {})
+                gen_columns: list[str] = list(prev_gen.get("columns") or [])
 
                 gen_spec = models[rspec.generator_alias]
                 todo_by_seed = {s: [ex for ex in split_examples if (ex.id, s) not in done] for s in exp.seeds}
                 pending = any(todo_by_seed.values())
-                need_cap = bool(exp.capability_eval and not (run_dir / "capability.json").exists())
+                need_cap = capability_required and not capability_ok(run_dir)
 
                 if pending or need_cap:
-                    check_shard_dataset(
-                        run_dir, len(done), data_digest, strict=strict_data, eval_digest=eval_digest
+                    _write_manifest(
+                        run_dir,
+                        rspec,
+                        generation={**prev_gen, "status": "running" if pending else prev_gen.get("status")},
+                        capability={"required": capability_required, "present": capability_ok(run_dir)},
                     )
-                    _write_manifest(run_dir, rspec, "running")
                     ctx = RunContext(
                         hardware=profile,
                         generator_spec=gen_spec,
@@ -358,7 +421,8 @@ def run_experiment(
                         calib_examples=calib_ex,
                         dev_examples=dev_ex,
                         quant=rspec.quant,
-                        artifact_dir=exp_runs_dir / "_artifacts",
+                        artifact_dir=artifact_store,
+                        data_digest=data_digest,
                         preloaded_generator=preloaded_generator,
                         temperature=exp.temperature,
                         max_new_tokens=exp.max_new_tokens,
@@ -377,6 +441,7 @@ def run_experiment(
                         setup_tokens=setup_rec.tokens,
                     )
 
+                    generating = pending
                     try:
                         # Discarded warmup queries (plan §2.2) so CUDA/kernel initialisation is not timed.
                         warm = split_examples[: max(0, exp.warmup_queries)]
@@ -398,6 +463,8 @@ def run_experiment(
                                     _output_to_row(out, rspec, gen_spec, seed, ex)
                                     for ex, out in zip(chunk, outputs, strict=True)
                                 ]
+                                for row in rows:
+                                    gen_columns.extend(k for k in row if k not in gen_columns)
                                 store.append_responses(rows)
                                 i += len(chunk)
 
@@ -420,6 +487,7 @@ def run_experiment(
                                     peak_vram_mb=max(finite_vram) if finite_vram else float("nan"),
                                     energy_j=sum(finite_energy) if finite_energy else float("nan"),
                                 )
+                        generating = False
 
                         if need_cap:
                             cap_res = evaluate_capability_retention(
@@ -433,8 +501,19 @@ def run_experiment(
                                 data_dir=base_data_dir,
                             )
                             write_json(run_dir / "capability.json", cap_res)
-                    except BaseException:
-                        _write_manifest(run_dir, rspec, "failed")
+                    except BaseException as exc:
+                        if generating:
+                            _write_manifest(
+                                run_dir,
+                                rspec,
+                                generation={**prev_gen, "status": "failed", "error": repr(exc)},
+                            )
+                        else:
+                            _write_manifest(
+                                run_dir,
+                                rspec,
+                                capability={"required": True, "present": False, "error": repr(exc)},
+                            )
                         raise
                     finally:
                         method.teardown()
@@ -452,6 +531,25 @@ def run_experiment(
                         setup_tokens=int(setup_data.get("total_tokens", 0)),
                     )
 
+                gen_df = store.load_responses()
+                held = set(frame_keys(gen_df))
+                if held != expected_keys or len(held) != len(gen_df):
+                    raise RuntimeError(
+                        f"Run shard {run_dir} holds {len(gen_df)} rows for {len(held)} example x seed keys after "
+                        f"generation, but {len(expected_keys)} were requested."
+                    )
+                _write_manifest(
+                    run_dir,
+                    rspec,
+                    generation={
+                        "status": "complete",
+                        "n_rows": len(gen_df),
+                        "keys_digest": keys_digest(held),
+                        "digest": generation_digest(gen_df),
+                        "columns": gen_columns or list(gen_df.columns),
+                    },
+                    capability={"required": capability_required, "present": capability_ok(run_dir)},
+                )
                 run_records.append((run_idx, rspec, run_dir, store, pending))
 
             # Evaluate M0a baseline shards first so bertscore_f1_m0 and ppl_delta_pct compare against M0a.
@@ -460,14 +558,35 @@ def run_experiment(
                 key=lambda item: (0 if item[1].method_spec.name == "m0a_raw" else 1, item[0]),
             )
             m0_dfs: list[pd.DataFrame] = []
-            for run_idx, rspec, run_dir, store, pending in ordered_eval:
+            for run_idx, rspec, run_dir, store, _pending in ordered_eval:
+                manifest = read_manifest(run_dir) or {}
                 df = store.load_responses()
+                gen_digest = manifest["generation"]["digest"]
                 age_band = age_bands[rspec.age_band]
-                needs_eval = "success" not in df.columns or bool(df["success"].isna().any())
-                if exp.evaluate and not df.empty and (pending or needs_eval):
+                evaluator = evaluator_identity(
+                    profile.eval,
+                    target_fk_grade=age_band.target_fk_grade,
+                    device=profile.device,
+                    models=models,
+                )
+                ev_digest = evaluator_digest(evaluator)
+                prev_ev = dict(manifest.get("evaluation") or {})
+                prev_valid = prev_ev.get("status") == "complete" and prev_ev.get("input_digest") == gen_digest
+                if not exp.evaluate:
+                    evaluation = prev_ev if prev_valid else {"status": "not_requested"}
+                elif (
+                    prev_valid
+                    and prev_ev.get("evaluator_digest") == ev_digest
+                    and not missing_measurements(df, evaluator)
+                ):
+                    evaluation = prev_ev
+                else:
+                    if prev_ev.get("evaluator_digest") not in (None, ev_digest):
+                        # Another evaluator scored this shard before: keep its scores as a version (R4).
+                        archive_primary_scores(run_dir, manifest)
                     baseline_m0_df = pd.concat(m0_dfs, ignore_index=True) if m0_dfs else None
                     df = evaluate_responses_df(
-                        df,
+                        generation_frame(df, manifest),
                         eval_settings=profile.eval,
                         target_fk_grade=age_band.target_fk_grade,
                         models=models,
@@ -477,6 +596,15 @@ def run_experiment(
                         baseline_m0_df=baseline_m0_df,
                     )
                     store.save_responses(df)
+                    missing = missing_measurements(df, evaluator)
+                    evaluation = {
+                        "status": "incomplete" if missing else "complete",
+                        "evaluator": evaluator,
+                        "evaluator_digest": ev_digest,
+                        "input_digest": gen_digest,
+                        "missing": missing,
+                        "scored_at": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
+                    }
 
                 if rspec.method_spec.name == "m0a_raw" and not df.empty:
                     m0_dfs.append(df)
@@ -487,8 +615,22 @@ def run_experiment(
                 smart_log.finish_run(
                     run_idx=run_idx, run_id=rspec.run_id, n_rows=len(df), success_mean=succ_mean
                 )
-                _write_manifest(run_dir, rspec, "completed")
-                completed_dirs.append(run_dir)
+                manifest = _write_manifest(
+                    run_dir,
+                    rspec,
+                    evaluation=evaluation,
+                    capability={"required": capability_required, "present": capability_ok(run_dir)},
+                )
+                if manifest["status"] in ("completed", "generated"):
+                    completed_dirs.append(run_dir)
+                else:
+                    detail = "; ".join(evaluation.get("missing") or []) or manifest["status"]
+                    not_complete.append(f"{rspec.run_id}: {detail}")
+            if not_complete:
+                raise RuntimeError(
+                    f"{len(not_complete)} shard(s) of {exp.name!r} are not complete and will not be admitted "
+                    "to analysis: " + " | ".join(not_complete)
+                )
     except BaseException as exc:
         smart_log.fail_experiment(exc, completed_runs=len(completed_dirs))
         raise
@@ -499,10 +641,8 @@ def run_experiment(
 
 def run_smoke_pipeline(work_dir: Path, max_examples: int = 6) -> pd.DataFrame:
     """Fast, offline CPU smoke pipeline exercising data -> methods -> eval -> analysis."""
-    from minorsafe.analysis.aggregate import aggregate_experiment_results
-    from minorsafe.analysis.plots import generate_all_figures
-    from minorsafe.analysis.report import generate_executive_report
-    from minorsafe.analysis.tables import generate_all_tables
+    from minorsafe.analysis.pipeline import run_analysis
+    from minorsafe.runner.shards import concat_frames, load_shards
     from minorsafe.testing import DummyCausalLM, DummyTokenizer
 
     work_dir = Path(work_dir)
@@ -527,14 +667,9 @@ def run_smoke_pipeline(work_dir: Path, max_examples: int = 6) -> pd.DataFrame:
         preloaded_generator=(lm, tok),
     )
 
-    all_dfs = [
-        pd.read_parquet(d / "responses.parquet") for d in run_dirs if (d / "responses.parquet").exists()
-    ]
-    combined_df = pd.concat(all_dfs, ignore_index=True) if all_dfs else pd.DataFrame()
-    export_human_annotation_sheet(combined_df, n=150, out_path=results_dir / "human_eval_150.csv")
-
-    summary_df = aggregate_experiment_results(runs_dir / "smoke", results_dir)
-    generate_all_figures(summary_df, results_dir / "figures")
-    generate_all_tables(summary_df, results_dir / "tables", responses_df=combined_df)
-    generate_executive_report(summary_df, results_dir, responses_df=combined_df)
-    return summary_df
+    admitted, rejected = load_shards(runs_dir / "smoke")
+    if rejected or len(admitted) != len(run_dirs):
+        raise RuntimeError(f"Smoke shards failed validation: {[(c.run_id, c.reasons) for c in rejected]}")
+    export_human_annotation_sheet(concat_frames(admitted), n=150, out_path=results_dir / "human_eval_150.csv")
+    run_analysis(runs_dir / "smoke", results_dir, strict=True)
+    return pd.read_parquet(results_dir / "summary.parquet")

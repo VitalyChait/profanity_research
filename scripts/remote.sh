@@ -19,13 +19,16 @@ set -euo pipefail
 #                                Sync and execute a phase via scripts/run_phase.sh (optionally in tmux/nohup)
 #   stop                         Stop MinorSafe tmux sessions/processes running inside REMOTE_DIR and clear locks
 #                                (other folders' runs and unrelated vLLM workers are never touched)
-#   reset [--keep-data]          Stop remote jobs and wipe stale runs/tomography/pilot (and data/processed)
+#   reset [--wipe-data]          Stop remote jobs and wipe stale runs/tomography/pilot. data/processed (the frozen
+#                                corpus) and results/artifacts are kept unless --wipe-data is given
 #
 # Safety rules live in scripts/remote_lib.sh (O2): path validation, the .minorsafe_project marker,
 # owned-process matching and the duplicate-launch check.
 #   status                       Show remote live status, autopilot state, GPU utilization, and log tail
 #   logs                         Stream remote results/logs/latest.log
 #   pull                         Rsync results/ back from the remote server (excluding weights)
+#   pull-data                    Copy the remote corpus (data/processed: parquets + build_meta.json) to local
+#                                data/processed, so the frozen corpus also exists off the server
 #
 # Set DRY_RUN=1 to print commands without connecting to the server.
 
@@ -34,7 +37,7 @@ cd "${REPO_ROOT}"
 
 SUBCMD="${1:-}"
 if [[ -z "${SUBCMD}" ]]; then
-    echo "Usage: bash scripts/remote.sh {check|setup-ssh-key|sync|setup|preflight|run|status|logs|pull} ..." >&2
+    echo "Usage: bash scripts/remote.sh {check|setup-ssh-key|sync|setup|preflight|run|status|logs|pull|pull-data} ..." >&2
     exit 1
 fi
 shift
@@ -527,13 +530,16 @@ EOF
         ;;
 
     reset)
-        KEEP_DATA=0
+        # The corpus is frozen (issues_found.md §6 step 2): a rebuild costs ~40 GPU minutes and samples a
+        # different corpus, so reset keeps data/processed unless --wipe-data asks otherwise.
+        KEEP_DATA=1
         while [[ $# -gt 0 ]]; do
             case "$1" in
-                --keep-data) KEEP_DATA=1 ;;
+                --keep-data) KEEP_DATA=1 ;;  # the default; still accepted
+                --wipe-data) KEEP_DATA=0 ;;
                 *)
                     echo "Unknown reset option: $1" >&2
-                    echo "Usage: bash scripts/remote.sh reset [--keep-data]" >&2
+                    echo "Usage: bash scripts/remote.sh reset [--wipe-data]" >&2
                     exit 1
                     ;;
             esac
@@ -542,9 +548,13 @@ EOF
         # Nothing is stopped or deleted unless REMOTE_DIR already carries the project marker (O2).
         RESET_CMD="${REMOTE_LIB}"$'\n'"ms_project_guard '${REMOTE_DIR}' require || exit 3"
         RESET_CMD+=$'\n'"set +e"$'\n'"ms_stop '${REMOTE_DIR}'"
-        RESET_CMD+=$'\n'"rm -rf '${REMOTE_DIR}/results/runs' '${REMOTE_DIR}/results/tomography' '${REMOTE_DIR}/results/pilot_archive' '${REMOTE_DIR}/results/REPORT.md' '${REMOTE_DIR}/results/cost_table.csv' '${REMOTE_DIR}/results/summary.parquet' '${REMOTE_DIR}/results/figures' '${REMOTE_DIR}/results/tables'"
+        RESET_CMD+=$'\n'"rm -rf '${REMOTE_DIR}/results/runs' '${REMOTE_DIR}/results/tomography' '${REMOTE_DIR}/results/pilot_archive' '${REMOTE_DIR}/results/REPORT.md' '${REMOTE_DIR}/results/cost_table.csv' '${REMOTE_DIR}/results/summary.parquet' '${REMOTE_DIR}/results/figures' '${REMOTE_DIR}/results/tables' '${REMOTE_DIR}/results/shard_admission.csv' '${REMOTE_DIR}/results/analysis_status.json' '${REMOTE_DIR}/results/analysis_manifest.json' '${REMOTE_DIR}/results/pseudo_profanity_summary.csv' '${REMOTE_DIR}/results/obfuscation_by_transform.csv'"
+        # results/artifacts (the shared trained-artifact store, A2) is kept: its keys cover every input (R3).
         if [[ "${KEEP_DATA}" == "0" ]]; then
             RESET_CMD+=$'\n'"rm -rf '${REMOTE_DIR}/data/processed' '${REMOTE_DIR}/results/data_card.md' '${REMOTE_DIR}/results/data_synth_setup.json'"
+            RESET_CMD+=$'\n'"echo '[remote] --wipe-data: deleted data/processed; the next data phase rebuilds the corpus.'"
+        else
+            RESET_CMD+=$'\n'"echo '[remote] Kept data/processed (the corpus); pass --wipe-data to delete it.'"
         fi
         RESET_CMD+=$'\n'"echo '[remote] Cleared stale remote experiment artifacts (logs and HF cache preserved).'"
         run_ssh "${RESET_CMD}"
@@ -575,6 +585,25 @@ EOF
         fi
         check_vpn_reachable
         "${cmd[@]}"
+        ;;
+
+    pull-data)
+        # The corpus files only; results/data_card.md and data_synth_setup.json come with `pull`.
+        mkdir -p "${REPO_ROOT}/data/processed"
+        cmd=(
+            "${AUTH_PREFIX[@]}" rsync -avz
+            -e "${RSYNC_SSH}"
+            "${REMOTE_TARGET}:${REMOTE_DIR}/data/processed/" "${REPO_ROOT}/data/processed/"
+        )
+        if [[ "${DRY_RUN:-0}" == "1" ]]; then
+            printf '[remote] DRY_RUN: '
+            printf '%q ' "${cmd[@]}"
+            echo
+            exit 0
+        fi
+        check_vpn_reachable
+        "${cmd[@]}"
+        echo "[remote] Corpus copied to ${REPO_ROOT}/data/processed (check it with: .venv/bin/python -m minorsafe.cli data status)."
         ;;
 
     gpu-test)
@@ -688,7 +717,7 @@ EOF
 
     *)
         echo "Unknown subcommand: ${SUBCMD}" >&2
-        echo "Valid subcommands: info check users setup-ssh-key sync setup preflight gpu-test test-all autopilot run stop reset status logs pull" >&2
+        echo "Valid subcommands: info check users setup-ssh-key sync setup preflight gpu-test test-all autopilot run stop reset status logs pull pull-data" >&2
         exit 1
         ;;
 esac

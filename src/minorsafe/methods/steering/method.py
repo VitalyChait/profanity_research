@@ -17,6 +17,7 @@ from minorsafe.methods.steering.extract import (
     apply_target_offset,
     extract_or_load_directions,
     load_steering_artifact,
+    steering_identity,
     steering_setup_key,
 )
 from minorsafe.methods.steering.hooks import ResidualSteeringHook
@@ -78,6 +79,7 @@ class SteeringResponseMethod(ResponseMethod):
                 n_calib=n_calib,
                 quant=ctx.quant,
                 artifact_dir=ctx.artifact_dir,
+                data_digest=ctx.data_digest,
             )
             rel_depth = float(swept_best.get("layer_rel_depth", rel_depth))
             self.alpha = float(swept_best.get("alpha", self.alpha))
@@ -111,6 +113,19 @@ class SteeringResponseMethod(ResponseMethod):
 
         if self.vector_source_quant == "bf16" and ctx.quant != "bf16" and ctx.preloaded_generator is None:
             # Transferred BF16 steering vectors onto a quantized model (H10 / quant_grid.yaml)
+            bf16_identity = steering_identity(
+                model_spec=ctx.generator_spec,
+                quant="bf16",
+                device=ctx.hardware.device,
+                estimator=self.estimator,
+                pooling=self.pooling,
+                layer_indices=[target_layer],
+                n_calib=n_calib,
+                concepts=self.concepts,
+                orthogonal_concept=self.orthogonal_concept,
+                pairs=ctx.calib_pairs,
+                data_digest=ctx.data_digest,
+            )
             bf16_key = steering_setup_key(
                 ctx.generator_spec.alias,
                 "bf16",
@@ -120,8 +135,13 @@ class SteeringResponseMethod(ResponseMethod):
                 n_calib,
                 self.concepts,
                 self.orthogonal_concept,
+                bf16_identity,
             )
-            cached = load_steering_artifact(ctx.artifact_dir, bf16_key) if ctx.artifact_dir else None
+            cached = (
+                load_steering_artifact(ctx.artifact_dir, bf16_key, bf16_identity)
+                if ctx.artifact_dir
+                else None
+            )
             if cached is not None:
                 directions, rep = cached
                 # The artifact stores s_l for its extraction-time offset; re-target to this run's offset.
@@ -147,6 +167,8 @@ class SteeringResponseMethod(ResponseMethod):
                 pooling=self.pooling,
                 target_offset_sigma=self.target_offset_sigma,
                 n_calib=n_calib,
+                model_spec=ctx.generator_spec,
+                data_digest=ctx.data_digest,
             )
 
         rep.method = self.name
@@ -190,6 +212,8 @@ class SteeringResponseMethod(ResponseMethod):
                 pooling=self.pooling,
                 target_offset_sigma=self.target_offset_sigma,
                 n_calib=n_calib,
+                model_spec=ctx.generator_spec,
+                data_digest=ctx.data_digest,
             )
         finally:
             del bf16_model, bf16_tok

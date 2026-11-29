@@ -12,6 +12,13 @@ from torch.utils.data import DataLoader, Dataset
 from minorsafe.config import ModelSpec
 from minorsafe.data.schema import ContrastivePair
 from minorsafe.generation import format_chat
+from minorsafe.methods.artifacts import (
+    artifact_identity,
+    identity_matches,
+    identity_suffix,
+    item_ids,
+    write_identity,
+)
 from minorsafe.methods.budget import calib_budget_record, select_pairs
 from minorsafe.telemetry.cost import SetupReport
 from minorsafe.utils import get_logger, read_json, seed_everything, stable_hash, write_json
@@ -104,8 +111,13 @@ def lora_setup_key(
     lr: float,
     batch_size: int,
     seed: int,
+    identity: dict | None = None,
 ) -> str:
-    """Adapter cache key: every training input that changes the adapter, so no config reuses another's."""
+    """Adapter cache key: every training input that changes the adapter, so no config reuses another's.
+
+    ``identity`` (``methods.artifacts.artifact_identity``) adds the checkpoint, resolved dtype, ordered
+    training pairs, data digest and code version (R3).
+    """
     cfg_hash = stable_hash(
         {
             "concepts": sorted(set(concepts)) if concepts else None,
@@ -117,7 +129,7 @@ def lora_setup_key(
         },
         length=8,
     )
-    return f"lora_{model_alias}_{quant}_N{n_calib}_r{r}_ep{epochs}_{cfg_hash}"
+    return f"lora_{model_alias}_{quant}_N{n_calib}_r{r}_ep{epochs}_{cfg_hash}{identity_suffix(identity)}"
 
 
 def train_lora_adapter(
@@ -138,6 +150,7 @@ def train_lora_adapter(
     quant: str = "bf16",
     seed: int = 13,
     method_name: str = "m2_lora",
+    data_digest: str | None = None,
 ) -> tuple[Any, SetupReport]:
     """Train (or load cached) PEFT LoRA/QLoRA adapter on positive safe contrastive completions."""
     seed_everything(seed)
@@ -155,6 +168,26 @@ def train_lora_adapter(
             budget["calib_pairs_by_concept"],
         )
 
+    identity = artifact_identity(
+        "lora",
+        model_spec=gen_spec,
+        quant=quant,
+        device=next(model.parameters()).device.type,
+        params={
+            "concepts": target,
+            "n_calib": n_calib,
+            "r": r,
+            "lora_alpha": lora_alpha,
+            "lora_dropout": lora_dropout,
+            "lr": lr,
+            "epochs": epochs,
+            "batch_size": batch_size,
+            "seed": seed,
+        },
+        inputs=item_ids(filtered),
+        data_digest=data_digest,
+        code_modules=("minorsafe.methods.lora.train",),
+    )
     setup_key = lora_setup_key(
         gen_spec.alias,
         quant=quant,
@@ -167,11 +200,16 @@ def train_lora_adapter(
         lr=lr,
         batch_size=batch_size,
         seed=seed,
+        identity=identity,
     )
     adapter_dir = Path(artifact_dir) / setup_key
     meta_path = adapter_dir / "lora_meta.json"
 
-    if meta_path.exists() and (adapter_dir / "adapter_config.json").exists():
+    if (
+        meta_path.exists()
+        and (adapter_dir / "adapter_config.json").exists()
+        and identity_matches(adapter_dir, identity)
+    ):
         meta = read_json(meta_path)
         rep = SetupReport.from_dict(meta["setup"])
         rep.method = method_name
@@ -248,4 +286,5 @@ def train_lora_adapter(
             "setup": rep.to_dict(),
         },
     )
+    write_identity(adapter_dir, identity)
     return peft_model, rep

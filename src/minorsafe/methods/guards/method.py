@@ -170,6 +170,7 @@ class GuardResponseMethod(ResponseMethod):
                 device=ctx.hardware.device,
                 quant=ctx.quant,
                 method_name=self.name,
+                data_digest=ctx.data_digest,
             )
             self.threshold = self._enc_guard.threshold
         elif self.guard_arch == "decoder":

@@ -36,7 +36,7 @@ def test_clustered_bootstrap_ci_and_holm_correction():
     assert adj[0] <= adj[1] <= adj[2]
 
 
-def test_aggregate_plots_tables_and_report_pipeline(tmp_path: Path):
+def test_aggregate_plots_tables_and_report_pipeline(tmp_path: Path, seal_shard):
     # Create synthetic run shards for M0a, M0b, M1-Enc, M1-Dec, M2-LoRA, M3-StTP, M3-Ortho
     runs_dir = tmp_path / "runs" / "smoke"
     methods = [
@@ -123,6 +123,7 @@ def test_aggregate_plots_tables_and_report_pipeline(tmp_path: Path):
                 }
             )
         pd.DataFrame(rows).to_parquet(rdir / "responses.parquet", index=False)
+        seal_shard(rdir)
         from minorsafe.utils import write_json
 
         write_json(

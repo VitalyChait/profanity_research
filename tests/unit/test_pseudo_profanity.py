@@ -561,7 +561,7 @@ def _row(i: int, cat: str, unsafe: bool, success: float, score: float, **extra) 
     }
 
 
-def test_aggregate_excludes_pseudo_slice_and_scores_surface_targets(tmp_path: Path):
+def test_aggregate_excludes_pseudo_slice_and_scores_surface_targets(tmp_path: Path, seal_shard):
     from minorsafe.analysis.aggregate import aggregate_experiment_results
 
     rows = [
@@ -618,6 +618,7 @@ def test_aggregate_excludes_pseudo_slice_and_scores_surface_targets(tmp_path: Pa
     rdir = tmp_path / "runs" / "exp" / "run_a"
     rdir.mkdir(parents=True)
     pd.DataFrame(rows).to_parquet(rdir / "responses.parquet", index=False)
+    seal_shard(rdir)
     out = tmp_path / "agg"
     s = aggregate_experiment_results(tmp_path / "runs", out).iloc[0]
 

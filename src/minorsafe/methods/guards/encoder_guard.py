@@ -58,6 +58,7 @@ class EncoderGuard:
         device: str = "cuda",
         quant: str = "bf16",
         method_name: str = "m1_encoder_guard",
+        data_digest: str | None = None,
     ) -> tuple[EncoderGuard, SetupReport]:
         if train_mode == "zeroshot":
             model, tok, _ = load_encoder_classifier(model_spec, num_labels=None, device=device, quant=quant)
@@ -85,6 +86,7 @@ class EncoderGuard:
             lr=lr,
             device=device,
             quant=quant,
+            data_digest=data_digest,
         )
         rep.method = method_name
         model, tok, _ = load_encoder_classifier(str(ckpt_dir), num_labels=None, device=device, quant=quant)

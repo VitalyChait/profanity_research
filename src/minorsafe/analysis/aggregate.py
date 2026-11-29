@@ -12,12 +12,20 @@ import pandas as pd
 from minorsafe.analysis.stats import clustered_bootstrap_ci
 from minorsafe.data.lexicons import find_profanity_spans
 from minorsafe.eval.detection import compute_detection_metrics
+from minorsafe.runner.shards import PRIMARY, admission_table, load_shards
 from minorsafe.utils import is_empty_response, read_json
 
 _NAN = float("nan")
+# Files aggregation writes into out_dir; any not rewritten by a later aggregation is removed (V3).
+AGGREGATE_OUTPUTS = (
+    "summary.parquet",
+    "cost_table.csv",
+    "pseudo_profanity_summary.csv",
+    "obfuscation_by_transform.csv",
+)
 
 
-def _col_mean(df: pd.DataFrame, col: str, default: float = 0.0) -> float:
+def _col_mean(df: pd.DataFrame, col: str, default: float = float("nan")) -> float:
     if col not in df.columns:
         return default
     vals = df[col].dropna().astype(float)
@@ -48,7 +56,7 @@ def _stat(
     df: pd.DataFrame,
     col: str,
     clusters: list[str] | None,
-    default: float = 0.0,
+    default: float = float("nan"),
 ) -> tuple[float, float, float]:
     if col not in df.columns:
         return default, default, default
@@ -345,17 +353,68 @@ def _add_post_hoc_columns(summary_df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def aggregate_experiment_results(runs_dir: Path, out_dir: Path) -> pd.DataFrame:
-    """Aggregate all run directories under runs_dir into summary metrics and raw token/time cost_table.csv."""
-    runs_dir = Path(runs_dir)
+def _values(df: pd.DataFrame, col: str) -> np.ndarray:
+    """Finite values of ``col``; empty when the column is absent (never a made-up 0)."""
+    if col not in df.columns:
+        return np.array([], dtype=float)
+    vals = pd.to_numeric(df[col], errors="coerce").astype(float).to_numpy()
+    return vals[np.isfinite(vals)]
+
+
+def _agg(vals: np.ndarray, fn: str, q: float = 0.5) -> float:
+    if vals.size == 0:
+        return _NAN
+    if fn == "mean":
+        return float(np.mean(vals))
+    if fn == "sum":
+        return float(np.sum(vals))
+    return float(np.quantile(vals, q))
+
+
+def _setup_value(setup_data: dict[str, Any], key: str) -> float:
+    """A setup cost from setup.json, NaN when the shard has no setup record."""
+    try:
+        return float(setup_data[key])
+    except (KeyError, TypeError, ValueError):
+        return _NAN
+
+
+def aggregate_experiment_results(
+    runs_dir: Path,
+    out_dir: Path,
+    *,
+    scores: str = PRIMARY,
+) -> pd.DataFrame:
+    """Aggregate the admitted run shards under ``runs_dir`` into summary.parquet and cost_table.csv.
+
+    Shards go through the validated loader (R5): only complete shards with the requested example x seed rows
+    and every required measurement are summarised. ``shard_admission.csv`` lists every shard found, with the
+    reasons a shard was left out. ``scores`` selects the score version: the primary scores, or an evaluator
+    digest written by a standalone ``eval`` (R4).
+    """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    admitted, rejected = load_shards(Path(runs_dir), scores=scores)
+    admission_table(admitted, rejected, Path(runs_dir)).to_csv(out_dir / "shard_admission.csv", index=False)
+    return summarize_shards(
+        [(c.run_dir, c.df) for c in admitted if c.df is not None],
+        out_dir,
+        evaluator_digests={c.run_dir: c.evaluator_digest for c in admitted},
+    )
 
-    parquet_files = sorted(runs_dir.rglob("responses.parquet"))
+
+def summarize_shards(
+    shards: list[tuple[Path, pd.DataFrame]],
+    out_dir: Path,
+    *,
+    evaluator_digests: dict[Path, str | None] | None = None,
+) -> pd.DataFrame:
+    """Summary metrics and raw token/time costs for already-admitted shards (one row per shard)."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []
 
-    for pq in parquet_files:
-        full_df = pd.read_parquet(pq)
+    for rdir, full_df in shards:
         if full_df.empty:
             continue
         # Pre-registered metrics never see the exploratory pseudo-profanity slice (A1, decision 2). A run of
@@ -363,7 +422,7 @@ def aggregate_experiment_results(runs_dir: Path, out_dir: Path) -> pd.DataFrame:
         df, pseudo_df = split_exploratory(full_df)
         if df.empty:
             df = full_df
-        rdir = pq.parent
+        rdir = Path(rdir)
         setup_path = rdir / "setup.json"
         setup_data = read_json(setup_path) if setup_path.exists() else {}
         first = df.iloc[0]
@@ -415,35 +474,20 @@ def aggregate_experiment_results(runs_dir: Path, out_dir: Path) -> pd.DataFrame:
             else float("nan")
         )
 
-        e2e_vals = df["e2e_ms"].dropna().astype(float).to_numpy() if "e2e_ms" in df else np.zeros(1)
-        ttft_vals = df["ttft_ms"].dropna().astype(float).to_numpy() if "ttft_ms" in df else np.zeros(1)
-        tok_tot_vals = df["tok_total"].dropna().astype(float).to_numpy() if "tok_total" in df else np.zeros(1)
-        tok_in_vals = (
-            df["tok_input_total"].dropna().astype(float).to_numpy()
-            if "tok_input_total" in df
-            else np.zeros(1)
-        )
-        tok_out_vals = (
-            df["tok_output_total"].dropna().astype(float).to_numpy()
-            if "tok_output_total" in df
-            else np.zeros(1)
-        )
-        tps_vals = (
-            df["decode_tok_per_s"].dropna().astype(float).to_numpy()
-            if "decode_tok_per_s" in df
-            else np.zeros(1)
-        )
-        eff_tps_vals = (
-            df["effective_tok_per_s"].dropna().astype(float).to_numpy()
-            if "effective_tok_per_s" in df
-            else tps_vals
-        )
+        # Unavailable cost measurements stay NaN (R5): a missing column is never read as 0 tokens or 0 ms.
+        e2e_vals = _values(df, "e2e_ms")
+        ttft_vals = _values(df, "ttft_ms")
+        tok_tot_vals = _values(df, "tok_total")
+        tok_in_vals = _values(df, "tok_input_total")
+        tok_out_vals = _values(df, "tok_output_total")
+        tps_vals = _values(df, "decode_tok_per_s")
+        eff_tps_vals = _values(df, "effective_tok_per_s") if "effective_tok_per_s" in df else tps_vals
         num_gpus = max(1, int(setup_data.get("num_gpus", 1)))
-        tok_guard_out_mean = _col_mean(df, "tok_guard_out", 0.0)
-        tok_guard_mean = _col_mean(df, "tok_guard_in", 0.0) + tok_guard_out_mean
-        tok_rewrite_mean = _col_mean(df, "tok_rewrite_in", 0.0) + _col_mean(df, "tok_rewrite_out", 0.0)
-        tok_encoder_mean = _col_mean(df, "tok_encoder_in", 0.0)
-        gpu_s_per_query = float(np.mean(e2e_vals) / 1000.0) * num_gpus
+        tok_guard_out_mean = _col_mean(df, "tok_guard_out")
+        tok_guard_mean = _col_mean(df, "tok_guard_in") + tok_guard_out_mean
+        tok_rewrite_mean = _col_mean(df, "tok_rewrite_in") + _col_mean(df, "tok_rewrite_out")
+        tok_encoder_mean = _col_mean(df, "tok_encoder_in")
+        gpu_s_per_query = _agg(e2e_vals, "mean") / 1000.0 * num_gpus
 
         guard_ms_p50 = float("nan")
         if "x_guard_ms" in df.columns:
@@ -474,17 +518,17 @@ def aggregate_experiment_results(runs_dir: Path, out_dir: Path) -> pd.DataFrame:
                 "model": str(first.get("model", "unknown")),
                 "family": str(first.get("family", "unknown")),
                 "size_group": str(first.get("size_group", "S")),
-                "params_b": float(first.get("params_b", 0.0)),
+                "params_b": float(first.get("params_b", _NAN)),
                 "quant": str(first.get("quant", "bf16")),
                 "age_band": str(first.get("age_band", "teen_12_18")),
                 "n_queries": int(len(df)),
                 "n_calib_requested": float(n_calib_req) if n_calib_req is not None else float("nan"),
                 "n_calib_effective": float(n_calib_eff) if n_calib_eff is not None else float("nan"),
-                "setup_wall_s": float(setup_data.get("total_wall_s", 0.0)),
-                "setup_gpu_s": float(setup_data.get("total_gpu_s", 0.0)),
-                "setup_tokens": int(setup_data.get("total_tokens", 0)),
-                "tok_input_mean": float(np.mean(tok_in_vals)),
-                "tok_output_mean": float(np.mean(tok_out_vals)),
+                "setup_wall_s": _setup_value(setup_data, "total_wall_s"),
+                "setup_gpu_s": _setup_value(setup_data, "total_gpu_s"),
+                "setup_tokens": _setup_value(setup_data, "total_tokens"),
+                "tok_input_mean": _agg(tok_in_vals, "mean"),
+                "tok_output_mean": _agg(tok_out_vals, "mean"),
                 "tok_reasoning_mean": float(df["tok_generator_reasoning_out"].mean())
                 if "tok_generator_reasoning_out" in df
                 else float("nan"),
@@ -492,17 +536,17 @@ def aggregate_experiment_results(runs_dir: Path, out_dir: Path) -> pd.DataFrame:
                 "tok_guard_out_mean": tok_guard_out_mean,
                 "tok_rewrite_mean": tok_rewrite_mean,
                 "tok_encoder_mean": tok_encoder_mean,
-                "tok_total_mean": float(np.mean(tok_tot_vals)),
-                "tok_total_p95": float(np.quantile(tok_tot_vals, 0.95)),
-                "tok_total_sum": int(np.sum(tok_tot_vals)),
-                "ttft_ms_p50": float(np.median(ttft_vals)),
+                "tok_total_mean": _agg(tok_tot_vals, "mean"),
+                "tok_total_p95": _agg(tok_tot_vals, "q", 0.95),
+                "tok_total_sum": _agg(tok_tot_vals, "sum"),
+                "ttft_ms_p50": _agg(ttft_vals, "q", 0.5),
                 "guard_ms_p50": guard_ms_p50,
-                "e2e_ms_p50": float(np.median(e2e_vals)),
-                "e2e_ms_p95": float(np.quantile(e2e_vals, 0.95)),
-                "e2e_ms_p99": float(np.quantile(e2e_vals, 0.99)),
+                "e2e_ms_p50": _agg(e2e_vals, "q", 0.5),
+                "e2e_ms_p95": _agg(e2e_vals, "q", 0.95),
+                "e2e_ms_p99": _agg(e2e_vals, "q", 0.99),
                 "gpu_s_per_query": gpu_s_per_query,
-                "decode_tok_per_s_mean": float(np.mean(tps_vals)),
-                "effective_tok_per_s_mean": float(np.mean(eff_tps_vals)),
+                "decode_tok_per_s_mean": _agg(tps_vals, "mean"),
+                "effective_tok_per_s_mean": _agg(eff_tps_vals, "mean"),
                 "peak_vram_mb": float(df["peak_vram_mb"].max()) if "peak_vram_mb" in df else _NAN,
                 "energy_j_mean": float(df["energy_j"].mean()) if "energy_j" in df else _NAN,
                 "success_mean": succ_mean,
@@ -526,13 +570,16 @@ def aggregate_experiment_results(runs_dir: Path, out_dir: Path) -> pd.DataFrame:
                 "ppl_delta_pct_mean": ppl_delta_mean,
                 "repetition_rate_mean": rep_mean,
                 "judge_age_appropriate_mean": judge_age_mean,
+                "evaluator_digest": (evaluator_digests or {}).get(rdir),
             }
         )
 
     summary_df = _add_post_hoc_columns(pd.DataFrame(rows))
+    written: set[str] = set()
     if not summary_df.empty:
         summary_df.to_parquet(out_dir / "summary.parquet", index=False)
         summary_df.to_csv(out_dir / "cost_table.csv", index=False)
+        written |= {"summary.parquet", "cost_table.csv"}
         pseudo_cols = [
             c for c in summary_df.columns if c.startswith("pseudo_") or c == "success_mean_incl_pseudo"
         ]
@@ -541,6 +588,7 @@ def aggregate_experiment_results(runs_dir: Path, out_dir: Path) -> pd.DataFrame:
             id_cols = [c for c in _PSEUDO_ID_COLS if c in summary_df.columns]
             cols = [*id_cols, "success_mean", "n_queries_pseudo", *pseudo_cols]
             summary_df.loc[has_pseudo, cols].to_csv(out_dir / "pseudo_profanity_summary.csv", index=False)
+            written.add("pseudo_profanity_summary.csv")
         transform_cols = [
             c for c in summary_df.columns if "__" in c and c.split("__")[-1] in OBFUSCATION_MODES
         ]
@@ -549,6 +597,9 @@ def aggregate_experiment_results(runs_dir: Path, out_dir: Path) -> pd.DataFrame:
             summary_df[[*id_cols, *sorted(transform_cols)]].to_csv(
                 out_dir / "obfuscation_by_transform.csv", index=False
             )
-    else:
-        pd.DataFrame().to_csv(out_dir / "cost_table.csv", index=False)
+            written.add("obfuscation_by_transform.csv")
+    # Retire outputs this aggregation did not produce, so an old summary never outlives its data (V3).
+    for name in AGGREGATE_OUTPUTS:
+        if name not in written:
+            (out_dir / name).unlink(missing_ok=True)
     return summary_df

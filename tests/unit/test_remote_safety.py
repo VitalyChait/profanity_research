@@ -247,3 +247,25 @@ def test_tmux_sessions_are_matched_by_folder_and_never_duplicated(tmp_path: Path
     finally:
         for name in (mine, theirs):
             subprocess.run(["tmux", "kill-session", "-t", f"={name}"], capture_output=True)
+
+
+def test_reset_keeps_the_frozen_corpus_unless_asked_to_wipe_it(tmp_path: Path):
+    """The corpus is frozen: a plain reset must never delete data/processed (or the shared artifact store)."""
+    for args in (("reset",), ("reset", "--keep-data")):
+        r = _remote_sh(tmp_path, *args)
+        assert r.returncode == 0, r.stderr
+        assert "results/runs" in r.stdout
+        assert "data/processed" not in r.stdout.replace("Kept data/processed", "")
+        assert "results/artifacts" not in r.stdout
+
+    r = _remote_sh(tmp_path, "reset", "--wipe-data")
+    assert r.returncode == 0, r.stderr
+    assert "rm -rf" in r.stdout and "/data/processed" in r.stdout and "--wipe-data: deleted" in r.stdout
+    assert _remote_sh(tmp_path, "reset", "--bogus").returncode == 1
+
+
+def test_pull_data_copies_the_remote_corpus_locally(tmp_path: Path):
+    r = _remote_sh(tmp_path, "pull-data")
+    assert r.returncode == 0, r.stderr
+    assert "rsync" in r.stdout and "/home/tester/profanity_research/data/processed/" in r.stdout
+    assert "--delete" not in r.stdout

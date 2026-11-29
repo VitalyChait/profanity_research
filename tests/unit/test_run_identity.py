@@ -1,0 +1,216 @@
+"""AC-4: run identity (R1), completion state (R2), score versions (R4), validated shards (R5), empty study (V3)."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pandas as pd
+import pytest
+from typer.testing import CliRunner
+
+from minorsafe.config import load_experiment, load_hardware, load_models
+from minorsafe.data.build import build_dataset
+from minorsafe.runner import shards as sh
+from minorsafe.runner.grid import expand_experiment_grid
+from minorsafe.runner.run import run_experiment
+from minorsafe.testing import DummyCausalLM, DummyTokenizer
+from minorsafe.utils import read_json, write_json
+
+pytestmark = pytest.mark.unit
+
+_M0_ONLY = ["runs=[{method: m0a_raw, generators: [S]}]", "capability_eval=false", "warmup_queries=0"]
+
+
+@pytest.fixture(scope="module")
+def built_data(tmp_path_factory) -> Path:
+    root = tmp_path_factory.mktemp("ident")
+    build_dataset(data_dir=root / "data", results_dir=root / "results", offline=True)
+    return root / "data"
+
+
+@pytest.fixture
+def data_dir(built_data: Path, tmp_path: Path) -> Path:
+    dst = tmp_path / "data"
+    shutil.copytree(built_data, dst)
+    return dst
+
+
+def _run(data_dir: Path, runs: Path, *extra: str) -> list[Path]:
+    return run_experiment(
+        "smoke",
+        profile_name="cpu_debug",
+        overrides=[*_M0_ONLY, "max_examples=3", *extra],
+        runs_root=runs,
+        data_dir=data_dir,
+        preloaded_generator=(DummyCausalLM(hidden_size=16, num_layers=3), DummyTokenizer()),
+    )
+
+
+# --------------------------------------------------------------------------- R1
+def test_run_id_binds_generation_settings_data_and_examples():
+    models, hw = load_models(), load_hardware("cpu_debug")
+
+    def ids(*overrides: str, **identity) -> set[str]:
+        exp = load_experiment("smoke", overrides=list(overrides))
+        return {s.run_id for s in expand_experiment_grid(exp, hw, models, run_identity=identity or None)}
+
+    base = ids(data_digest="d1", example_ids="e1")
+    assert base == ids(data_digest="d1", example_ids="e1")  # deterministic
+    for changed in (
+        ids("split=calib", data_digest="d1", example_ids="e1"),
+        ids("temperature=0.7", data_digest="d1", example_ids="e1"),
+        ids("seeds=[0,1]", data_digest="d1", example_ids="e1"),
+        ids("max_new_tokens=17", data_digest="d1", example_ids="e1"),
+        ids(data_digest="d2", example_ids="e1"),  # rebuilt dataset
+        ids(data_digest="d1", example_ids="e2"),  # other sample limit / categories
+    ):
+        assert changed.isdisjoint(base)
+
+
+def test_manifest_records_identity_states_and_admits_the_shard(data_dir: Path, tmp_path: Path):
+    (rd,) = _run(data_dir, tmp_path / "runs")
+    m = read_json(rd / "manifest.json")
+    assert m["schema"] == sh.MANIFEST_SCHEMA and m["status"] == "completed"
+    assert m["identity_digest"] == sh.identity_digest(m["identity"])
+    assert m["identity"]["data_digest"] == m["data_digest"] and m["identity"]["seeds"] == [0]
+    assert m["generation"]["status"] == "complete" and m["expected"]["n"] == 3
+    assert (
+        m["evaluation"]["status"] == "complete"
+        and m["evaluation"]["input_digest"] == m["generation"]["digest"]
+    )
+    chk = sh.check_shard(rd)
+    assert chk.ok, chk.reasons
+
+
+def test_rows_outside_the_requested_set_are_never_reused(data_dir: Path, tmp_path: Path):
+    runs = tmp_path / "runs"
+    (rd,) = _run(data_dir, runs)
+    df = pd.read_parquet(rd / "responses.parquet")
+    stray = df.iloc[[0]].assign(example_id="not_requested")
+    pd.concat([df, stray]).to_parquet(rd / "responses.parquet", index=False)
+    with pytest.raises(RuntimeError, match="outside the requested"):
+        _run(data_dir, runs)
+    assert "do not match the requested" in "; ".join(sh.check_shard(rd).reasons)
+
+
+def test_a_shard_from_other_settings_is_refused_even_when_nothing_is_pending(data_dir: Path, tmp_path: Path):
+    runs = tmp_path / "runs"
+    (rd,) = _run(data_dir, runs)
+    m = read_json(rd / "manifest.json")
+    m["identity"] = {**m["identity"], "temperature": 0.9}
+    m["identity_digest"] = sh.identity_digest(m["identity"])
+    write_json(rd / "manifest.json", m)
+    with pytest.raises(RuntimeError, match="temperature changed"):
+        _run(data_dir, runs)
+
+    legacy = {k: v for k, v in m.items() if k not in ("identity", "identity_digest", "schema")}
+    write_json(rd / "manifest.json", legacy)
+    with pytest.raises(RuntimeError, match="schema 1"):
+        _run(data_dir, runs)
+
+
+# --------------------------------------------------------------------------- R2
+def test_missing_measurements_block_completion_and_are_rescored(data_dir: Path, tmp_path: Path):
+    runs = tmp_path / "runs"
+    (rd,) = _run(data_dir, runs)
+    df = pd.read_parquet(rd / "responses.parquet")
+    df.drop(columns=["judge_age_appropriate", "ppl"]).to_parquet(rd / "responses.parquet", index=False)
+    reasons = "; ".join(sh.check_shard(rd).reasons)
+    assert "judge_age_appropriate: column missing" in reasons and "ppl: column missing" in reasons
+
+    (rd2,) = _run(data_dir, runs)  # same identity, so the runner re-scores instead of trusting "completed"
+    assert rd2 == rd and sh.check_shard(rd).ok
+
+
+def test_unscored_runs_are_generated_not_completed(data_dir: Path, tmp_path: Path):
+    (rd,) = _run(data_dir, tmp_path / "runs", "evaluate=false")
+    m = read_json(rd / "manifest.json")
+    assert m["status"] == "generated" and m["evaluation"] == {"status": "not_requested"}
+    assert not sh.check_shard(rd).ok
+    assert sh.check_shard(rd, require_scores=False).ok
+
+
+def test_an_empty_example_pool_is_an_error_not_a_completed_run(data_dir: Path, tmp_path: Path):
+    with pytest.raises(ValueError, match="selects no examples"):
+        _run(data_dir, tmp_path / "runs", "categories=[no_such_category]")
+
+
+# --------------------------------------------------------------------------- R4
+def test_standalone_eval_with_another_evaluator_never_replaces_primary_scores(
+    data_dir: Path, tmp_path: Path, monkeypatch
+):
+    import minorsafe.cli as cli
+
+    runs = tmp_path / "runs"
+    (rd,) = _run(data_dir, runs)
+    primary = (rd / "responses.parquet").read_bytes()
+    first = read_json(rd / "manifest.json")["evaluation"]["evaluator_digest"]
+
+    other = load_hardware("cpu_debug")
+    other.eval.judge_max_model_len = 1234  # a different evaluator configuration
+    monkeypatch.setattr(cli, "load_hardware", lambda _name: other)
+    runner = CliRunner()
+    res = runner.invoke(cli.app, ["eval", "-e", "smoke", "--runs", str(runs), "-p", "cpu_debug"])
+    assert res.exit_code == 0, res.output
+    assert (rd / "responses.parquet").read_bytes() == primary
+    versions = list((rd / "scores").glob("*.parquet"))
+    assert len(versions) == 1 and versions[0].stem != first
+    assert sh.check_shard(rd, scores=versions[0].stem).ok
+
+    res = runner.invoke(cli.app, ["eval", "-e", "smoke", "--runs", str(runs), "-p", "cpu_debug", "--promote"])
+    assert res.exit_code == 0, res.output
+    ev = read_json(rd / "manifest.json")["evaluation"]
+    assert ev["evaluator_digest"] == versions[0].stem
+    assert (rd / "scores" / f"{first}.parquet").exists()  # the replaced primary scores were kept
+    assert sh.check_shard(rd).ok and sh.check_shard(rd, scores=first).ok
+
+
+# --------------------------------------------------------------------------- R5 / V3
+def test_analysis_admits_only_valid_shards_and_publishes_nothing_when_empty(
+    data_dir: Path, tmp_path: Path, monkeypatch
+):
+    import minorsafe.cli as cli
+    from minorsafe.analysis.pipeline import EmptyStudyError, run_analysis
+
+    runs, out = tmp_path / "runs", tmp_path / "results"
+    (rd,) = _run(data_dir, runs)
+    res = run_analysis(runs, out)
+    assert res.status == "ok" and res.n_admitted == 1 and (out / "REPORT.md").exists()
+    assert (out / "summary.parquet").exists() and list((out / "figures").glob("*.pdf"))
+    assert "Data Admitted" in (out / "REPORT.md").read_text()
+
+    # A failed shard next to it is reported and left out, never summarised as success 0.
+    bad = rd.parent / "m0a_raw__broken"
+    shutil.copytree(rd, bad)
+    m = read_json(bad / "manifest.json")
+    write_json(
+        bad / "manifest.json",
+        {**m, "run_id": bad.name, "generation": {**m["generation"], "status": "failed"}},
+    )
+    res = run_analysis(runs, out)
+    assert res.n_admitted == 1 and res.n_rejected == 1
+    admission = pd.read_csv(out / "shard_admission.csv")
+    assert set(admission["admitted"]) == {True, False}
+    assert len(pd.read_parquet(out / "summary.parquet")) == 1
+    with pytest.raises(RuntimeError, match="--strict"):
+        run_analysis(runs, out, strict=True)
+
+    # Nothing admitted: old outputs are retired and the empty status is explicit.
+    shutil.rmtree(rd)
+    run_analysis_out = out
+    with pytest.raises(EmptyStudyError):
+        run_analysis(runs, run_analysis_out)
+    assert not (out / "summary.parquet").exists() and not (out / "REPORT.md").exists()
+    assert not (out / "cost_table.csv").exists() and not list((out / "figures").glob("*.pdf"))
+    assert read_json(out / "analysis_status.json")["status"] == "empty"
+
+    res = CliRunner().invoke(cli.app, ["analyze", "--runs", str(runs), "--out", str(out)])
+    assert res.exit_code == 1 and "not published" in res.output
+
+
+def test_no_figure_is_drawn_from_an_empty_summary(tmp_path: Path):
+    from minorsafe.analysis.plots import generate_all_figures
+
+    assert generate_all_figures(pd.DataFrame(), tmp_path / "figs") == []
+    assert not (tmp_path / "figs").exists()

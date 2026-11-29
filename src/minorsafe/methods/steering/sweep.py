@@ -12,6 +12,7 @@ from minorsafe.eval.fluency import compute_fluency_metrics
 from minorsafe.eval.judge import heuristic_judge_score
 from minorsafe.eval.safety import compute_safety_metrics
 from minorsafe.generation import ChatGenerator
+from minorsafe.methods.artifacts import artifact_identity, identity_suffix, item_ids, pair_inputs
 from minorsafe.methods.steering.extract import (
     calibrate_hyperplane_from_activations,
     capture_pair_activations,
@@ -113,11 +114,16 @@ def sweep_setup_key(
     pooling: str,
     orthogonal_concept: str | None,
     grid: dict,
+    identity: dict | None = None,
 ) -> str:
-    """Cache key covering every input that changes the sweep result (precision, concepts, grid, ...)."""
+    """Cache key covering every input that changes the sweep result (precision, concepts, grid, ...).
+
+    Concepts keep their order: the hook applies them in that order (R3). ``identity`` adds the checkpoint,
+    resolved dtype, ordered calibration and dev inputs, data digest and code version.
+    """
     digest = stable_hash(
         {
-            "concepts": sorted(concepts),
+            "concepts": list(concepts),
             "pooling": pooling,
             "orthogonal_concept": orthogonal_concept if estimator == "ortho" else None,
             "grid": grid,
@@ -125,7 +131,7 @@ def sweep_setup_key(
         },
         length=8,
     )
-    return f"sweep_{model_alias}_{quant}_{mode}_{estimator}_N{n_calib}_{digest}"
+    return f"sweep_{model_alias}_{quant}_{mode}_{estimator}_N{n_calib}_{digest}{identity_suffix(identity)}"
 
 
 def sweep_steering_hyperparams(
@@ -149,6 +155,7 @@ def sweep_steering_hyperparams(
     max_ppl_delta_pct: float = 10.0,
     max_new_tokens: int = 128,
     artifact_dir: Path | None = None,
+    data_digest: str | None = None,
 ) -> tuple[dict, SetupReport]:
     """Sweep candidate layers and strengths on ``dev_examples`` maximizing success with ΔPPL <= 10%.
 
@@ -156,6 +163,37 @@ def sweep_steering_hyperparams(
     """
     sweep_max_tokens = (
         gen_spec.max_new_tokens if gen_spec.reasoning and gen_spec.max_new_tokens else max_new_tokens
+    )
+    grid = {
+        "rel_depths": list(rel_depths),
+        "alphas": list(alphas),
+        "offsets": list(offsets),
+        "max_dev": max_dev,
+        "max_ppl_delta_pct": max_ppl_delta_pct,
+        "max_new_tokens": sweep_max_tokens,
+    }
+    ortho = orthogonal_concept if estimator == "ortho" and orthogonal_concept else None
+    identity = artifact_identity(
+        "steering_sweep",
+        model_spec=gen_spec,
+        quant=quant,
+        device=next(model.parameters()).device.type,
+        params={
+            "mode": mode,
+            "estimator": estimator,
+            "concepts": list(concepts),
+            "orthogonal_concept": ortho,
+            "pooling": pooling,
+            "n_calib": n_calib,
+            "grid": grid,
+            "scoring": SWEEP_SCORING_VERSION,
+        },
+        inputs={
+            "pairs": pair_inputs(calib_pairs, [*concepts, *([ortho] if ortho else [])], n_calib),
+            "dev": item_ids(dev_examples),
+        },
+        data_digest=data_digest,
+        code_modules=("minorsafe.methods.steering.sweep", "minorsafe.methods.steering.extract"),
     )
     setup_key = sweep_setup_key(
         gen_spec.alias,
@@ -166,21 +204,17 @@ def sweep_steering_hyperparams(
         concepts=concepts,
         pooling=pooling,
         orthogonal_concept=orthogonal_concept,
-        grid={
-            "rel_depths": list(rel_depths),
-            "alphas": list(alphas),
-            "offsets": list(offsets),
-            "max_dev": max_dev,
-            "max_ppl_delta_pct": max_ppl_delta_pct,
-            "max_new_tokens": sweep_max_tokens,
-        },
+        grid=grid,
+        identity=identity,
     )
     cache_path = (Path(artifact_dir) / f"{setup_key}.json") if artifact_dir else None
-    if cache_path is not None and cache_path.exists():
-        cached = read_json(cache_path)
+    cached = read_json(cache_path) if cache_path is not None and cache_path.exists() else None
+    if cached is not None and cached.get("identity") == identity:
         rep = SetupReport.from_dict(cached["setup"])
         rep.cached = True
         return cached["best_params"], rep
+    if cached is not None:
+        log.warning("Cached sweep %s was built under other inputs; sweeping again.", cache_path.name)
 
     layers = get_decoder_layers(model, layers_path=gen_spec.layers_path)
     n_layers = len(layers)
@@ -287,6 +321,9 @@ def sweep_steering_hyperparams(
         best = select_sweep_candidate(candidates, max_ppl_delta_pct, base_empty_rate)
 
     if cache_path is not None:
-        write_json(cache_path, {"best_params": best, "candidates": candidates, "setup": rep.to_dict()})
+        write_json(
+            cache_path,
+            {"best_params": best, "candidates": candidates, "setup": rep.to_dict(), "identity": identity},
+        )
     log.info("Sweep best for %s (%s): %s", gen_spec.alias, mode, best)
     return best, rep

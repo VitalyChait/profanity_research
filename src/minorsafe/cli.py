@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import json
 import re
@@ -10,16 +11,29 @@ from pathlib import Path
 import pandas as pd
 import typer
 
-from minorsafe.analysis.aggregate import aggregate_experiment_results
-from minorsafe.analysis.plots import generate_all_figures
-from minorsafe.analysis.report import generate_executive_report
-from minorsafe.analysis.tables import generate_all_tables
+from minorsafe.analysis.pipeline import EmptyStudyError, run_analysis
 from minorsafe.config import load_age_bands, load_data_spec, load_hardware
 from minorsafe.data.build import build_dataset, check_dataset
 from minorsafe.eval.evaluate import evaluate_responses_df
 from minorsafe.eval.judge import compute_human_agreement, export_human_annotation_sheet
 from minorsafe.hardware import gpu_summary, resolve_profile_name, run_preflight_checks
 from minorsafe.runner.run import run_experiment, run_smoke_pipeline
+from minorsafe.runner.shards import (
+    PRIMARY,
+    RESPONSES,
+    archive_primary_scores,
+    check_shard,
+    concat_frames,
+    evaluator_digest,
+    evaluator_identity,
+    generation_frame,
+    load_shards,
+    missing_measurements,
+    read_manifest,
+    shard_dirs,
+    update_manifest,
+    write_score_version,
+)
 from minorsafe.runner.store import atomic_write_parquet
 from minorsafe.utils import DATA_DIR, RESULTS_DIR, read_json, write_json
 
@@ -43,10 +57,10 @@ def _hardware_option(default: str = "auto"):
     return typer.Option(default, "--hardware", "--profile", "-p", help=_HW_HELP)
 
 
-def _load_all_responses(runs_dir: Path) -> pd.DataFrame:
-    pqs = sorted(Path(runs_dir).rglob("responses.parquet")) if Path(runs_dir).exists() else []
-    dfs = [pd.read_parquet(p) for p in pqs]
-    return pd.concat(dfs, ignore_index=True) if dfs else pd.DataFrame()
+def _load_all_responses(runs_dir: Path, scores: str = PRIMARY) -> pd.DataFrame:
+    """Rows of every admitted shard (R5); rejected shards are logged with their reasons and left out."""
+    admitted, _rejected = load_shards(Path(runs_dir), scores=scores)
+    return concat_frames(admitted)
 
 
 @app.command("info")
@@ -204,35 +218,107 @@ def cmd_run(
 def cmd_eval(
     experiment: str = typer.Option(..., "--experiment", "-e"),
     hardware: str = _hardware_option(),
+    runs_dir: Path = typer.Option(RESULTS_DIR / "runs", "--runs", "--runs-dir"),
+    promote: bool = typer.Option(
+        False,
+        "--promote",
+        help="Make these scores primary; the previous primary scores are kept as a version.",
+    ),
+    rescore: bool = typer.Option(False, "--rescore", help="Score again even if this evaluator already did."),
 ) -> None:
-    """Re-evaluate saved responses.parquet shards for an experiment."""
+    """Score saved run shards with this profile's evaluator, as a separate score version (R4).
+
+    Generations are never changed. A shard never scored gets primary scores. A shard whose primary scores
+    came from another evaluator keeps them; the new scores go to scores/<evaluator_digest>.parquet, which
+    `analyze --scores <digest>` selects. --promote makes the new scores primary instead.
+    """
     from minorsafe.config import load_models
+    from minorsafe.hardware import acquire_run_lock
 
     hw = load_hardware(resolve_profile_name(hardware))
     models = load_models()
-    age_band = load_age_bands()["teen_12_18"]
-    exp_dir = RESULTS_DIR / "runs" / experiment
-    pqs = sorted(exp_dir.rglob("responses.parquet"))
-    # Evaluate m0a_raw shards first so non-M0a shards get M0a PPL and text baselines.
-    ordered = sorted(pqs, key=lambda p: (0 if "m0a_raw" in p.parent.name else 1, str(p)))
+    bands = load_age_bands()
+    checks = [check_shard(d, require_scores=False) for d in shard_dirs(Path(runs_dir) / experiment)]
+    usable = []
+    for chk in checks:
+        if chk.ok and chk.df is not None:
+            usable.append(chk)
+        else:
+            typer.echo(f"Skipped {chk.run_dir}: {'; '.join(chk.reasons)}", err=True)
+    if not usable:
+        typer.echo(f"No complete generations to score under {Path(runs_dir) / experiment}.", err=True)
+        raise typer.Exit(1)
+
+    def _is_m0(chk) -> bool:
+        return (chk.manifest or {}).get("identity", {}).get("method") == "m0a_raw"
+
+    # Score M0a first so the other shards get M0a PPL and text baselines from the same evaluator.
+    ordered = sorted(usable, key=lambda c: (0 if _is_m0(c) else 1, str(c.run_dir)))
+    lock = acquire_run_lock(phase=f"eval:{experiment}") if hw.device == "cuda" else contextlib.nullcontext()
     m0_dfs: list[pd.DataFrame] = []
-    for pq in ordered:
-        df = pd.read_parquet(pq)
-        base_m0 = pd.concat(m0_dfs, ignore_index=True) if m0_dfs else None
-        eval_df = evaluate_responses_df(
-            df,
-            eval_settings=hw.eval,
-            target_fk_grade=age_band.target_fk_grade,
-            models=models,
-            device=hw.device,
-            vllm_gpu_memory_utilization=hw.vllm_gpu_memory_utilization,
-            vllm_tensor_parallel_size=max(1, hw.num_gpus) if hw.device == "cuda" else 1,
-            baseline_m0_df=base_m0,
-        )
-        atomic_write_parquet(pq, eval_df)
-        if not eval_df.empty and str(eval_df.iloc[0].get("method_base", "")) == "m0a_raw":
-            m0_dfs.append(eval_df)
-        typer.echo(f"Evaluated {pq} ({len(eval_df)} rows)")
+    with lock:
+        for chk in ordered:
+            manifest = chk.manifest or {}
+            band = bands[str(manifest.get("run_spec", {}).get("age_band", "teen_12_18"))]
+            evaluator = evaluator_identity(
+                hw.eval, target_fk_grade=band.target_fk_grade, device=hw.device, models=models
+            )
+            digest = evaluator_digest(evaluator)
+            gen_digest = manifest["generation"]["digest"]
+            prim = manifest.get("evaluation") or {}
+            prim_digest = prim.get("evaluator_digest")
+            existing = None
+            if (
+                prim_digest == digest
+                and prim.get("status") == "complete"
+                and prim.get("input_digest") == gen_digest
+            ):
+                existing = chk.df
+            else:
+                version = check_shard(chk.run_dir, scores=digest)
+                existing = version.df if version.ok else None
+            if existing is not None and not rescore:
+                eval_df, scored_now = existing, False
+            else:
+                eval_df = evaluate_responses_df(
+                    generation_frame(chk.df, manifest),
+                    eval_settings=hw.eval,
+                    target_fk_grade=band.target_fk_grade,
+                    models=models,
+                    device=hw.device,
+                    vllm_gpu_memory_utilization=hw.vllm_gpu_memory_utilization,
+                    vllm_tensor_parallel_size=max(1, hw.num_gpus) if hw.device == "cuda" else 1,
+                    baseline_m0_df=pd.concat(m0_dfs, ignore_index=True) if m0_dfs else None,
+                )
+                scored_now = True
+            missing = missing_measurements(eval_df, evaluator)
+            if promote or prim_digest is None or prim_digest == digest:
+                if prim_digest not in (None, digest):
+                    archive_primary_scores(chk.run_dir, manifest)
+                if scored_now or eval_df is not chk.df:
+                    atomic_write_parquet(chk.run_dir / RESPONSES, eval_df)
+                update_manifest(
+                    chk.run_dir,
+                    evaluation={
+                        "status": "incomplete" if missing else "complete",
+                        "evaluator": evaluator,
+                        "evaluator_digest": digest,
+                        "input_digest": gen_digest,
+                        "missing": missing,
+                        "scored_at": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
+                        "scored_by": "eval",
+                    },
+                )
+                where = "primary scores"
+            else:
+                if scored_now:
+                    write_score_version(chk.run_dir, eval_df, evaluator=evaluator, input_digest=gen_digest)
+                where = f"score version {digest} (primary scores from {prim_digest} kept)"
+            if _is_m0(chk):
+                m0_dfs.append(eval_df)
+            state = "scored" if scored_now else "already scored"
+            gaps = f"; MISSING {', '.join(missing)}" if missing else ""
+            typer.echo(f"{chk.run_dir.name}: {state} as {where} ({len(eval_df)} rows{gaps})")
 
 
 @judge_app.command("export-human")
@@ -298,9 +384,15 @@ def cmd_status(runs_dir: Path = typer.Option(RESULTS_DIR / "runs", "--runs", "--
     if not runs_dir.exists():
         typer.echo(f"No runs under {runs_dir}.")
         return
+    # Manifest states only (cheap; `remote.sh status` calls this). `analyze` does the full validation.
     for exp_dir in sorted(p for p in runs_dir.iterdir() if p.is_dir()):
-        n = len(list(exp_dir.rglob("responses.parquet")))
-        typer.echo(f"{exp_dir.name}: {n} run shards")
+        states: dict[str, int] = {}
+        for rdir in shard_dirs(exp_dir):
+            m = read_manifest(rdir)
+            state = "no manifest" if m is None else str(m.get("status") if m.get("schema") else "schema 1")
+            states[state] = states.get(state, 0) + 1
+        summary = ", ".join(f"{n} {k}" for k, n in sorted(states.items())) or "none"
+        typer.echo(f"{exp_dir.name}: run shards {summary}")
 
 
 _DONE_RE = re.compile(r"\[run_phase\] DONE phase=(\S+) profile=(\S+) elapsed=(\d+)s status=(\d+) log=(.+)")
@@ -330,17 +422,33 @@ def _write_phase_timings(out_dir: Path) -> None:
 def cmd_analyze(
     runs_dir: Path = typer.Option(RESULTS_DIR / "runs", "--runs", "--runs-dir"),
     out_dir: Path = typer.Option(RESULTS_DIR, "--out", "--out-dir"),
+    scores: str = typer.Option(
+        PRIMARY, "--scores", help="Score version: 'primary', or an evaluator digest written by `eval`."
+    ),
+    strict: bool = typer.Option(False, "--strict", help="Publish nothing if any shard fails validation."),
 ) -> None:
-    """Aggregate all run shards into cost_table.csv, 8 figures, LaTeX/MD tables, and REPORT.md."""
-    summary_df = aggregate_experiment_results(runs_dir, out_dir)
-    responses_df = _load_all_responses(runs_dir)
+    """Aggregate the admitted run shards into cost_table.csv, figures, LaTeX/MD tables and REPORT.md.
+
+    Only shards that pass validation are used (see shard_admission.csv). With none, nothing is published and
+    the command exits with status 1.
+    """
     tomo_dir = out_dir / "tomography"
-    tomo_arg = tomo_dir if tomo_dir.exists() else None
-    generate_all_figures(summary_df, out_dir / "figures", tomography_dir=tomo_arg)
-    generate_all_tables(summary_df, out_dir / "tables", responses_df=responses_df, tomography_dir=tomo_arg)
-    rep = generate_executive_report(summary_df, out_dir, responses_df=responses_df, tomography_dir=tomo_arg)
+    try:
+        res = run_analysis(
+            runs_dir,
+            out_dir,
+            scores=scores,
+            strict=strict,
+            tomography_dir=tomo_dir if tomo_dir.exists() else None,
+        )
+    except (EmptyStudyError, RuntimeError) as exc:
+        typer.echo(f"Analysis not published: {exc}", err=True)
+        raise typer.Exit(1) from exc
     _write_phase_timings(out_dir)
-    typer.echo(f"Analysis complete. Report written to {rep}")
+    typer.echo(
+        f"Analysis complete from {res.n_admitted} admitted shard(s) ({res.n_rejected} rejected). "
+        f"Report written to {res.report}"
+    )
 
 
 @app.command("smoke")

@@ -11,6 +11,13 @@ from torch.utils.data import DataLoader, TensorDataset
 from minorsafe.config import ModelSpec
 from minorsafe.data.schema import ContrastivePair, Example
 from minorsafe.eval.detection import calibrate_f1_threshold
+from minorsafe.methods.artifacts import (
+    artifact_identity,
+    identity_matches,
+    identity_suffix,
+    item_ids,
+    write_identity,
+)
 from minorsafe.methods.budget import calib_budget_record, select_pairs, select_prompts
 from minorsafe.registry import compute_dtype, free_model, load_encoder_classifier
 from minorsafe.telemetry.cost import SetupReport
@@ -85,7 +92,15 @@ def _score_classifier_batch(
 
 
 def encoder_setup_key(
-    model_alias: str, *, quant: str, n_calib: int, epochs: int, lr: float, batch_size: int, seed: int
+    model_alias: str,
+    *,
+    quant: str,
+    n_calib: int,
+    epochs: int,
+    lr: float,
+    batch_size: int,
+    seed: int,
+    identity: dict | None = None,
 ) -> str:
     """Guard checkpoint cache key.
 
@@ -93,7 +108,7 @@ def encoder_setup_key(
     scheme also change the trained weights.
     """
     cfg_hash = stable_hash({"batch_size": batch_size, "seed": seed, "precision": TRAIN_PRECISION}, length=6)
-    return f"enc_{model_alias}_{quant}_N{n_calib}_ep{epochs}_lr{lr:g}_{cfg_hash}"
+    return f"enc_{model_alias}_{quant}_N{n_calib}_ep{epochs}_lr{lr:g}_{cfg_hash}{identity_suffix(identity)}"
 
 
 def training_autocast_dtype(quant: str, device: str) -> torch.dtype | None:
@@ -125,16 +140,46 @@ def train_encoder_guard(
     device: str = "cuda",
     quant: str = "bf16",
     seed: int = 13,
+    data_digest: str | None = None,
 ) -> tuple[Path, float, SetupReport]:
     """Fine-tune an encoder sequence classifier and calibrate its dev Macro-F1 threshold."""
     seed_everything(seed)
+    used_pairs, used_prompts = encoder_calib_selection(calib_pairs, calib_examples, n_calib)
+    identity = artifact_identity(
+        "encoder_guard",
+        model_spec=model_spec,
+        quant=quant,
+        device=device,
+        params={
+            "n_calib": n_calib,
+            "epochs": epochs,
+            "lr": lr,
+            "batch_size": batch_size,
+            "seed": seed,
+            "precision": TRAIN_PRECISION,
+        },
+        inputs={
+            "pairs": item_ids(used_pairs),
+            "prompts": item_ids(used_prompts),
+            "dev": item_ids(dev_examples),
+        },
+        data_digest=data_digest,
+        code_modules=("minorsafe.methods.guards.train_encoder",),
+    )
     setup_key = encoder_setup_key(
-        model_spec.alias, quant=quant, n_calib=n_calib, epochs=epochs, lr=lr, batch_size=batch_size, seed=seed
+        model_spec.alias,
+        quant=quant,
+        n_calib=n_calib,
+        epochs=epochs,
+        lr=lr,
+        batch_size=batch_size,
+        seed=seed,
+        identity=identity,
     )
     ckpt_dir = Path(artifact_dir) / setup_key
     meta_path = ckpt_dir / "guard_meta.json"
 
-    if meta_path.exists():
+    if meta_path.exists() and identity_matches(ckpt_dir, identity):
         meta = read_json(meta_path)
         rep = SetupReport.from_dict(meta["setup"])
         rep.cached = True
@@ -147,7 +192,6 @@ def train_encoder_guard(
             f"Encoder guard training for {model_spec.alias} requires both safe and unsafe examples; "
             f"got labels={set(labels)}."
         )
-    used_pairs, used_prompts = encoder_calib_selection(calib_pairs, calib_examples, n_calib)
     budget = calib_budget_record(n_calib, used_pairs, sorted(_SAFETY_PAIR_CONCEPTS), used_prompts)
     if budget["n_calib_effective"] < n_calib or len(used_prompts) < n_calib:
         log.warning(
@@ -254,4 +298,5 @@ def train_encoder_guard(
     finally:
         free_model(model, tok)
 
+    write_identity(ckpt_dir, identity)
     return ckpt_dir, float(threshold), rep

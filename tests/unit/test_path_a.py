@@ -219,7 +219,7 @@ def test_filter_contrastive_pairs_enforces_length_and_jaccard():
     assert [p.id for p in kept_lex] == ["lex_minimal_ok"]
 
 
-def test_aggregate_computes_detection_capability_delta_and_sri(tmp_path: Path):
+def test_aggregate_computes_detection_capability_delta_and_sri(tmp_path: Path, seal_shard):
     runs_dir = tmp_path / "runs"
 
     def _write_run(
@@ -288,6 +288,7 @@ def test_aggregate_computes_detection_capability_delta_and_sri(tmp_path: Path):
                 row["x_guard_ms"] = guard_ms
             rows.append(row)
         pd.DataFrame(rows).to_parquet(rdir / "responses.parquet", index=False)
+        seal_shard(rdir)
 
     # Quant grid rows for SRI calculation
     _write_run("quant_grid", "m0a_raw", "m0a_raw", "qwen25_15b", "bf16", "{}", 0.40, 0.60, 0.50)
@@ -416,7 +417,9 @@ def test_aggregate_computes_detection_capability_delta_and_sri(tmp_path: Path):
         },
     )
     figs = generate_all_figures(summary_df, out_dir / "figures", tomography_dir=tomo_dir)
-    assert len(figs) == 8
+    # These shards never measured decode throughput, so Fig 2 is skipped rather than drawn at 0 tok/s (R5, V3).
+    assert summary_df["decode_tok_per_s_mean"].isna().all()
+    assert len(figs) == 7 and not any(p.stem.startswith("fig2_") for p in figs)
     assert all(p.exists() for p in figs)
 
 

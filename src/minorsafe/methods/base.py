@@ -27,6 +27,8 @@ class RunContext:
     dev_examples: list[Example] = field(default_factory=list)
     quant: str = "bf16"
     artifact_dir: Path = Path("results/artifacts")
+    # Digest of data/processed; part of every trained artifact's identity (R3).
+    data_digest: str | None = None
     preloaded_generator: tuple[Any, Any] | None = None
     # Decoding settings from the ExperimentSpec (None -> hardware profile default).
     temperature: float = 0.0

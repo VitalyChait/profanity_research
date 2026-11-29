@@ -5,7 +5,7 @@ set -euo pipefail
 # sync the updated local codebase, and relaunch the full unattended GPU benchmark.
 #
 # Usage:
-#   bash scripts/restart_remote.sh [profile] [--keep-data] [--skip-setup] [--skip-tests] [--skip-download] [--skip-pilot] [--skip-quant]
+#   bash scripts/restart_remote.sh [profile] [--keep-data | --wipe-data] [--skip-setup] [--skip-tests] [--skip-download] [--skip-pilot] [--skip-quant]
 #
 # Defaults:
 #   profile = gpu_lab1
@@ -26,16 +26,19 @@ AUTO_ARGS=(--with-tomography)
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --keep-data)
-            # Keep data/processed and tell autopilot to use it even if it is stale.
-            RESET_ARGS+=(--keep-data)
+            # Tell autopilot to use data/processed even if it is stale (reset keeps it by default).
             AUTO_ARGS+=(--keep-data)
+            ;;
+        --wipe-data)
+            # Delete data/processed on reset; autopilot then rebuilds the corpus.
+            RESET_ARGS+=(--wipe-data)
             ;;
         --skip-setup|--skip-tests|--skip-download|--skip-pilot|--skip-quant)
             AUTO_ARGS+=("$1")
             ;;
         *)
             echo "Unknown option: $1" >&2
-            echo "Usage: bash scripts/restart_remote.sh [profile] [--keep-data] [--skip-setup] [--skip-tests] [--skip-download] [--skip-pilot] [--skip-quant]" >&2
+            echo "Usage: bash scripts/restart_remote.sh [profile] [--keep-data | --wipe-data] [--skip-setup] [--skip-tests] [--skip-download] [--skip-pilot] [--skip-quant]" >&2
             exit 1
             ;;
     esac

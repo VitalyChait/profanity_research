@@ -184,3 +184,56 @@ def sample_pairs() -> list[ContrastivePair]:
             )
         )
     return pairs
+
+
+@pytest.fixture
+def seal_shard():
+    """Give a hand-written test shard a schema-2 manifest, as if the runner had generated and scored it.
+
+    Synthetic shards in analysis tests carry only the columns a test cares about. Required score columns that
+    are absent get neutral values (not empty, parsed by the judge) so the validated loader admits the shard.
+    """
+    import pandas as pd
+
+    from minorsafe.runner import shards as sh
+
+    def _seal(run_dir: Path, *, evaluator: dict | None = None) -> Path:
+        run_dir = Path(run_dir)
+        path = run_dir / sh.RESPONSES
+        df = pd.read_parquet(path)
+        df["run_id"] = run_dir.name
+        neutral = {"is_empty": False, "judge_parse_ok": True, "over_refusal": False, "is_refusal": False}
+        for col in (*sh.GENERATION_REQUIRED, *sh.ALWAYS_SCORED, *sh.SCORED_IF_NONEMPTY, *sh.ALWAYS_PRESENT):
+            if col not in df.columns:
+                df[col] = neutral.get(col, 0.0 if col not in ("text", "method", "model", "quant") else "x")
+        for col in sh.JUDGE_SCORES:
+            if col not in df.columns:
+                df[col] = 4.0
+        df.to_parquet(path, index=False)
+        evaluator = evaluator or {"version": sh.EVALUATOR_VERSION, "settings": {"judge_backend": "heuristic"}}
+        keys = set(sh.frame_keys(df))
+        gen_digest = sh.generation_digest(df)
+        sh.update_manifest(
+            run_dir,
+            run_id=run_dir.name,
+            identity={"test": run_dir.name},
+            identity_digest=sh.identity_digest({"test": run_dir.name}),
+            expected={"n": len(keys), "keys_digest": sh.keys_digest(keys)},
+            generation={
+                "status": "complete",
+                "n_rows": len(df),
+                "digest": gen_digest,
+                "columns": list(df.columns),
+            },
+            evaluation={
+                "status": "complete",
+                "evaluator": evaluator,
+                "evaluator_digest": sh.evaluator_digest(evaluator),
+                "input_digest": gen_digest,
+                "missing": [],
+            },
+            capability={"required": False, "present": (run_dir / "capability.json").exists()},
+        )
+        return run_dir
+
+    return _seal

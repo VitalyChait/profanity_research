@@ -86,6 +86,11 @@ minorsafe data report      # prints results/data_card.md
   writes `.minorsafe_source.json` (commit and local-change count) and the build reads it.
 - **Calibration budget (D6)**: `n_calib` is contrastive pairs per target concept from `calib`, in one shared order
   (`minorsafe.methods.budget`); setup reports record what each method actually trained on.
+- **Frozen corpus (2026-11-28)**: the lab1 build at commit `a8d672b` (data digest `5cce63082590e98d`, fingerprint
+  `dccaea02461ce5b2`) is the measurement corpus. Do not rebuild it: `remote.sh reset` keeps `data/processed` (pass
+  `--wipe-data` only to rebuild on purpose), and `bash scripts/remote.sh pull-data` copies it to the local
+  `data/processed`. A code change in the data-building modules makes `data status` report it stale; such a change
+  needs a decision to re-freeze, not a silent rebuild.
 - **Disk (O14)**: `run_phase.sh data` runs `minorsafe preflight --data-only`, which checks every mount the build writes
   to (repo, `data`, `results`, `HF_HOME`, `HF_HUB_CACHE`, `HF_DATASETS_CACHE`) and adds the estimated size of the
   teacher and judge checkpoints that are not cached yet.
@@ -170,14 +175,21 @@ minorsafe judge agreement --human-csv results/human_eval_150_labeled.csv --out r
 ## 5. Aggregation, Raw Token/Time Cost Table, Figures & Report
 
 ```bash
-make analyze      # == minorsafe analyze [--runs results/runs] [--out results]
+make analyze      # == minorsafe analyze [--runs results/runs] [--out results] [--scores primary|<digest>] [--strict]
 ```
+
+**Which shards count (AC-4).** Each run shard's `manifest.json` (schema 2) records the run identity (settings, data digest, example IDs, seeds, hardware profile; its digest is in the run ID), the exact example x seed set, and separate generation, evaluation and capability states. Analysis, the human export and `eval` load shards through one validated loader (`minorsafe.runner.shards`). A shard is admitted only when generation is complete, its rows are exactly the requested set, the scores were computed on those generations, and every required measurement is present. `shard_admission.csv` lists every shard found and why any was left out; `REPORT.md` section 0 summarises it. `--strict` publishes nothing if any shard is rejected. With no admitted shard, `analyze` removes the previous pass's outputs, writes `analysis_status.json` with `"status": "empty"` and exits 1. Missing cost or quality measurements stay `NaN`, and figure panels without measured values are skipped.
+
+**Trained artifacts (R3, A2).** LoRA adapters, encoder guards, steering vectors and steering sweeps live in one store, `results/artifacts`, shared by every experiment. A key ends with a digest of everything that shaped the artifact: checkpoint, quant and resolved dtype, hyperparameters (concept order included), the ordered training inputs, the data digest and the producing code. The identity is stored beside the artifact and checked on load, so a rebuilt dataset or changed trainer retrains instead of reusing stale weights. `remote.sh reset` keeps the store; `remote.sh pull` still skips weight files.
+
+**Score versions (R4).** `minorsafe eval -e <experiment> -p <profile>` re-scores saved generations with that profile's evaluator. A shard never scored gets primary scores. A shard already scored by another evaluator keeps its primary scores; the new ones go to `<shard>/scores/<evaluator_digest>.parquet`, selected with `analyze --scores <evaluator_digest>`. `--promote` makes them primary and keeps the replaced scores as a version. Generations are never rewritten.
 
 Outputs in `results/`:
 - `cost_table.csv`: raw token counts (`tok_total_mean`, `setup_tokens`) and wall-clock/GPU times (`e2e_ms_p50`, `decode_tok_per_s_mean`, `setup_wall_s`, `setup_gpu_s`), with **no hardcoded dollar prices**. `energy_j_mean` and `peak_vram_mb` are populated on CUDA via `GPUSampler` (`NaN` on CPU).
 - `figures/fig1_*.pdf` .. `fig8_*.pdf`
 - `tables/main_benchmark.{md,tex}` and `tables/hypothesis_verdicts.{md,tex}`: H1–H10 verdicts computed by explicit decision rules (`src/minorsafe/analysis/hypotheses.py`); `NOT_EVALUATED` entries state the missing data.
 - `REPORT.md`
+- `shard_admission.csv`, `analysis_status.json` and `analysis_manifest.json` (the outputs of this pass, retired by the next one)
 
 ---
 
@@ -192,4 +204,7 @@ Outputs in `results/`:
 | `ValueError: No calibration pairs for steering concept ...` | The data build produced no pairs for a configured concept; check `results/data_card.md` and the method's `concepts`. |
 | Gated repo / 401 errors | `export HF_TOKEN=...` (or set in `.remote.env`) and accept the model licence on huggingface.co. |
 | CUDA OOM | Use a smaller profile (`gpu_24gb` uses QLoRA for L models) or lower `batch_size` via `-o batch_size=1`. |
+| `... holds N responses from before run identities were recorded` / `... generated under different settings` / `... outside the requested example x seed set` | The shard folder holds rows another configuration produced (R1). Move that shard folder aside and re-run; the runner never mixes two runs in one shard. |
+| `analyze` exits 1 with `Analysis not published` | No shard passed validation, or `--strict` found a rejected one. Read `results/shard_admission.csv` for the reasons. |
 | Pull results locally | `make remote-pull` (or `bash scripts/remote.sh pull`). |
+| Copy the corpus locally / clear old runs | `bash scripts/remote.sh pull-data` copies `data/processed`. `bash scripts/remote.sh reset` clears runs, analysis outputs and tomography but keeps the corpus and `results/artifacts`; `reset --wipe-data` also deletes the corpus. |

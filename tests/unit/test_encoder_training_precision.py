@@ -126,6 +126,27 @@ def test_encoder_guard_trains_fp32_master_weights_under_bf16_autocast(tmp_path: 
     assert stage.extra["train_precision"] == te.TRAIN_PRECISION
     assert stage.extra["autocast_dtype"] == "bfloat16"
 
+    # R3: the same inputs reuse the checkpoint; a rebuilt dataset retrains it.
+    def again(**kw):
+        return te.train_encoder_guard(
+            spec,
+            pairs,
+            calib,
+            dev,
+            tmp_path / "artifacts",
+            n_calib=24,
+            epochs=2,
+            lr=3e-5,
+            batch_size=8,
+            device="cpu",
+            quant="bf16",
+            **kw,
+        )[2]
+
+    assert again().cached is True
+    assert again(data_digest="rebuilt").cached is False
+    assert len(list((tmp_path / "artifacts").glob("enc_tiny_enc_*/artifact_identity.json"))) == 2
+
 
 def test_cpu_training_stays_plain_fp32():
     assert te.training_autocast_dtype("bf16", "cpu") is None

@@ -95,7 +95,8 @@ def test_sweep_and_steering_keys_separate_configurations():
     assert sweep_setup_key("qwen25_7b", **{**base, "concepts": ["profanity"]}) != k
     assert sweep_setup_key("qwen25_7b", **{**base, "pooling": "last_prompt_token"}) != k
     assert sweep_setup_key("qwen25_7b", **{**base, "grid": {"rel_depths": [0.25]}}) != k
-    assert sweep_setup_key("qwen25_7b", **{**base, "concepts": ["lexical_complexity", "profanity"]}) == k
+    # Concept order is part of the key: the hook applies concepts in order (R3).
+    assert sweep_setup_key("qwen25_7b", **{**base, "concepts": ["lexical_complexity", "profanity"]}) != k
     # The nuisance concept only matters to the ortho estimator.
     assert sweep_setup_key("qwen25_7b", **{**base, "orthogonal_concept": None}) == k
     ortho = {**base, "estimator": "ortho"}
@@ -170,10 +171,13 @@ def test_bf16_vector_transfer_releases_generator_and_retargets_cached_offset(
     assert rep1.cached is False
     m1.teardown()
 
-    key = steering_setup_key(
+    prefix = steering_setup_key(
         dummy_model_spec.alias, "bf16", "pca", "mean_completion", [2], 8, ["profanity", "lexical_complexity"]
     )
-    meta_path = ctx.artifact_dir / key / "steering_meta.json"
+    # The key ends with the artifact identity digest (R3): one BF16 artifact, written next to its identity.
+    (meta_path,) = ctx.artifact_dir.glob(f"{prefix}_*/steering_meta.json")
+    assert (meta_path.parent / "artifact_identity.json").exists()
+    key = meta_path.parent.name
     meta_before = meta_path.read_text()
     assert json.loads(meta_before)["setup"]["cached"] is False
 
