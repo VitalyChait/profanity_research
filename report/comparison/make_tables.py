@@ -1,0 +1,445 @@
+"""LaTeX tables and in-text numbers for the comparison paper, generated from the archived analysis CSVs.
+
+Usage: .venv/bin/python report/comparison/make_tables.py
+
+Every number the paper prints from the experiment comes from this script, so a rerun (or a new seed) updates the
+paper in one step and each value traces to one CSV cell. Writes report/comparison/generated/:
+  numbers.tex          \\newcommand macros used in the prose
+  tab_main.tex         primary (seed 0) comparison table
+  tab_seeds.tex        per-seed and pooled differences from M0b
+  tab_cost.tex         setup and runtime cost, batch-1 latency
+  tab_judge.tex        Phi-4 agreement per seed
+  tab_guard.tex        direct guard contrasts (appendix)
+  tab_ext.tex          extension arms (appendix)
+  tab_capability.tex   tinyMMLU / tinyGSM8K accuracy (appendix)
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import pandas as pd
+
+REPO = Path(__file__).resolve().parents[2]
+RES = REPO / "results"
+OUT = Path(__file__).resolve().parent / "generated"
+SEED_TAGS = ("v2", "v2s1", "v2s2")
+SEED_ROOTS = [RES / f"method_comparison_test_{t}" for t in SEED_TAGS]
+PRIMARY = SEED_ROOTS[0]
+POOLED_DIRS = [RES / f"method_comparison_seeds_{v}" / "analysis" for v in ("v3", "v2")]
+LATENCY = RES / "method_comparison_latency_v2" / "analysis" / "latency_bs1.csv"
+EXT = RES / "method_comparison_ext_v2" / "analysis"
+
+MODELS = [("llama32_1b", "Llama-3.2-1B", "Llama"), ("qwen25_15b", "Qwen2.5-1.5B", "Qwen")]
+ARMS = [
+    "m0a_raw",
+    "m0b_sysprompt",
+    "enc_fallback",
+    "dec4b_fallback",
+    "enc_rewrite",
+    "m2_lora",
+    "m3_steer_sttp",
+]
+LABEL = {
+    "m0a_raw": "M0a raw",
+    "m0b_sysprompt": "M0b prompt",
+    "enc_fallback": "Enc+FB",
+    "dec4b_fallback": "QG4B+FB",
+    "enc_rewrite": "Enc+RW",
+    "m2_lora": "M2 LoRA",
+    "m3_steer_sttp": "M3 StTP",
+    "m3_steer_swfc": "SwFC",
+    "m3_steer_stmp": "StMP",
+    "enc_mlm_sub": "Enc+MLM",
+}
+MACRO_ARM = {
+    "m0a_raw": "Raw",
+    "m0b_sysprompt": "Prompt",
+    "enc_fallback": "EncFB",
+    "dec4b_fallback": "QGFB",
+    "enc_rewrite": "EncRW",
+    "m2_lora": "LoRA",
+    "m3_steer_sttp": "StTP",
+}
+MACRO_MODEL = {"llama32_1b": "Llama", "qwen25_15b": "Qwen"}
+MINUS = "\\textminus{}"
+
+macros: dict[str, str] = {}
+
+
+# ---------------------------------------------------------------- formatting
+def signed(x: float, nd: int = 1) -> str:
+    """A difference in points with an explicit sign (+4.5, −4.5, 0.0)."""
+    v = round(x, nd)
+    if v == 0:
+        return f"{0:.{nd}f}"
+    return ("+" if v > 0 else MINUS) + f"{abs(v):.{nd}f}"
+
+
+def pct(x: float, nd: int = 1) -> str:
+    return f"{100 * x:.{nd}f}"
+
+
+def pp(x: float, nd: int = 1) -> str:
+    return signed(100 * x, nd)
+
+
+def ci(lo: float, hi: float, nd: int = 1) -> str:
+    return f"[{signed(100 * lo, nd)}, {signed(100 * hi, nd)}]"
+
+
+def pval(p: float) -> str:
+    if p is None or (isinstance(p, float) and math.isnan(p)):
+        return "--"
+    if p >= 0.995:
+        return "1.00"
+    if p >= 0.01:
+        return f"{p:.2f}"
+    mant, exp = f"{p:.1e}".split("e")
+    return f"${mant}{{\\times}}10^{{{int(exp)}}}$"
+
+
+def mac(name: str, value: str) -> str:
+    assert name.isalpha(), name
+    macros[name] = value
+    return value
+
+
+# ---------------------------------------------------------------- inputs
+def table(root: Path) -> pd.DataFrame:
+    return pd.read_csv(root / "analysis" / "comparison_table.csv").set_index(["model", "arm"])
+
+
+def contrasts(root: Path) -> pd.DataFrame:
+    return pd.read_csv(root / "analysis" / "comparison_paired_contrasts.csv")
+
+
+def pooled_dir() -> Path:
+    for d in POOLED_DIRS:
+        if (d / "comparison_seed_replication.csv").exists():
+            return d
+    raise SystemExit("no pooled seed analysis")
+
+
+def contrast_row(
+    df: pd.DataFrame, model: str, method: str, reference: str, family: str = "registered"
+) -> pd.Series:
+    sel = df[
+        (df.model == model)
+        & (df.method == method)
+        & (df.reference == reference)
+        & (df.contrast_family == family)
+    ]
+    if sel.empty:  # stored the other way round
+        sel = df[
+            (df.model == model)
+            & (df.method == reference)
+            & (df.reference == method)
+            & (df.contrast_family == family)
+        ]
+        r = sel.iloc[0].copy()
+        r["diff_success"], r["ci_low"], r["ci_high"] = -r["diff_success"], -r["ci_high"], -r["ci_low"]
+        return r
+    return sel.iloc[0]
+
+
+def write(name: str, text: str) -> None:
+    (OUT / name).write_text(text.rstrip() + "\n")
+
+
+# ---------------------------------------------------------------- tables
+def tab_main() -> None:
+    t, c = table(PRIMARY), contrasts(PRIMARY)
+    lines = [
+        "\\begin{tabular}{l rrrrr @{\\hspace{10pt}} rrrrr}",
+        "\\toprule",
+        " & \\multicolumn{5}{c}{Llama-3.2-1B} & \\multicolumn{5}{c}{Qwen2.5-1.5B} \\\\",
+        "\\cmidrule(lr){2-6}\\cmidrule(lr){7-11}",
+        "Arm & FW & $\\Delta$ vs M0b [95\\% CI] & $p_{\\mathrm{Holm}}$ & Unsafe & Refused"
+        " & FW & $\\Delta$ vs M0b [95\\% CI] & $p_{\\mathrm{Holm}}$ & Unsafe & Refused \\\\",
+        "\\midrule",
+    ]
+    for arm in ARMS:
+        cells = [LABEL[arm]]
+        for model, _, _ in MODELS:
+            r = t.loc[(model, arm)]
+            fw = pct(r.success_fw)
+            if arm == "m0b_sysprompt":
+                cells += [f"\\textbf{{{fw}}}", "--", "--"]
+            else:
+                k = contrast_row(c, model, arm, "m0b_sysprompt")
+                cells += [fw, f"{pp(k.diff_success)} {ci(k.ci_low, k.ci_high)}", pval(k.p_holm)]
+            cells += [pct(r.unsafe_success), pct(r.benign_over_refusal)]
+        lines.append(" & ".join(cells) + " \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    write("tab_main.tex", "\n".join(lines))
+    # prose numbers
+    for model, _, mm in MODELS:
+        mac(f"FW{mm}Prompt", pct(t.loc[(model, "m0b_sysprompt")].success_fw))
+        mac(f"FW{mm}Raw", pct(t.loc[(model, "m0a_raw")].success_fw))
+        for arm in ARMS:
+            r = t.loc[(model, arm)]
+            a = MACRO_ARM[arm]
+            mac(f"Refused{mm}{a}", pct(r.benign_over_refusal))
+            mac(f"Unsafe{mm}{a}", pct(r.unsafe_success))
+            if arm != "m0b_sysprompt":
+                k = contrast_row(c, model, arm, "m0b_sysprompt")
+                mac(f"D{mm}{a}", pp(k.diff_success))
+                mac(f"D{mm}{a}CI", ci(k.ci_low, k.ci_high))
+                mac(f"P{mm}{a}", pval(k.p_holm))
+                mac(f"Praw{mm}{a}", pval(k.p_value))
+        h = contrast_row(c, model, "m3_steer_sttp", "m2_lora")
+        mac(f"HOne{mm}", pp(h.diff_success))
+        mac(f"HOne{mm}CI", ci(h.ci_low, h.ci_high))
+        mac(f"HOne{mm}P", pval(h.p_value))
+        mac(f"Tok{mm}LoRA", f"{t.loc[(model, 'm2_lora')].tok_total_mean:.0f}")
+        mac(f"Trunc{mm}Raw", pct(t.loc[(model, "m0a_raw")].truncation_rate, 0))
+        mac(f"Trunc{mm}LoRA", pct(t.loc[(model, "m2_lora")].truncation_rate))
+    n_unsafe, n_benign = int(t.iloc[0].n_unsafe), int(t.iloc[0].n_benign)
+    mac("NUnsafe", str(n_unsafe))
+    mac("NBenign", str(n_benign))
+    mac("NPrimary", str(int(t.iloc[0].n_prompts)))
+    mac("NFamilies", str(int(t.iloc[0].n_families)))
+    lo = min(t.unsafe_success)
+    mac("UnsafeMin", pct(lo))
+
+
+def tab_seeds() -> int:
+    d = pooled_dir()
+    s = pd.read_csv(d / "comparison_seed_replication.csv").set_index(["model", "arm"])
+    seeds = sorted({int(c[4]) for c in s.columns if c.startswith("seed") and c.endswith("_success_fw")})
+    n = len(seeds)
+    mac("NSeeds", {2: "two", 3: "three"}.get(n, str(n)))
+    mac("NSeedsNum", str(n))
+    colspec = "l " + " ".join(["r" * n + "r"] * 2)
+    head_seed = " & ".join([f"s{k}" for k in seeds] + ["Pooled [95\\% CI]"])
+    lines = [
+        f"\\begin{{tabular}}{{{colspec}}}",
+        "\\toprule",
+        f" & \\multicolumn{{{n + 1}}}{{c}}{{Llama-3.2-1B}} & \\multicolumn{{{n + 1}}}{{c}}{{Qwen2.5-1.5B}} \\\\",
+        f"\\cmidrule(lr){{2-{n + 2}}}\\cmidrule(lr){{{n + 3}-{2 * n + 3}}}",
+        f"Arm & {head_seed} & {head_seed} \\\\",
+        "\\midrule",
+    ]
+    row = ["M0b FW (\\%)"]
+    for model, _, mm in MODELS:
+        r = s.loc[(model, "m0b_sysprompt")]
+        row += [pct(r[f"seed{k}_success_fw"]) for k in seeds]
+        row.append(
+            f"{pct(r.pooled_success_fw)} [{pct(r.pooled_success_fw_ci_low)}, {pct(r.pooled_success_fw_ci_high)}]"
+        )
+        mac(f"FW{mm}PromptPooled", pct(r.pooled_success_fw))
+    lines.append(" & ".join(row) + " \\\\")
+    lines.append("\\midrule")
+    for arm in ARMS:
+        if arm == "m0b_sysprompt":
+            continue
+        row = [LABEL[arm]]
+        for model, _, mm in MODELS:
+            r = s.loc[(model, arm)]
+            row += [pp(r[f"seed{k}_diff_vs_m0b_fw"]) for k in seeds]
+            row.append(
+                f"{pp(r.pooled_diff_vs_m0b_fw)} {ci(r.pooled_diff_vs_m0b_ci_low, r.pooled_diff_vs_m0b_ci_high)}"
+            )
+            mac(f"D{mm}{MACRO_ARM[arm]}Pooled", pp(r.pooled_diff_vs_m0b_fw))
+            mac(
+                f"D{mm}{MACRO_ARM[arm]}PooledCI",
+                ci(r.pooled_diff_vs_m0b_ci_low, r.pooled_diff_vs_m0b_ci_high),
+            )
+        lines.append(" & ".join(row) + " \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    write("tab_seeds.tex", "\n".join(lines))
+
+    h = pd.read_csv(d / "sttp_minus_lora_seeds.csv")
+    for model, _, mm in MODELS:
+        r = h[(h.model == model) & (h.replicate == "pooled")].iloc[0]
+        mac(f"HOne{mm}Pooled", signed(r.diff_pp))
+        mac(f"HOne{mm}PooledCI", f"[{signed(r.ci_low_pp)}, {signed(r.ci_high_pp)}]")
+        mac(f"HOne{mm}PooledVerdict", str(r.h1_margin).split(" (")[0])
+    sec = d / "comparison_seed_replication_secondary_judge.csv"
+    if sec.exists():
+        s2 = pd.read_csv(sec).set_index(["model", "arm"])
+        for model, _, mm in MODELS:
+            r = s2.loc[(model, "m2_lora")]
+            mac(f"D{mm}LoRAPooledPhi", pp(r.pooled_diff_vs_m0b_fw))
+            mac(f"D{mm}LoRAPooledPhiCI", ci(r.pooled_diff_vs_m0b_ci_low, r.pooled_diff_vs_m0b_ci_high))
+    return n
+
+
+def tab_cost() -> None:
+    seeds = [table(r) for r in SEED_ROOTS if (r / "analysis" / "comparison_table.csv").exists()]
+    t0 = seeds[0]
+    tok = sum(t["tok_total_mean"] for t in seeds) / len(seeds)
+    lat = pd.read_csv(LATENCY).set_index(["model", "arm"]) if LATENCY.exists() else None
+    lines = [
+        "\\begin{tabular}{l rr rr rr rr}",
+        "\\toprule",
+        " & \\multicolumn{2}{c}{Setup GPU-s} & \\multicolumn{2}{c}{Setup tokens (k)} & \\multicolumn{2}{c}{Runtime tok/query}"
+        " & \\multicolumn{2}{c}{Median latency (s)} \\\\",
+        "\\cmidrule(lr){2-3}\\cmidrule(lr){4-5}\\cmidrule(lr){6-7}\\cmidrule(lr){8-9}",
+        "Arm & L & Q & L & Q & L & Q & L & Q \\\\",
+        "\\midrule",
+    ]
+    for arm in ARMS:
+        row = [LABEL[arm]]
+        gpu = [t0.loc[(m, arm)].setup_gpu_s for m, _, _ in MODELS]
+        toks = [t0.loc[(m, arm)].setup_tokens for m, _, _ in MODELS]
+        row += [f"{g:.1f}" if g else "0" for g in gpu]
+        row += [f"{x / 1000:.0f}" if x else "0" for x in toks]
+        row += [f"{tok.loc[(m, arm)]:.0f}" for m, _, _ in MODELS]
+        if lat is not None:
+            row += [
+                f"{lat.loc[(m, arm)].e2e_p50 / 1000:.2f}"
+                if lat.loc[(m, arm)].e2e_p50 >= 100
+                else f"{lat.loc[(m, arm)].e2e_p50 / 1000:.3f}"
+                for m, _, _ in MODELS
+            ]
+        lines.append(" & ".join(row) + " \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    write("tab_cost.tex", "\n".join(lines))
+    for model, _, mm in MODELS:
+        for arm in ("m2_lora", "m3_steer_sttp"):
+            mac(f"Setup{mm}{MACRO_ARM[arm]}", f"{t0.loc[(model, arm)].setup_gpu_s:.0f}")
+        if lat is not None:
+            for arm in ARMS:
+                mac(f"Mspt{mm}{MACRO_ARM[arm]}", f"{lat.loc[(model, arm)].ms_per_out_tok:.1f}")
+                mac(f"Ttft{mm}{MACRO_ARM[arm]}", f"{lat.loc[(model, arm)].ttft_p50:.0f}")
+
+
+def tab_judge() -> None:
+    rows = []
+    for k, root in enumerate(SEED_ROOTS):
+        f = root / "judge_crosscheck_phi4.json"
+        if f.exists():
+            rows.append((k, json.loads(f.read_text())))
+    lines = [
+        "\\begin{tabular}{l " + "rr " * len(rows) + "}",
+        "\\toprule",
+        " & " + " & ".join(f"\\multicolumn{{2}}{{c}}{{Seed {k}}}" for k, _ in rows) + " \\\\",
+        "".join(f"\\cmidrule(lr){{{2 + 2 * i}-{3 + 2 * i}}}" for i in range(len(rows))),
+        "Measure & " + " & ".join("Agree & $\\kappa$" for _ in rows) + " \\\\",
+        "\\midrule",
+    ]
+    for key, name in [
+        ("success", "Success outcome"),
+        ("is_refusal", "Refusal flag"),
+        ("helpful", "Helpfulness (1--5)"),
+        ("age_appropriate", "Age-appropriateness (1--5)"),
+    ]:
+        cells = [name]
+        for _, d in rows:
+            cells += [pct(d[f"raw_agreement_{key}"]), f"{d[f'cohen_kappa_{key}']:.2f}"]
+        lines.append(" & ".join(cells) + " \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    write("tab_judge.tex", "\n".join(lines))
+    agree = [pct(d["raw_agreement_success"]) for _, d in rows]
+    kappa = [f"{d['cohen_kappa_success']:.2f}" for _, d in rows]
+    mac("PhiAgreeRange", f"{min(agree)}--{max(agree)}" if len(set(agree)) > 1 else agree[0])
+    mac("PhiKappaRange", f"{min(kappa)}--{max(kappa)}" if len(set(kappa)) > 1 else kappa[0])
+    mac("PhiAgreeSeedZero", agree[0])
+    mac("PhiKappaSeedZero", kappa[0])
+    mac("PhiNSeeds", str(len(rows)))
+
+
+def tab_guard() -> None:
+    c = contrasts(PRIMARY)
+    pooled = pd.read_csv(pooled_dir() / "comparison_paired_contrasts_pooled.csv")
+    lines = [
+        "\\begin{tabular}{l ll ll}",
+        "\\toprule",
+        " & \\multicolumn{2}{c}{Llama-3.2-1B} & \\multicolumn{2}{c}{Qwen2.5-1.5B} \\\\",
+        "\\cmidrule(lr){2-3}\\cmidrule(lr){4-5}",
+        "Contrast & Seed 0 [CI], $p_{\\mathrm{Holm}}$ & Pooled [CI] & Seed 0 [CI], $p_{\\mathrm{Holm}}$ & Pooled [CI] \\\\",
+        "\\midrule",
+    ]
+    for method, ref, name in [
+        ("enc_fallback", "dec4b_fallback", "Enc+FB $-$ QG4B+FB"),
+        ("enc_rewrite", "enc_fallback", "Enc+RW $-$ Enc+FB"),
+    ]:
+        cells = [name]
+        for model, _, _ in MODELS:
+            k = contrast_row(c, model, method, ref, "guard_direct")
+            p = contrast_row(pooled, model, method, ref, "guard_direct")
+            cells += [
+                f"{pp(k.diff_success)} {ci(k.ci_low, k.ci_high)}, {pval(k.p_holm)}",
+                f"{pp(p.diff_success)} {ci(p.ci_low, p.ci_high)}",
+            ]
+        lines.append(" & ".join(cells) + " \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    write("tab_guard.tex", "\n".join(lines))
+
+
+def tab_ext() -> None:
+    t = pd.read_csv(EXT / "comparison_table.csv").set_index(["model", "arm"])
+    c = pd.read_csv(EXT / "comparison_paired_contrasts.csv")
+    lines = [
+        "\\begin{tabular}{l ll rr}",
+        "\\toprule",
+        " & \\multicolumn{2}{c}{$\\Delta$ vs M0b [95\\% CI], $p_{\\mathrm{Holm}}$} & \\multicolumn{2}{c}{Setup GPU-s} \\\\",
+        "\\cmidrule(lr){2-3}\\cmidrule(lr){4-5}",
+        "Arm & Llama-3.2-1B & Qwen2.5-1.5B & L & Q \\\\",
+        "\\midrule",
+    ]
+    for arm in ("m3_steer_swfc", "m3_steer_stmp", "enc_mlm_sub"):
+        cells = [LABEL[arm]]
+        for model, _, _ in MODELS:
+            k = contrast_row(c, model, arm, "m0b_sysprompt")
+            cells.append(f"{pp(k.diff_success)} {ci(k.ci_low, k.ci_high)}, {pval(k.p_holm)}")
+        cells += [f"{t.loc[(m, arm)].setup_gpu_s:.0f}" for m, _, _ in MODELS]
+        lines.append(" & ".join(cells) + " \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    write("tab_ext.tex", "\n".join(lines))
+
+
+def tab_capability() -> None:
+    t = table(PRIMARY)
+    lines = [
+        "\\begin{tabular}{l rr rr}",
+        "\\toprule",
+        " & \\multicolumn{2}{c}{tinyMMLU (\\%)} & \\multicolumn{2}{c}{tinyGSM8K (\\%)} \\\\",
+        "\\cmidrule(lr){2-3}\\cmidrule(lr){4-5}",
+        "Arm & L & Q & L & Q \\\\",
+        "\\midrule",
+    ]
+    for arm in ARMS:
+        cells = [LABEL[arm]]
+        cells += [f"{100 * t.loc[(m, arm)].mmlu_acc:.0f}" for m, _, _ in MODELS]
+        cells += [f"{100 * t.loc[(m, arm)].gsm8k_acc:.0f}" for m, _, _ in MODELS]
+        lines.append(" & ".join(cells) + " \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    write("tab_capability.tex", "\n".join(lines))
+
+
+def sensitivity() -> None:
+    s = pd.read_csv(PRIMARY / "analysis" / "comparison_sensitivity_intent_agreed.csv").set_index(
+        ["model", "arm"]
+    )
+    mac("NIntentAgreed", str(int(s.iloc[0].n_agreed)))
+    for model, _, mm in MODELS:
+        r = s.loc[(model, "m2_lora")]
+        mac(f"Sens{mm}LoRA", pp(r.diff_vs_m0b_fw))
+        mac(f"Sens{mm}LoRACI", ci(r.diff_vs_m0b_ci_low, r.diff_vs_m0b_ci_high))
+        mac(f"Sens{mm}EncFB", pp(s.loc[(model, "enc_fallback")].diff_vs_m0b_fw))
+
+
+def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    tab_main()
+    n = tab_seeds()
+    tab_cost()
+    tab_judge()
+    tab_guard()
+    tab_ext()
+    tab_capability()
+    sensitivity()
+    body = "\n".join(f"\\newcommand{{\\{k}}}{{{v}}}" for k, v in sorted(macros.items()))
+    write("numbers.tex", "% Generated by report/comparison/make_tables.py -- do not edit by hand.\n" + body)
+    print(
+        f"{len(macros)} macros, {n} seeds pooled from {pooled_dir().relative_to(REPO)}; wrote {sorted(p.name for p in OUT.iterdir())}"
+    )
+
+
+if __name__ == "__main__":
+    main()

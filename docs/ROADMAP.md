@@ -36,16 +36,27 @@ That is a clear negative-plus-mechanism result. It earns full credit if the pape
 | 9 | **Numbers are not traceable in one place.** | `report/NUMBERS.md`: each abstract and table number → CSV file and cell. Check it before submitting. |
 | 10 | **No human validation.** | Already decided: a stated limitation, with Phi-4 as the automated check. Not in this plan. |
 
-## 2. Inputs needed from you
+## 2. Decisions (settled 2026-11-29)
 
-I'll proceed with the default unless you say otherwise.
-
-1. **Rubric, format and page limit** from the syllabus or professor. Default: 8 pages plus appendix, ACL-style two-column, about 6,500 words of main text.
-2. **Which file becomes the submission.** `report/main.tex` and `report/paper.md` are the authors' original manuscript, and I won't overwrite them without approval. Default: a new `report/comparison/main.tex`; the original stays as the registered-design document and is cited as such.
-3. **Title block:** authors, affiliation, course.
-4. **Go-ahead for seed 2 on lab1** (§3, Sunday). The command is ready.
+1. **Format:** flexible, **at least 8 pages**. The paper uses a two-column conference layout: about 6,500 words of main text plus an appendix.
+2. **Submission file:** a new `report/comparison/main.tex`, compiled with `tectonic`. `report/main.tex` and `report/paper.md` stay untouched as the original registered-design manuscript.
+3. **Author:** Vitaly Chait (sole author), Brandeis School of Business and Economics, Brandeis University (wording from vitalychait.com).
+   - The acknowledgments thank Prof. Shubhranshu Shekhar as supervisor and name the course (BUS 290A Directed Research). Either line can be removed if not wanted.
+4. **Seed 2** was launched on lab1 on Sunday evening (`COMPARISON_TAG=v2s2`).
+5. **Branch:** work continues on `master`; `method-comparison` is fully merged.
 
 ## 3. Day plan
+
+**Status, Sunday night.** Already done ahead of plan:
+- `report/comparison/` holds the full LaTeX paper:
+  - a new ≤250-word abstract, related work with 18 verified citations, discussion, ethics statement and conclusion;
+  - an example-answers table;
+  - three figures (forest plot, safety/over-refusal trade-off, success vs tokens).
+- Tables and in-text numbers are generated from the archived CSVs (`make_tables.py`, 179 macros); `NUMBERS.md` traces the rest.
+
+Open items:
+- **Not yet compiled.** Installing `tectonic` was blocked in the agent sandbox; install it yourself (`report/comparison/README.md`) or use Overleaf.
+- **Seed 2 is running.** When it lands, its Phi-4 check follows, then rerun the two scripts and re-check the rows marked *after seed 2* in `NUMBERS.md`.
 
 | Day | Server (lab1) | Analysis and writing | Done when |
 |---|---|---|---|
