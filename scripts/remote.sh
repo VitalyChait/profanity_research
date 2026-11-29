@@ -34,6 +34,10 @@ set -euo pipefail
 #   pull-data                    Copy the remote corpus (data/processed: parquets + build_meta.json) to local
 #                                data/processed, so the frozen corpus also exists off the server
 #   archive-to-lab2              Rsync local data/processed/ & results/ to REMOTE_ARCHIVE_DIR_LAB2 and verify SHA-256
+#   lab1-to-lab2 [--restore] <path>...
+#                                Copy paths under the lab1 home straight to lab2 (REMOTE_ARCHIVE_DIR_LAB2/lab1_home/),
+#                                then verify every file by checksum; --restore copies them back to lab1. Uses lab2's
+#                                SSH key through a temporary agent forwarded for that one connection (no key on lab1)
 #
 # Set DRY_RUN=1 to print commands without connecting to the server.
 
@@ -71,7 +75,7 @@ esac
 
 SUBCMD="${1:-}"
 if [[ -z "${SUBCMD}" ]]; then
-    echo "Usage: bash scripts/remote.sh [--host lab1|lab2] {check|setup-ssh-key|sync|setup|preflight|run|status|logs|pull|pull-artifacts|pull-data|archive-to-lab2} ..." >&2
+    echo "Usage: bash scripts/remote.sh [--host lab1|lab2] {check|setup-ssh-key|sync|setup|preflight|run|status|logs|pull|pull-artifacts|pull-data|archive-to-lab2|lab1-to-lab2} ..." >&2
     exit 1
 fi
 shift
@@ -199,6 +203,10 @@ cleanup_remote() {
     for f in "${_REMOTE_CLEANUP_FILES[@]:-}"; do
         [[ -n "${f}" && -f "${f}" ]] && rm -f "${f}" || true
     done
+    # The temporary agent lab1-to-lab2 starts never outlives this script.
+    if [[ -n "${_TMP_AGENT_PID:-}" ]]; then
+        kill "${_TMP_AGENT_PID}" >/dev/null 2>&1 || true
+    fi
     # A launch that failed after staging leaves no credential behind (a successful one hands it to the job,
     # which may not have read it yet, so it is left alone).
     if [[ "${status}" != "0" && "${_HF_STAGED}" == "1" ]]; then
@@ -829,6 +837,73 @@ EOF
         fi
         ;;
 
+    lab1-to-lab2)
+        # Server-to-server copy (lab1 reaches lab2 directly), so large model caches never cross the VPN twice.
+        RESTORE=0
+        if [[ "${1:-}" == "--restore" ]]; then
+            RESTORE=1
+            shift
+        fi
+        if [[ $# -lt 1 ]]; then
+            echo "Usage: bash scripts/remote.sh lab1-to-lab2 [--restore] <path under the lab1 home> ..." >&2
+            exit 1
+        fi
+        if [[ "${REMOTE_TARGET_HOST}" != "lab1" ]]; then
+            echo "[remote] ERROR: lab1-to-lab2 runs on lab1; drop --host ${REMOTE_TARGET_HOST}." >&2
+            exit 1
+        fi
+        L2_HOST="${REMOTE_HOST_LAB2:-}"
+        L2_USER="${REMOTE_USER_LAB2:-${REMOTE_USER}}"
+        L2_PORT="${REMOTE_PORT_LAB2:-22}"
+        L2_KEY="${REMOTE_SSH_KEY_LAB2:-${REMOTE_SSH_KEY:-}}"
+        ARCHIVE_DIR="${REMOTE_ARCHIVE_DIR_LAB2:-}"
+        if [[ -z "${L2_HOST}" || -z "${ARCHIVE_DIR}" ]]; then
+            echo "[remote] ERROR: lab1-to-lab2 needs REMOTE_HOST_LAB2 and REMOTE_ARCHIVE_DIR_LAB2." >&2
+            exit 1
+        fi
+        if [[ -z "${L2_KEY}" ]]; then
+            echo "[remote] ERROR: lab1-to-lab2 needs an SSH key for lab2 (REMOTE_SSH_KEY_LAB2 or REMOTE_SSH_KEY); a password cannot be forwarded." >&2
+            exit 1
+        fi
+        ms_check_dir_path "${ARCHIVE_DIR}" "${REMOTE_HOME_LAB2:-/home/${L2_USER}}" || exit 1
+        DEST_ROOT="${ARCHIVE_DIR%/}/lab1_home"
+        for rel in "$@"; do
+            rel="${rel%/}"
+            if [[ ! "${rel}" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]*$ ]] || [[ "/${rel}/" == */../* || "/${rel}/" == */./* ]]; then
+                echo "[remote] ERROR: '${rel}' must be a relative path under the lab1 home (letters, digits, . _ / -; no . or .. parts)." >&2
+                exit 1
+            fi
+        done
+        L2_SSH="ssh -p ${L2_PORT} -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -o ServerAliveInterval=30"
+        L2="${L2_USER}@${L2_HOST}"
+        if [[ "${DRY_RUN:-0}" != "1" ]]; then
+            # A private agent holding only lab2's key, for this run (killed by the EXIT trap; keys expire anyway).
+            eval "$(ssh-agent -s -t 14400)" >/dev/null
+            _TMP_AGENT_PID="${SSH_AGENT_PID}"
+            if ! ssh-add -q "${L2_KEY}" 2>/dev/null; then
+                echo "[remote] ERROR: could not load the lab2 key into the temporary agent (${L2_KEY})." >&2
+                exit 1
+            fi
+        fi
+        SSH_OPTS+=(-o ForwardAgent=yes)
+        for rel in "$@"; do
+            rel="${rel%/}"
+            parent="$(dirname "${rel}")"
+            if [[ "${RESTORE}" == "1" ]]; then
+                SRC="${L2}:${DEST_ROOT}/${rel}"
+                DST="\${HOME}/${parent}/"
+            else
+                SRC="\${HOME}/${rel}"
+                DST="${L2}:${DEST_ROOT}/${parent}/"
+            fi
+            # Copy, then a checksum dry run that must list nothing: every file's content matches on both sides.
+            run_ssh "set -e; rsync -a --mkpath --info=stats1 -e '${L2_SSH}' \"${SRC}\" \"${DST}\"; \
+diff=\"\$(rsync -a --checksum --dry-run --itemize-changes -e '${L2_SSH}' \"${SRC}\" \"${DST}\")\"; \
+if [ -n \"\${diff}\" ]; then echo '[lab1-to-lab2] ERROR: checksum verification failed for ${rel}:' >&2; printf '%s\n' \"\${diff}\" | head -20 >&2; exit 1; fi; \
+echo '[lab1-to-lab2] verified ${rel}'"
+        done
+        ;;
+
     gpu-test)
         PROF="${1:-${REMOTE_PROFILE}}"
         run_rsync_push
@@ -940,7 +1015,7 @@ EOF
 
     *)
         echo "Unknown subcommand: ${SUBCMD}" >&2
-        echo "Valid subcommands: info check users setup-ssh-key sync setup preflight gpu-test test-all autopilot run stop reset status logs pull pull-artifacts pull-data archive-to-lab2" >&2
+        echo "Valid subcommands: info check users setup-ssh-key sync setup preflight gpu-test test-all autopilot run stop reset status logs pull pull-artifacts pull-data archive-to-lab2 lab1-to-lab2" >&2
         exit 1
         ;;
 esac
