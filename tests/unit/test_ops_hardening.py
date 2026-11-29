@@ -104,7 +104,7 @@ def test_sweep_uses_reasoning_budget_only_for_reasoning_models(dummy_lm, dummy_t
         reasoning=True,
         max_new_tokens=64,
     )
-    _, rep = sweep_steering_hyperparams(
+    _, rep, _ = sweep_steering_hyperparams(
         model=dummy_lm,
         tokenizer=dummy_tokenizer,
         gen_spec=r1_spec,
@@ -121,7 +121,7 @@ def test_sweep_uses_reasoning_budget_only_for_reasoning_models(dummy_lm, dummy_t
     )
     assert rep.cached is False
     # Re-calling with the exact same parameters hits the sweep cache key matching sweep_max_tokens=64.
-    _, rep2 = sweep_steering_hyperparams(
+    _, rep2, _ = sweep_steering_hyperparams(
         model=dummy_lm,
         tokenizer=dummy_tokenizer,
         gen_spec=r1_spec,

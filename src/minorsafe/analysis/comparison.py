@@ -53,10 +53,12 @@ ARM_NAMES: dict[str, str] = {
     "enc_mlm_sub": "M1 encoder guard, MLM substitution",
 }
 _SUMMARY_COLS = (
+    "setup_wall_s",
     "setup_gpu_s",
     "setup_tokens",
     "setup_cached",
     "tok_total_mean",
+    "gpu_s_per_query",
     "e2e_ms_p50",
     "e2e_ms_p95",
     "ttft_ms_p50",
@@ -322,16 +324,21 @@ def setup_records(admitted: list[Any]) -> pd.DataFrame:
             "arm": first.get("method"),
             "setup_key": setup.get("setup_key"),
             "cached": setup.get("cached"),
+            "setup_wall_s": setup.get("total_wall_s"),
             "setup_gpu_s": setup.get("total_gpu_s"),
             "setup_tokens": setup.get("total_tokens"),
         }
         concepts: dict[str, int] = {}
         for st in setup.get("stages") or []:
             name = str(st.get("name"))
+            row[f"{name}_wall_s"] = st.get("wall_s")
             row[f"{name}_gpu_s"] = st.get("gpu_s")
+            row[f"{name}_tokens"] = st.get("tokens")
             row[f"{name}_examples"] = st.get("examples")
             ex = st.get("extra") or {}
             concepts |= ex.get("calib_pairs_by_concept") or {}
+            if ex.get("calib_pairs_by_source"):
+                row["calib_pairs_by_source"] = json.dumps(ex["calib_pairs_by_source"], sort_keys=True)
             for key in ("n_calib_requested", "n_calib_effective", "n_calib_prompts", "n_unique_train_texts"):
                 if key in ex:
                     row[key] = ex[key]
@@ -347,6 +354,18 @@ def setup_records(admitted: list[Any]) -> pd.DataFrame:
         return out
     rank = {a: i for i, a in enumerate(_DISPLAY_ORDER)}
     return out.sort_values(["model", "arm"], key=lambda s: s.map(rank).fillna(99) if s.name == "arm" else s)
+
+
+def _data_setup_records(path: Path) -> pd.DataFrame:
+    """Report costs once for the supplied corpus build, separate from each arm's setup."""
+    setup = json.loads(path.read_text())
+    if not isinstance(setup, dict) or setup.get("method") != "data_synth" or not setup.get("stages"):
+        raise ValueError(f"{path} must contain a data_synth setup record with stages")
+    rows = pd.DataFrame(setup["stages"], columns=["name", "wall_s", "gpu_s", "tokens", "examples"])
+    rows = rows.rename(columns={"name": "stage"})
+    rows.insert(0, "setup_key", setup.get("setup_key"))
+    rows.insert(0, "source", str(path))
+    return rows
 
 
 def capability_contrasts(admitted: list[Any], reference: str = "m0a_raw", n_boot: int = 2000) -> pd.DataFrame:
@@ -680,11 +699,14 @@ def write_comparison(
     out_dir: Path,
     summary_path: Path | None = None,
     crosscheck_csv: Path | None = None,
+    data_setup_path: Path | None = None,
 ) -> dict[str, Path]:
     """Admitted shards of ``runs_dir`` -> comparison_table.{csv,md}, sttp_minus_lora.csv, comparison_roster.json.
 
     With a secondary-judge detail CSV (``minorsafe judge crosscheck``), also judge_bias_by_arm.csv.
+    With the matching corpus's data_synth_setup.json, also report the shared build costs by stage.
     """
+    data_setup = _data_setup_records(Path(data_setup_path)) if data_setup_path is not None else None
     admitted, rejected = load_shards(Path(runs_dir))
     if not admitted:
         raise RuntimeError(f"No admitted shards under {runs_dir}")
@@ -734,6 +756,9 @@ def write_comparison(
     if not setups.empty:
         paths["setup_records"] = out_dir / "comparison_setup_records.csv"
         setups.to_csv(paths["setup_records"], index=False)
+    if data_setup is not None:
+        paths["data_setup_records"] = out_dir / "comparison_data_setup_records.csv"
+        data_setup.to_csv(paths["data_setup_records"], index=False)
     sens = intent_sensitivity(responses)
     paths["table_md"].write_text(to_markdown(table, contrasts, roster, sens))
     # The same contrasts analyze writes, computed here even when the experiment is not main_grid (dev canary).

@@ -307,11 +307,14 @@ def test_setup_records_report_actual_pairs_concepts_and_sweep(tmp_path):
         "stages": [
             {
                 "name": "extract_vectors",
+                "wall_s": 8.0,
                 "gpu_s": 8.0,
+                "tokens": 40,
                 "examples": 100,
                 "extra": {
                     "n_calib_effective": 100,
                     "calib_pairs_by_concept": {"profanity": 100, "lexical_complexity": 100},
+                    "calib_pairs_by_source": {"teacher": 196, "seed": 4},
                 },
             },
             {
@@ -329,6 +332,8 @@ def test_setup_records_report_actual_pairs_concepts_and_sweep(tmp_path):
     r = recs[recs["arm"] == "m3_steer_sttp"].iloc[0]
     assert r["concepts"] == "lexical_complexity,profanity" and r["n_calib_pairs"] == 200
     assert bool(r["sweep_feasible"]) and r["sweep_hyperparams_gpu_s"] == 68.0
+    assert r["extract_vectors_wall_s"] == 8.0 and r["extract_vectors_tokens"] == 40
+    assert json.loads(r["calib_pairs_by_source"]) == {"teacher": 196, "seed": 4}
 
 
 def test_capability_contrasts_pair_items_against_the_raw_generator(tmp_path):
