@@ -330,6 +330,20 @@ def tab_cost() -> None:
     if lat is not None:
         blocked = lat[lat.e2e_p50 < 100]  # arms whose median request was blocked at input
         mac("LatBlockedMs", f"{blocked.e2e_p50.max():.0f}" if len(blocked) else "--")
+    # H1's runtime criterion compares StTP with M0a (at most 1.05x its runtime tokens), not with LoRA (X1).
+    for model, _, mm in MODELS:
+        per_seed = [
+            t.loc[(model, "m3_steer_sttp")].tok_total_mean / t.loc[(model, "m0a_raw")].tok_total_mean
+            for t in seeds
+        ]
+        mac(f"HOneTokRatio{mm}", f"{tok.loc[(model, 'm3_steer_sttp')] / tok.loc[(model, 'm0a_raw')]:.2f}")
+        mac(f"HOneTokRatioMax{mm}", f"{max(per_seed):.2f}")
+    # The one-time corpus build that the trained arms draw on (minorsafe comparison --data-setup, M-D 2).
+    data = PRIMARY / "analysis" / "comparison_data_setup_records.csv"
+    if data.exists():
+        d = pd.read_csv(data)
+        mac("CorpusGpuS", f"{d.gpu_s.sum():,.0f}")
+        mac("CorpusTokM", f"{d.tokens.sum() / 1e6:.1f}")
 
 
 def judge_agreement(root: Path) -> dict[str, float]:

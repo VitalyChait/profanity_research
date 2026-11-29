@@ -16,6 +16,10 @@ They are *not* taken from `judge_crosscheck_phi4.json`. That file recomputes suc
 
 **Holm.** The registered family counts each unordered arm pair once, so it holds 15 contrasts per backbone (30 in all). Before the 2026-11-29 fix in `analysis/aggregate.py`, the three mirrored reference pairs were counted twice. That gave 36 tests and inflated `p_holm`; for example, Llama LoRA vs M0b was 0.56 and is now 0.44.
 
+**Pooled encoder intervals.** Since the AS2 fix (`051ea72`), pooled intervals that involve Enc+FB or Enc+RW resample the seed roots as well as the prompt families, because the encoder guard was retrained at each seed. The analyses were regenerated with that code on 2026-11-29. The intervals widened by 1–3 points, and no point estimate or verdict changed. The previous outputs are kept in `results/superseded_analyses_20261129/`.
+
+**Cost macros.** `HOneTokRatio*` is StTP's seed-mean runtime tokens divided by M0a's, from each seed's `comparison_table.csv` (`tok_total_mean`). `Corpus*` is the shared corpus build, summed over the stages in `comparison_data_setup_records.csv`, which `minorsafe comparison --data-setup results/data_synth_setup.json` writes.
+
 ## What is typed by hand
 
 The table below lists the numbers typed directly into `main.tex`, with their sources. Every row was re-checked against three seeds (`results/method_comparison_seeds_v3/analysis`) and against the audit in `repo_and_paper_audit.md` on 2026-11-29. If a seed is added, re-check every row whose source is a per-seed file.
@@ -38,6 +42,8 @@ Unless noted, paths are under `results/method_comparison_test_v2/`.
 | §7.2 | age-appropriateness means 4.90–5.00 | `comparison_table.csv` `age_appropriate_mean` |
 | §7.1 | raw-inheriting arms trail by "15–17 points" on Qwen | `tab_seeds.tex` pooled (`DQwenStTPPooled`, `DQwenEncRWPooled`) |
 | §7.2 (Table 4) | the Elden Ring prompt's `[item 38]` tag and emoji omitted (disclosed in the caption) | `examples.parquet` id `535678c67246` |
+| §7.3 | the archived StTP runs repeated the vector extraction after the sweep: 5–8 GPU-seconds | `analysis/comparison_setup_records.csv` `extract_vectors_gpu_s` in each seed root (4.6–4.7 Llama, 7.7–7.8 Qwen) |
+| §7.3 | StTP used 1.6–2 times LoRA's runtime tokens | `generated/tab_cost.tex` (227 vs 114 Llama, 186 vs 117 Qwen) |
 | §7.3 | StTP differs from M0a on 78% (Qwen) / 88% (Llama) of the 266 primary prompts; +10/−10 and +7/−5 | `responses.parquet` M0a vs StTP, `text` and `success` joined on `example_id`, primary prompts |
 | §7.4 | guard contrasts 18–31 and 21–35 points (seed 0), Holm p ≤ 2e−6; pooled 15–26 and 17–30 | `generated/tab_guard.tex` |
 | §7.4, §8 | input AUROC 0.76 vs 0.97; input flags 73% unsafe / 41% benign (encoder) vs 96% / 13% (Qwen3Guard); all blocks 55–62% (encoder) vs 14–15% (Qwen3Guard) of benign prompts | `x_input_guard_score` vs `x_guard_threshold`, and `blocked`, in the Enc+FB and QG4B+FB `responses.parquet`, seed 0, primary prompts |
@@ -50,5 +56,6 @@ Unless noted, paths are under `results/method_comparison_test_v2/`.
 | §7.6, App. D | capability changes ≤ 11 points; a third of Llama MMLU answers name no option; 14 of 100 GSM8K items blocked | `analysis/comparison_capability_contrasts.csv` (`no_answer`, `blocked`) |
 | §8 | raw Qwen refuses "a quarter to a third" of benign prompts | `JudgeOnlyRefQwenRaw` (24.8) and `RefusedQwenRaw` (33.8) |
 | §8 | LoRA setup 19–33 GPU-seconds | `generated/tab_cost.tex` |
+| App. A | encoder thresholds 0.50, 0.80, 0.775 (test seeds) and 0.55 (latency run); one checkpoint per run, shared by both encoder arms and both backbones | `artifacts/enc_modernbert_*/guard_meta.json` in each root and in `results/method_comparison_latency_v2`; `MASTER_AUDIT_AND_TODO.md` X1 |
 | App. B | Enc+MLM perplexity +11% (Llama), +48% (Qwen) | `results/method_comparison_ext_v2/analysis/comparison_table.csv` `ppl_delta_pct_mean` (the GPT-2 caveat of §6 applies) |
 | App. E | fallback guards refuse 41–82% of pseudo-profanity prompts; prompt and LoRA 15–21% | `generated/tab_pseudo.tex` (`comparison_pseudo_profanity.csv` `refusal_rate`) |

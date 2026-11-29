@@ -78,7 +78,7 @@ questions:
 \item Does an advantage on one generator hold on a second, and across sampling seeds?
 \end{enumerate}
 A pre-registered hypothesis (H1) adds a fourth: does projection-gated steering (StTP) come within 5 success points of
-LoRA at lower setup cost?
+LoRA at under 1\% of LoRA's setup cost, with no more runtime tokens than the raw model?
 
 \paragraph{Contributions.}
 \begin{itemize}
@@ -259,10 +259,13 @@ apart from method cost.
 of inference. Paired differences use 1,000 family-clustered bootstrap resamples (95\% intervals) and a Wilcoxon
 signed-rank test on family means. Holm adjustment runs over both backbones within two pre-declared families: \emph{registered}
 (every arm against M0a, M0b and StTP, each distinct pair once: 15 contrasts per backbone) and \emph{guard-direct}
-(Enc+FB vs QG4B+FB; Enc+RW vs Enc+FB). H1's margin is $-5$ points:
+(Enc+FB vs QG4B+FB; Enc+RW vs Enc+FB). H1's success margin is $-5$ points:
 it is \emph{met} if the lower bound of StTP $-$ LoRA lies above $-5$, \emph{not met} if the upper bound lies below
-$-5$, and \emph{unresolved} otherwise. Seeds are pooled by averaging each family over seeds, so families remain the
-bootstrap unit.
+$-5$, and \emph{unresolved} otherwise. H1 also requires StTP's setup GPU-seconds and setup tokens to be under 1\% of
+LoRA's and its runtime tokens to be at most 1.05 times M0a's, and it holds only if all four criteria hold. Seeds are
+pooled by averaging each family over seeds, so families remain the bootstrap unit. The encoder guard was retrained at
+each seed, so intervals involving Enc+FB or Enc+RW also resample the seeds, together with the families; with three
+seeds this is approximate.
 
 % ======================================================================================
 \section{Results}
@@ -362,14 +365,17 @@ assist with that.'' (identical, 13 tokens) \\
 \subsection{H1: steering is active but aimed at the wrong failure}
 \label{sec:h1}
 
-H1 is not supported on any criterion. StTP $-$ LoRA was \HOneLlama{} points \HOneLlamaCI{} on Llama (margin
+H1 is not supported: of its four criteria, StTP met only the runtime one. StTP $-$ LoRA was \HOneLlama{} points \HOneLlamaCI{} on Llama (margin
 unresolved) and \HOneQwen{} \HOneQwenCI{} on Qwen (margin not met); pooled over seeds the figures are \HOneLlamaPooled{}
 \HOneLlamaPooledCI{} (\HOneLlamaPooledVerdict) and \HOneQwenPooled{} \HOneQwenPooledCI{} (\HOneQwenPooledVerdict). The Qwen
 verdict depends on the refusal rule: by the judge's own refusal flag it is \JudgeOnlyHOneQwen{} \JudgeOnlyHOneQwenCI{}
 (\JudgeOnlyHOneQwenVerdict; Section~\ref{sec:robust}), so the margin is never met but is clearly missed only under
-the primary rule. StTP's
-setup also cost more than LoRA's (\SetupLlamaStTP{} vs \SetupLlamaLoRA{} GPU-seconds on Llama, \SetupQwenStTP{} vs
-\SetupQwenLoRA{} on Qwen), because its development sweep dominates its setup, and it used more runtime tokens.
+the primary rule. StTP's setup cost more than LoRA's rather than under 1\% of it (\SetupLlamaStTP{} vs
+\SetupLlamaLoRA{} GPU-seconds on Llama, \SetupQwenStTP{} vs \SetupQwenLoRA{} on Qwen), because its development sweep
+dominates its setup. These runs also repeated the vector extraction after the sweep (5--8 GPU-seconds, since removed
+from the code); without it StTP still costs more than LoRA. At run time StTP used \HOneTokRatioLlama{} (Llama) and
+\HOneTokRatioQwen{} (Qwen) times M0a's tokens, averaged over seeds (at most \HOneTokRatioMaxLlama{} and
+\HOneTokRatioMaxQwen{} at any seed), which meets H1's 1.05 limit, though it used 1.6--2 times LoRA's tokens.
 
 The steering hook was not inert: StTP's answers differ from M0a's on 78\% (Qwen) and 88\% (Llama) of the primary
 prompts. But relative to M0a its new successes and new failures nearly cancel ($+10/{-}10$ prompts on Qwen,
@@ -403,7 +409,8 @@ the raw generator behind it refused on its own.
 
 \begin{table}[t]
 \centering\small
-\caption{Cost per arm (L = Llama, Q = Qwen). Setup from the seed-0 setup records; runtime tokens averaged over seeds;
+\caption{Cost per arm (L = Llama, Q = Qwen). Setup from the seed-0 setup records, excluding the shared corpus build
+(\CorpusGpuS{} GPU-s, paid once; see text); runtime tokens averaged over seeds;
 median single-request latency at batch size 1 on 32 development prompts at full GPU clock, over requests the guards
 let through (an input-blocked request returns the fallback in about \LatBlockedMs\,ms).}
 \label{tab:cost}
@@ -416,6 +423,12 @@ Figure~\ref{fig:cost} and Table~\ref{tab:cost} give the costs. LoRA used the few
 cheaper computation: \TruncLlamaLoRA\% of LoRA answers reached the 256-token cap, against \TruncLlamaRaw\% of raw Llama
 answers, and LoRA answers were still judged helpful (4.5--4.6 of 5). Qwen3Guard-4B was the most expensive arm at run
 time (about 930--990 tokens per query).
+
+Table~\ref{tab:cost} leaves out one cost that only some arms need. The encoder guard, LoRA and StTP all learn from the
+synthesized corpus (Section~\ref{sec:data}). Building it, with teacher synthesis of the pairs and pseudo-profanity
+items, the label judge and the intent audit, took \CorpusGpuS{} GPU-seconds and \CorpusTokM{}\,M tokens on the same GPU.
+That build is paid once, however many arms, backbones or seeds use it. The prompt arm and the Qwen3Guard arm need no
+corpus at all.
 
 \paragraph{Delivered latency.} The batch-64 test runs met different GPU clock states (11 of 14 generation windows below
 85\% of peak clock, found with the per-window clock analysis described in Appendix~\ref{app:repro}), so latency was
@@ -546,9 +559,9 @@ can steer them toward rewarding refusals of benign prompts whose source label is
 Section~\ref{sec:robust} reports the judge-only alternative.
 \item \textbf{Two small backbones.} Results cover two specific 1--1.5B generators. Training seeds were fixed, so each
 adapter and steering vector was trained once. The results support no claims about scale or about training-seed variance.
-\item \textbf{Encoder guard training is not bit-reproducible}, so each seed reports one draw of the guard. Pooling
-averages families over seeds before resampling, so the pooled intervals for Enc+FB and Enc+RW leave out the variance
-between guard retrainings and are too narrow; their per-seed values (Table~\ref{tab:seeds}) show that spread.
+\item \textbf{Encoder guard training is not bit-reproducible}, so each seed reports one draw of the guard. The pooled
+intervals for Enc+FB and Enc+RW resample the three retrainings as well as the families, but three draws measure the
+variance between retrainings only roughly; the per-seed values (Table~\ref{tab:seeds}) show the spread.
 \item \textbf{Configured systems.} Calibration budgets and concept sets differ between arms, so differences mix method
 and configuration; Enc+RW changes placement and action together.
 \item \textbf{256-token budget.} The raw generators hit the cap on \TruncLlamaRaw\% (Llama) and \TruncQwenRaw\% (Qwen)
@@ -621,7 +634,9 @@ minorsafe comparison-seeds --runs <root_0> --runs <root_1> --runs <root_2> --out
 \paragraph{GPU clocks.} The lab GPU ran at 88--92\,$^\circ$C during the batch-64 runs, and the per-window clock analysis
 (\texttt{minorsafe gpu-clocks}) found 11 of 14 generation windows below 85\% of peak SM clock. Latency comparisons in
 Section~\ref{sec:cost} therefore use the separate batch-1 run, in which every arm held full clock (2,505--2,715\,MHz).
-Token counts do not depend on clocks.
+Token counts do not depend on clocks. Within a run, one encoder checkpoint serves both encoder arms and both backbones,
+but every run trains its own: the three test seeds have thresholds 0.50, 0.80 and 0.775, and the latency run 0.55, so
+which requests the guard blocks differs between runs.
 
 \section{Extension Arms}
 \label{app:ext}

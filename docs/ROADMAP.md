@@ -70,6 +70,13 @@ Open items:
   - E2, E4, E5 and S2 are stated as limitations.
   - The method bugs (M-A to M-D) and evaluation bugs (E1–E3) are for after Dec 4; changing them now would change results mid-write.
   - Still open from the earlier review note: "H1 runtime comparator" and "encoder checkpoint" (no detail was ever written for either).
+- **Merged audit code verified on lab1 and propagated to the paper (late Sunday).**
+  - AS2, AS3 and M-D (2) pass the full lab1 suite: CPU, smoke and GPU tests.
+  - A dual-GPU dev canary (`results/method_comparison_dev_v3canary` on lab1) chose the archived StTP settings. Its deployed steering vectors are bit-identical to the archived ones, so M-D (2) changes setup cost only.
+  - All analyses were regenerated with the merged code; the earlier outputs are in `results/superseded_analyses_20261129/`. The pooled encoder intervals widened by 1–3 points, and nothing else changed.
+  - Per-root `SHA256SUMS` were rebuilt, and seed 2 got its first. The lab2 archive verifies against them: 865 files, 0 failures.
+  - The paper now states H1's four criteria (X1: StTP met only the runtime one) and the shared corpus-build cost (2,244 GPU-s, paid once). The encoder-interval limitation was updated.
+  - New ops finding X2: dual-GPU mode trains one encoder guard per backbone.
 
 | Day | Server (lab1) | Analysis and writing | Done when |
 |---|---|---|---|
