@@ -187,6 +187,9 @@ def resolve_profile_name(name: str | None) -> str:
     if name and name != "auto":
         return name
     gpus = detect_gpus()
+    indices = visible_gpu_indices()
+    if indices is not None:
+        gpus = [gpu for gpu in gpus if gpu.index in indices]
     prof = choose_profile(gpus)
     log.info("Auto-selected hardware profile %r for GPUs: %s", prof, [g.name for g in gpus] or "none")
     return prof
@@ -222,14 +225,25 @@ _DESKTOP_GPU_PROCS = {
 
 
 def visible_gpu_indices(cuda_visible: str | None = None) -> set[int] | None:
-    """Return integer physical GPU indices from ``CUDA_VISIBLE_DEVICES`` (or None if unset/unrestricted)."""
+    """Resolve a CUDA mask to nvidia-smi indices, or None if unrestricted or unmappable."""
     raw = cuda_visible if cuda_visible is not None else os.environ.get("CUDA_VISIBLE_DEVICES")
-    if not raw or not str(raw).strip():
+    if raw is None:
         return None
-    parts = [p.strip() for p in str(raw).split(",") if p.strip()]
-    if not parts or any(not p.isdigit() for p in parts):
-        return None
-    return {int(p) for p in parts}
+    if raw in ("", "-1"):
+        return set()
+    parts = raw.split(",")
+    if all(p.isdecimal() for p in parts):
+        return {int(p) for p in parts}
+    uuids = _gpu_uuid_map()
+    if all(part in uuids for part in parts):
+        return {uuids[part] for part in parts}
+    log.warning("Could not map CUDA_VISIBLE_DEVICES=%r to physical GPUs; checking the whole host.", raw)
+    return None
+
+
+def effective_gpu_indices(profile_pin: str | None) -> set[int] | None:
+    """Use the process allocation when set, falling back to the hardware profile's pin."""
+    return visible_gpu_indices(os.environ.get("CUDA_VISIBLE_DEVICES", profile_pin))
 
 
 def _gpu_uuid_map() -> dict[str, int]:
@@ -350,13 +364,7 @@ def slurm_job_id() -> str | None:
 
 
 def default_lock_path(root: Path | None = None) -> Path:
-    """Where the MinorSafe run lock lives.
-
-    Outside a scheduler a run claims the whole server, so every run shares one repo-wide lock. Under SLURM
-    the scheduler already gives each job its own GPUs, and jobs can share a node and the repo's file system
-    (``scripts/slurm/run_grid.sbatch`` starts six phases at once). Each job then locks only its own
-    allocation, so concurrent jobs don't abort each other.
-    """
+    """Return the whole-checkout lock path, or the job-specific path under SLURM."""
     base = Path(root) if root else REPO_ROOT
     job = slurm_job_id()
     return base / ".minorsafe.lock" if job is None else base / ".minorsafe.locks" / f"slurm_{job}.lock"
@@ -397,6 +405,50 @@ def _read_active_lock(lock_path: Path) -> dict[str, Any] | None:
     return holder if state == "held" else None
 
 
+def _gpu_lock_paths(root: Path, gpu_indices: set[int] | None) -> list[Path]:
+    if slurm_job_id() or not gpu_indices:
+        return [default_lock_path(root)]
+    return [root / ".minorsafe.locks" / f"gpu_{index}.lock" for index in sorted(gpu_indices)]
+
+
+def _conflicting_gpu_locks(root: Path, gpu_indices: set[int] | None) -> list[Path]:
+    paths = _gpu_lock_paths(root, gpu_indices)
+    if slurm_job_id():
+        return paths
+    if gpu_indices:
+        return [default_lock_path(root), *paths]
+    return [*paths, *sorted((root / ".minorsafe.locks").glob("gpu_*.lock"))]
+
+
+@contextlib.contextmanager
+def acquire_gpu_run_lock(gpu_indices: set[int] | None, *, phase: str, repo_root: Path | None = None):
+    """Reserve each assigned GPU, the whole checkout if unpinned, or the SLURM job."""
+    root = repo_root if repo_root is not None else REPO_ROOT
+    paths = _gpu_lock_paths(root, gpu_indices)
+    if slurm_job_id():
+        with acquire_run_lock(paths[0], phase):
+            yield
+        return
+
+    import fcntl
+
+    # Serialize admission so a whole-checkout reservation cannot race a GPU reservation.
+    # Keep the gate inode in place and release its flock before any GPU work begins.
+    gate = root / ".minorsafe.locks" / "admission"
+    gate.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.ExitStack() as locks:
+        with gate.open("a") as admission:
+            fcntl.flock(admission, fcntl.LOCK_EX)
+            for path in _conflicting_gpu_locks(root, gpu_indices):
+                if path.resolve() in _HELD_LOCKS:
+                    raise RuntimeError(f"This process already holds {path} (nested run lock)")
+                if holder := _read_active_lock(path):
+                    raise RuntimeError(_lock_conflict(path, holder))
+            for path in paths:
+                locks.enter_context(acquire_run_lock(path, phase))
+        yield
+
+
 def check_server_exclusivity(
     current_user: str | None = None,
     max_idle_mem_mb: int = 500,
@@ -408,11 +460,12 @@ def check_server_exclusivity(
     _nvidia_gpu_out: str | None = None,
     _nvidia_apps_out: str | None = None,
     _who_out: str | None = None,
+    repo_root: Path | None = None,
 ) -> ExclusivityReport:
     """Validate that target GPU(s), host users (unless shared_host), and run locks are clear.
 
-    Inside a SLURM job the node is shared by design: the scheduler hands out the GPUs, so other users on the
-    node are not checked (as with ``shared_host``) and the lock checked is this job's own.
+    Scoped checks consider the allocated GPUs and any whole-checkout lock. Under SLURM the check uses
+    the job's lock and skips the login check, as it does on a shared host.
     """
     me = _resolve_current_user(current_user)
     shared_host = shared_host or slurm_job_id() is not None
@@ -492,8 +545,9 @@ def check_server_exclusivity(
             other_users = [u for u in other_users if u in active_cpu_users]
         except Exception:  # pragma: no cover
             pass
-    resolved_lock = Path(lock_path) if lock_path else default_lock_path()
-    active_lock = _read_active_lock(resolved_lock)
+    root = repo_root if repo_root is not None else REPO_ROOT
+    lock_paths = [Path(lock_path)] if lock_path else _conflicting_gpu_locks(root, target_indices)
+    active_lock = next((holder for path in lock_paths if (holder := _read_active_lock(path))), None)
 
     reasons: list[str] = []
     if gpu_processes:
@@ -760,7 +814,7 @@ def run_preflight_checks(
     models = load_models()
 
     gpus = detect_gpu_status()
-    target_indices = visible_gpu_indices(hw.cuda_visible_devices)
+    target_indices = effective_gpu_indices(hw.cuda_visible_devices)
     if target_indices is not None:
         gpus = [g for g in gpus if g.index in target_indices]
     cuda_available = bool(torch.cuda.is_available())
@@ -803,9 +857,9 @@ def run_preflight_checks(
     cred = check_credential_safety(root)
     excl = check_server_exclusivity(
         max_idle_mem_mb=1024 if hw.shared_host else 500,
-        lock_path=default_lock_path(root),
         gpu_indices=target_indices,
         shared_host=hw.shared_host,
+        repo_root=root,
     )
 
     errors: list[str] = list(cred["errors"])
@@ -814,9 +868,10 @@ def run_preflight_checks(
     if hw.device == "cuda":
         if not cuda_available:
             errors.append(f"Profile {resolved!r} requires CUDA, but torch.cuda.is_available() is False.")
-        if len(gpus) < max(1, hw.num_gpus):
+        usable_gpus = min(len(gpus), device_count)
+        if usable_gpus < max(1, hw.num_gpus):
             errors.append(
-                f"Profile {resolved!r} requires >= {max(1, hw.num_gpus)} GPU(s), detected {len(gpus)}."
+                f"Profile {resolved!r} requires >= {max(1, hw.num_gpus)} GPU(s), detected {usable_gpus} usable."
             )
         if gpus:
             min_gpu_gb = min(g.memory_total_mb for g in gpus) / 1024.0

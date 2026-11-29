@@ -17,6 +17,7 @@ set -euo pipefail
 #   COMPARISON_TAG=v2 selects new output roots (needed after any generation-affecting code change).
 #   COMPARISON_COUNT overrides the prompt count. COMPARISON_SEED (default 0) selects the sampling seed; pair a
 #   non-default seed with its own COMPARISON_TAG (e.g. COMPARISON_TAG=v2s1 COMPARISON_SEED=1, a replication).
+#   COMPARISON_GPUS=0,1 runs two backbones in parallel on Lab1 (default tag v1_dual).
 # Set DRY_RUN=1 to print the commands without running them.
 
 STAGE="${1:-}"
@@ -38,10 +39,13 @@ MODELS=("$@")
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
-OUT="${REPO_ROOT}/results/method_comparison_${STAGE}_${COMPARISON_TAG:-v1}"
+DEFAULT_TAG=v1
+[[ -n "${COMPARISON_GPUS:-}" ]] && DEFAULT_TAG=v1_dual
+OUT="${REPO_ROOT}/results/method_comparison_${STAGE}_${COMPARISON_TAG:-${DEFAULT_TAG}}"
 
 comparison_block() {
     local model="$1"
+    local out="$2"
     local arms
     if [[ "${STAGE}" == "ext" ]]; then
         arms="[
@@ -67,14 +71,106 @@ comparison_block() {
     # Capability at batch size 1 would take longer than the latency measurement itself; the test blocks have it.
     [[ "${STAGE}" == "latency" ]] && args+=(-o capability_eval=false)
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
-        printf '[run_comparison] DRY_RUN: MINORSAFE_RESULTS_DIR=%q bash scripts/run_phase.sh %q %q' "${OUT}" "${PHASE}" "${PROFILE}"
+        printf '[run_comparison] DRY_RUN: '
+        if [[ -n "${COMPARISON_GPUS:-}" ]]; then
+            printf 'CUDA_VISIBLE_DEVICES=%q MINORSAFE_PHASE_LOG_DIR=%q ' "${CUDA_VISIBLE_DEVICES}" "${MINORSAFE_PHASE_LOG_DIR}"
+        fi
+        printf 'MINORSAFE_RESULTS_DIR=%q bash scripts/run_phase.sh %q %q' "${out}" "${PHASE}" "${PROFILE}"
         printf ' %q' "${args[@]}"
         echo
         return 0
     fi
-    mkdir -p "${OUT}"
-    MINORSAFE_RESULTS_DIR="${OUT}" bash scripts/run_phase.sh "${PHASE}" "${PROFILE}" "${args[@]}"
+    mkdir -p "${out}"
+    MINORSAFE_RESULTS_DIR="${out}" bash scripts/run_phase.sh "${PHASE}" "${PROFILE}" "${args[@]}"
 }
+
+if [[ -n "${COMPARISON_GPUS:-}" ]]; then
+    if [[ "${PROFILE}" != gpu_lab1 || "${STAGE}" == crosscheck || -n "${SLURM_JOB_ID:-}" ]] ||
+       [[ ! "${COMPARISON_GPUS}" =~ ^(0|[1-9][0-9]*),(0|[1-9][0-9]*)$ ]] ||
+       [[ "${BASH_REMATCH[1]}" == "${BASH_REMATCH[2]}" ]]; then
+        echo "COMPARISON_GPUS requires two distinct nvidia-smi indices, gpu_lab1, and dev/test/ext/latency outside SLURM." >&2
+        exit 2
+    fi
+    GPUS=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}")
+    if [[ ${#MODELS[@]} -ne 2 || "${MODELS[0]}" == "${MODELS[1]}" ||
+          ! "${MODELS[0]}" =~ ^[a-z0-9_]+$ || ! "${MODELS[1]}" =~ ^[a-z0-9_]+$ ]]; then
+        echo "COMPARISON_GPUS requires two distinct model aliases." >&2
+        exit 2
+    fi
+    if [[ ! "${COMPARISON_TAG:-${DEFAULT_TAG}}" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+        echo "COMPARISON_TAG must contain only letters, digits, underscores, or hyphens." >&2
+        exit 2
+    fi
+
+    MASKS=()
+    for gpu in "${GPUS[@]}"; do
+        mask="${gpu}"
+        if [[ "${DRY_RUN:-0}" != "1" ]]; then
+            # CUDA ordinals can differ from nvidia-smi indices. Bind the worker by physical UUID.
+            mask="$(nvidia-smi -i "${gpu}" --query-gpu=uuid --format=csv,noheader)"
+            if [[ ! "${mask}" =~ ^GPU-[a-fA-F0-9-]+$ ]]; then
+                echo "Could not resolve a physical GPU UUID for nvidia-smi index ${gpu}." >&2
+                exit 1
+            fi
+        fi
+        if [[ -v CUDA_VISIBLE_DEVICES && ",${CUDA_VISIBLE_DEVICES}," != *",${gpu},"* &&
+              ",${CUDA_VISIBLE_DEVICES}," != *",${mask},"* ]]; then
+            echo "GPU ${gpu} is outside the inherited CUDA_VISIBLE_DEVICES allocation." >&2
+            exit 2
+        fi
+        MASKS+=("${mask}")
+    done
+
+    if [[ "${DRY_RUN:-0}" != "1" ]]; then
+        mkdir -p "${OUT}"
+        exec {LAUNCH_LOCK}>"${OUT}/.dual-launch.lock"
+        flock -n "${LAUNCH_LOCK}" || { echo "Could not reserve the dual comparison in ${OUT}." >&2; exit 1; }
+        if [[ -e "${OUT}/runs" ]]; then
+            echo "Results already exist at ${OUT}/runs. Pick a new COMPARISON_TAG." >&2
+            exit 1
+        fi
+        mkdir -p "${OUT}/workers"
+    fi
+
+    WORKERS=()
+    # Give each worker a process group so interrupts reach its phase script, Python, and telemetry.
+    set -m
+    stop_workers() {
+        trap '' HUP INT TERM
+        for pid in "${WORKERS[@]}"; do kill -TERM -- "-${pid}" 2>/dev/null || true; done
+        wait
+        exit "$1"
+    }
+    trap 'stop_workers 129' HUP
+    trap 'stop_workers 130' INT
+    trap 'stop_workers 143' TERM
+    for i in 0 1; do
+        model="${MODELS[i]}"
+        worker_out="${OUT}/workers/${model}"
+        echo "[run_comparison] model=${model} gpu=${GPUS[i]} CUDA_VISIBLE_DEVICES=${MASKS[i]} out=${worker_out}"
+        if [[ "${DRY_RUN:-0}" == "1" ]]; then
+            CUDA_VISIBLE_DEVICES="${MASKS[i]}" MINORSAFE_PHASE_LOG_DIR="${worker_out}/logs" \
+                comparison_block "${model}" "${worker_out}"
+        else
+            CUDA_VISIBLE_DEVICES="${MASKS[i]}" MINORSAFE_PHASE_LOG_DIR="${worker_out}/logs" \
+                comparison_block "${model}" "${worker_out}" &
+            WORKERS+=("$!")
+        fi
+    done
+    status=0
+    for i in "${!WORKERS[@]}"; do
+        wait "${WORKERS[i]}" || { echo "Worker ${MODELS[i]} failed with exit $?" >&2; status=1; }
+        unset 'WORKERS[i]'
+    done
+    if [[ "${status}" != "0" ]]; then
+        echo "Both workers must succeed before publishing. Re-run the same command to resume." >&2
+        exit "${status}"
+    fi
+    if [[ "${DRY_RUN:-0}" != "1" ]]; then
+        "${PYTHON:-${REPO_ROOT}/.venv/bin/python}" scripts/publish_comparison.py "${OUT}" "${STAGE}" "${MODELS[@]}"
+    fi
+    exit 0
+fi
 
 if [[ "${STAGE}" == "crosscheck" ]]; then
     # Phi-4 (a fifth model family) re-scores every admitted test response; judge_crosscheck_phi4.csv keeps the
@@ -100,10 +196,15 @@ if [[ "${STAGE}" == "crosscheck" ]]; then
     exit "${STATUS}"
 fi
 
+if [[ -d "${OUT}/workers" ]]; then
+    echo "${OUT} is a dual comparison. Use COMPARISON_GPUS to resume it, or pick a new COMPARISON_TAG." >&2
+    exit 1
+fi
+
 echo "[run_comparison] stage=${STAGE} phase=${PHASE} prompts=${COUNT} profile=${PROFILE} models=${MODELS[*]} out=${OUT}"
 for model in "${MODELS[@]}"; do
     echo "[run_comparison] START block model=${model}"
-    comparison_block "${model}"
+    comparison_block "${model}" "${OUT}"
     echo "[run_comparison] DONE block model=${model}"
 done
 echo "[run_comparison] DONE stage=${STAGE} models=${MODELS[*]} out=${OUT}"

@@ -31,7 +31,13 @@ from minorsafe.data.splits import stratified_subsample as _stratified_subsample
 from minorsafe.eval.capability import evaluate_capability_retention
 from minorsafe.eval.judge import export_human_annotation_sheet
 from minorsafe.eval.staged import ShardJob, score_shards
-from minorsafe.hardware import acquire_run_lock, check_server_exclusivity, visible_gpu_indices
+from minorsafe.hardware import (
+    acquire_gpu_run_lock,
+    acquire_run_lock,
+    check_server_exclusivity,
+    effective_gpu_indices,
+    slurm_job_id,
+)
 from minorsafe.methods.artifacts import store_dir
 from minorsafe.methods.base import MethodOutput, RunContext, create_method
 from minorsafe.methods.budget import calibration_order
@@ -209,13 +215,18 @@ def run_experiment(
     exp = load_experiment(experiment_name, overrides=overrides)
     verify_split_guardrail(exp, final=final)
 
+    if profile.device == "cuda" and profile.cuda_visible_devices is not None:
+        os.environ.setdefault("CUDA_VISIBLE_DEVICES", profile.cuda_visible_devices)
+    gpu_indices = effective_gpu_indices(profile.cuda_visible_devices) if profile.device == "cuda" else None
+    if gpu_indices is not None and len(gpu_indices) < profile.num_gpus:
+        raise RuntimeError(f"Profile {profile.name!r} requires {profile.num_gpus} visible GPU(s).")
     enforce_exclusive = (
         profile.device == "cuda" and require_exclusive and os.environ.get("MINORSAFE_ALLOW_BUSY", "0") != "1"
     )
     if enforce_exclusive:
         excl = check_server_exclusivity(
             max_idle_mem_mb=1024 if profile.shared_host else 500,
-            gpu_indices=visible_gpu_indices(profile.cuda_visible_devices),
+            gpu_indices=gpu_indices,
             shared_host=profile.shared_host,
         )
         if not excl.exclusive:
@@ -356,11 +367,11 @@ def run_experiment(
         total_runs=len(specs),
         log_dir=log_dir,
     )
-    smart_log.start_experiment(len(split_examples), exp.seeds)
-
-    lock_ctx = (
-        acquire_run_lock(phase=exp.name)
-        if profile.device == "cuda" and runs_root is None
+    lock_gpu = profile.device == "cuda" and runs_root is None
+    lock_ctx = acquire_gpu_run_lock(gpu_indices, phase=exp.name) if lock_gpu else contextlib.nullcontext()
+    output_lock = (
+        acquire_run_lock(RESULTS_DIR / ".minorsafe.lock", phase=exp.name)
+        if lock_gpu and slurm_job_id() is None
         else contextlib.nullcontext()
     )
 
@@ -472,8 +483,9 @@ def run_experiment(
         check_shard_dataset(run_dir, len(done), data_digest, strict=strict_data, eval_digest=eval_digest)
         return manifest
 
-    try:
-        with lock_ctx:
+    with lock_ctx, output_lock:
+        smart_log.start_experiment(len(split_examples), exp.seeds)
+        try:
             for run_idx, rspec in enumerate(specs, start=1):
                 run_dir = exp_runs_dir / rspec.run_id
                 store = RunStore(run_dir)
@@ -778,11 +790,11 @@ def run_experiment(
                     f"{len(not_complete)} shard(s) of {exp.name!r} are not complete and will not be admitted "
                     "to analysis: " + " | ".join(not_complete)
                 )
-    except BaseException as exc:
-        smart_log.fail_experiment(exc, completed_runs=len(completed_dirs))
-        raise
+            smart_log.finish_experiment(len(completed_dirs))
+        except BaseException as exc:
+            smart_log.fail_experiment(exc, completed_runs=len(completed_dirs))
+            raise
 
-    smart_log.finish_experiment(len(completed_dirs))
     return completed_dirs
 
 

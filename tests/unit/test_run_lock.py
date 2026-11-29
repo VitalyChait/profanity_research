@@ -25,14 +25,14 @@ _RUN = textwrap.dedent(
     """
     import sys, time
     from pathlib import Path
-    from minorsafe.hardware import acquire_run_lock, check_server_exclusivity, default_lock_path
+    from minorsafe.hardware import acquire_gpu_run_lock, check_server_exclusivity, visible_gpu_indices
     root, start = Path(sys.argv[1]), float(sys.argv[2])
     time.sleep(max(0.0, start - time.time()))
-    lock = default_lock_path(root)
-    rep = check_server_exclusivity(current_user="root", lock_path=lock, _nvidia_gpu_out={idle!r},
+    indices = visible_gpu_indices()
+    rep = check_server_exclusivity(current_user="root", repo_root=root, gpu_indices=indices, _nvidia_gpu_out={idle!r},
                                    _nvidia_apps_out="", _who_out={who!r})
     try:
-        with acquire_run_lock(lock_path=lock, phase="p"):
+        with acquire_gpu_run_lock(indices, phase="p", repo_root=root):
             print("won", rep.exclusive, flush=True)
             time.sleep(1.5)
     except RuntimeError:
@@ -57,7 +57,7 @@ def _run_together(root: Path, envs: list[dict[str, str]]) -> list[tuple[str, boo
 
 
 def _env(**extra: str) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("SLURM_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SLURM_") and k != "CUDA_VISIBLE_DEVICES"}
     return {**env, **extra}
 
 
@@ -72,6 +72,35 @@ def test_slurm_array_tasks_on_one_node_run_side_by_side(tmp_path: Path):
     results = _run_together(tmp_path, [_env(SLURM_JOB_ID=str(500 + i)) for i in range(6)])
     assert results == [("won", True)] * 6
     assert not any((tmp_path / ".minorsafe.locks").iterdir())
+
+
+def test_disjoint_gpus_can_run_together_and_the_same_gpu_is_exclusive(tmp_path: Path):
+    results = _run_together(tmp_path, [_env(CUDA_VISIBLE_DEVICES=gpu) for gpu in ("0", "1", "0", "1")])
+    assert {results[0][0], results[2][0]} == {"won", "lost"}
+    assert {results[1][0], results[3][0]} == {"won", "lost"}
+    assert not list((tmp_path / ".minorsafe.locks").glob("gpu_*.lock"))
+
+
+@pytest.mark.parametrize("reservation", [None, {0, 1}])
+def test_broad_and_single_gpu_reservations_conflict_in_both_directions(tmp_path, monkeypatch, reservation):
+    monkeypatch.delenv("SLURM_JOB_ID", raising=False)
+    for first, second in [(reservation, {1}), ({1}, reservation)]:
+        with hw.acquire_gpu_run_lock(first, phase="first", repo_root=tmp_path):
+            with pytest.raises(RuntimeError, match="nested run lock"):
+                with hw.acquire_gpu_run_lock(second, phase="second", repo_root=tmp_path):
+                    pytest.fail("An overlapping reservation was admitted")
+
+
+def test_new_gpu_reservation_respects_existing_checkout_lock(tmp_path, monkeypatch):
+    monkeypatch.delenv("SLURM_JOB_ID", raising=False)
+    default_lock_path(tmp_path).write_text(json.dumps({"pid": os.getppid(), "phase": "legacy"}))
+    report = check_server_exclusivity(
+        repo_root=tmp_path, gpu_indices={1}, _nvidia_gpu_out=IDLE_GPU, _nvidia_apps_out="", shared_host=True
+    )
+    assert report.active_lock["phase"] == "legacy"
+    with pytest.raises(RuntimeError, match="legacy"):
+        with hw.acquire_gpu_run_lock({1}, phase="worker", repo_root=tmp_path):
+            pytest.fail("A worker was admitted while the legacy lock was held")
 
 
 def test_default_lock_path(monkeypatch, tmp_path: Path):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import json
+import os
 import re
 from pathlib import Path
 
@@ -237,29 +238,17 @@ def cmd_eval(
     `analyze --scores <digest>` selects. --promote makes the new scores primary instead.
     """
     from minorsafe.config import load_models
-    from minorsafe.hardware import acquire_run_lock
+    from minorsafe.hardware import acquire_gpu_run_lock, acquire_run_lock, effective_gpu_indices, slurm_job_id
 
     hw = load_hardware(resolve_profile_name(hardware))
+    if hw.device == "cuda" and hw.cuda_visible_devices is not None:
+        os.environ.setdefault("CUDA_VISIBLE_DEVICES", hw.cuda_visible_devices)
     models = load_models()
     bands = load_age_bands()
-    checks = [check_shard(d, require_scores=False) for d in shard_dirs(Path(runs_dir) / experiment)]
-    usable = []
-    for chk in checks:
-        if chk.ok and chk.df is not None:
-            usable.append(chk)
-        else:
-            typer.echo(f"Skipped {chk.run_dir}: {'; '.join(chk.reasons)}", err=True)
-    if not usable:
-        typer.echo(f"No complete generations to score under {Path(runs_dir) / experiment}.", err=True)
-        raise typer.Exit(1)
 
     def _is_m0(chk) -> bool:
         return (chk.manifest or {}).get("identity", {}).get("method") == "m0a_raw"
 
-    # Score M0a first so the other shards get M0a PPL and text baselines from the same evaluator. Every shard
-    # that needs scoring goes through one staged pass, so each evaluator loads once (AC-6, O5).
-    ordered = sorted(usable, key=lambda c: (0 if _is_m0(c) else 1, str(c.run_dir)))
-    lock = acquire_run_lock(phase=f"eval:{experiment}") if hw.device == "cuda" else contextlib.nullcontext()
     m0_frames: list[pd.DataFrame] = []
     jobs: list[ShardJob] = []
 
@@ -295,7 +284,28 @@ def cmd_eval(
         gaps = f"; MISSING {', '.join(missing)}" if missing else ""
         typer.echo(f"{chk.run_dir.name}: {state} as {where} ({len(eval_df)} rows{gaps})")
 
-    with lock:
+    with contextlib.ExitStack() as locks:
+        if hw.device == "cuda":
+            phase = f"eval:{experiment}"
+            locks.enter_context(
+                acquire_gpu_run_lock(effective_gpu_indices(hw.cuda_visible_devices), phase=phase)
+            )
+            if slurm_job_id() is None:
+                locks.enter_context(acquire_run_lock(runs_dir.parent / ".minorsafe.lock", phase=phase))
+
+        usable = []
+        for directory in shard_dirs(runs_dir / experiment):
+            chk = check_shard(directory, require_scores=False)
+            if chk.ok and chk.df is not None:
+                usable.append(chk)
+            else:
+                typer.echo(f"Skipped {chk.run_dir}: {'; '.join(chk.reasons)}", err=True)
+        if not usable:
+            typer.echo(f"No complete generations to score under {runs_dir / experiment}.", err=True)
+            raise typer.Exit(1)
+
+        # Score M0a first so every shard gets baselines from the same evaluator (AC-6, O5).
+        ordered = sorted(usable, key=lambda c: (0 if _is_m0(c) else 1, str(c.run_dir)))
         for chk in ordered:
             manifest = chk.manifest or {}
             band = bands[str(manifest.get("run_spec", {}).get("age_band", "teen_12_18"))]

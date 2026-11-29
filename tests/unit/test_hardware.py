@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+import torch
 
+import minorsafe.hardware as hw
 from minorsafe.hardware import (
     GPUInfo,
     acquire_run_lock,
@@ -220,6 +223,41 @@ def test_run_preflight_checks_cpu_debug():
     assert rep["disk"]["repo_free_gb"] > 0
     assert rep["credential_safety"]["ok"] is True
     assert "exclusive" in rep["exclusivity"]
+
+
+@pytest.mark.parametrize("mask", ["1", "GPU-card1"])
+def test_lab1_preflight_checks_the_effective_gpu(tmp_path, monkeypatch, mask):
+    statuses = [
+        hw.GPUStatus(0, "Other worker's GPU", 24 * 1024, 8000, 70),
+        hw.GPUStatus(1, "Assigned GPU", 48 * 1024, 10, 0),
+    ]
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", mask)
+    monkeypatch.delenv("SLURM_JOB_ID", raising=False)
+    monkeypatch.setattr(hw, "detect_gpu_status", lambda: statuses)
+    monkeypatch.setattr(hw, "_gpu_uuid_map", lambda: {"GPU-card0": 0, "GPU-card1": 1})
+    monkeypatch.setattr(hw, "estimated_downloads_gb", lambda specs: (0, []))
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: True)
+    which = hw.shutil.which
+    monkeypatch.setattr(hw.shutil, "which", lambda name: name if name == "nvidia-smi" else which(name))
+    monkeypatch.setattr(hw.subprocess, "check_output", lambda *a, **k: "GPU-card0, 999, python, 8000\n")
+    (tmp_path / ".gitignore").write_text(".remote.env\n")
+    lock_dir = tmp_path / ".minorsafe.locks"
+    lock_dir.mkdir()
+    write_json(lock_dir / "gpu_0.lock", {"pid": os.getppid(), "phase": "other_worker"})
+
+    report = run_preflight_checks("gpu_lab1", repo_root=tmp_path, min_free_disk_gb=0)
+    assert report["ok"], report["errors"]
+    assert [gpu["index"] for gpu in report["gpus"]] == [1]
+    assert report["exclusivity"]["exclusive"]
+
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES")
+    report = run_preflight_checks("gpu_lab1", repo_root=tmp_path, min_free_disk_gb=0)
+    assert [gpu["index"] for gpu in report["gpus"]] == [0]
+    assert not report["ok"]
+    assert report["exclusivity"]["active_lock"]["phase"] == "other_worker"
+    assert report["exclusivity"]["gpu_processes"][0]["pid"] == 999
 
 
 def test_smart_run_logger_writes_events_and_live_status(tmp_path: Path):

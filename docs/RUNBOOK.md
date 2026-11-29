@@ -167,6 +167,22 @@ Two more stages share the launcher. `ext` runs the plan's "if time opens up" arm
 
 `paired_contrasts.csv` has two Holm families. `registered` covers every arm against M0a, M0b and StTP. `guard_direct` covers `enc_fallback` vs `dec4b_fallback` and `enc_rewrite` vs `enc_fallback`. The second family exists only when those labelled arms ran. Its rows never change a registered p-value. `bash scripts/remote.sh exec '<command>'` runs a read-only command in the remote project directory without syncing.
 
+#### Two GPUs on Lab1
+
+From the checkout on Lab1, with both GPUs available and the frozen corpus already in place:
+
+```bash
+COMPARISON_GPUS=0,1 COMPARISON_TAG=v3 bash scripts/run_comparison.sh test gpu_lab1
+T=results/method_comparison_test_v3
+.venv/bin/minorsafe analyze --runs "$T/runs/main_grid" --out "$T/analysis" --strict
+```
+
+`COMPARISON_GPUS` takes two distinct `nvidia-smi` indices in model order. The default models are Qwen 2.5 1.5B and Llama 3.2 1B. The launcher binds each worker by GPU UUID and checks any inherited `CUDA_VISIBLE_DEVICES` allocation. Unset a legacy empty mask from `.remote.env` before launching because an explicit empty mask exposes zero GPUs. Use `DRY_RUN=1` to preview the commands or `dev` for the 12-prompt canary.
+
+Each worker stores checkpoints, artifacts, and logs under `$T/workers/<model>`. Both read the same frozen corpus and model cache. After both finish, the launcher validates all shards and publishes them together under `$T/runs/main_grid` (`pilot` for `dev` and `latency`). Re-run the same command after a failure to resume. Use a new tag for changed settings. If omitted, the dual launch uses `v1_dual` as its tag. For a later single-process `crosscheck`, set the same tag and omit `COMPARISON_GPUS`.
+
+For a manually pinned phase, set `CUDA_VISIBLE_DEVICES` and give each concurrent job its own `MINORSAFE_RESULTS_DIR`. Preflight and the run lock follow the effective allocation. An unpinned job or an existing checkout-wide lock conflicts with every GPU. SLURM jobs use their job-specific locks.
+
 ### SLURM Job Array
 
 ```bash
