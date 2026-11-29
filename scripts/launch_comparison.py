@@ -135,6 +135,16 @@ if props.total_memory < float(min_mb) * 2**20 or not torch.cuda.is_bf16_supporte
 """
 
 
+def _cuda_env(worker: Worker) -> dict[str, str]:
+    # vLLM's NVML lookup parses the mask as an integer. The CUDA probe checks that this
+    # same numeric mask actually selects the expected nvidia-smi UUID before launch.
+    return {
+        **os.environ,
+        "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+        "CUDA_VISIBLE_DEVICES": str(worker.index),
+    }
+
+
 def _verify_gpus(workers: list[Worker], profile: str) -> None:
     hw = load_hardware(profile)
     for worker in workers:
@@ -149,7 +159,7 @@ def _verify_gpus(workers: list[Worker], profile: str) -> None:
         try:
             result = subprocess.run(
                 [sys.executable, "-c", _CUDA_PROBE, worker.uuid, str(hw.min_vram_gb * 1024)],
-                env={**os.environ, "CUDA_VISIBLE_DEVICES": worker.uuid},
+                env=_cuda_env(worker),
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -184,8 +194,7 @@ def _run_workers(args, workers, leases, digest: str) -> bool:
         for worker, lease in zip(workers, leases, strict=True):
             out = args.out / "workers" / worker.model
             env = {
-                **os.environ,
-                "CUDA_VISIBLE_DEVICES": worker.uuid,
+                **_cuda_env(worker),
                 "MINORSAFE_EXPECTED_DATA_DIGEST": digest,
                 "MINORSAFE_GPU_RESERVATION_PID": str(os.getpid()),
                 "MINORSAFE_PHASE_LOG_DIR": str(out / "logs"),

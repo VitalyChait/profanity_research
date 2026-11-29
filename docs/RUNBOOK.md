@@ -195,7 +195,7 @@ T=results/method_comparison_test_v3
 .venv/bin/minorsafe analyze --runs "$T/runs/main_grid" --out "$T/analysis" --strict
 ```
 
-`COMPARISON_GPUS` takes two distinct `nvidia-smi` indices in model order. The default models are Qwen 2.5 1.5B and Llama 3.2 1B. The launcher binds each worker by GPU UUID and checks any inherited `CUDA_VISIBLE_DEVICES` allocation. Unset a legacy empty mask from `.remote.env` before launching because an explicit empty mask exposes zero GPUs. Use `DRY_RUN=1` to preview the commands or `dev` for the 12-prompt canary.
+`COMPARISON_GPUS` takes two distinct `nvidia-smi` indices in model order. The default models are Qwen 2.5 1.5B and Llama 3.2 1B. Each worker receives a numeric CUDA mask for vLLM. Preflight verifies that the mask selects exactly one device with the expected physical GPU UUID. The launcher also checks any inherited `CUDA_VISIBLE_DEVICES` allocation. Unset a legacy empty mask from `.remote.env` before launching because an explicit empty mask exposes zero GPUs. Use `DRY_RUN=1` to preview the commands or `dev` for the 12-prompt canary.
 
 The launcher reserves both cards before either worker starts. It checks foreign GPU processes, actual CUDA UUID and VRAM, the frozen corpus, cached checkpoints for the selected arms and scorers, and free space. If a card is taken, the warning identifies the GPU and the conflicting reservation or compute process. Each reservation is released when its worker's phase exits, including when that worker fails. Publication runs after both reservations have been released.
 

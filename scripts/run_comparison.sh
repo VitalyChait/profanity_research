@@ -81,7 +81,7 @@ comparison_block() {
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
         printf '[run_comparison] DRY_RUN: '
         if [[ -n "${COMPARISON_GPUS:-}" ]]; then
-            printf 'CUDA_VISIBLE_DEVICES=%q MINORSAFE_PHASE_LOG_DIR=%q ' "${CUDA_VISIBLE_DEVICES}" "${MINORSAFE_PHASE_LOG_DIR}"
+            printf 'CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=%q MINORSAFE_PHASE_LOG_DIR=%q ' "${CUDA_VISIBLE_DEVICES}" "${MINORSAFE_PHASE_LOG_DIR}"
         fi
         printf 'MINORSAFE_RESULTS_DIR=%q bash scripts/run_phase.sh %q %q' "${out}" "${PHASE}" "${PROFILE}"
         printf ' %q' "${args[@]}"
@@ -114,7 +114,7 @@ if [[ -n "${COMPARISON_GPUS:-}" ]]; then
     for gpu in "${GPUS[@]}"; do
         mask="${gpu}"
         if [[ "${DRY_RUN:-0}" != "1" ]]; then
-            # CUDA ordinals can differ from nvidia-smi indices. Bind the worker by physical UUID.
+            # Keep the physical UUID so the supervisor can verify the numeric mask used by vLLM.
             if ! mask="$(nvidia-smi -i "${gpu}" --query-gpu=uuid --format=csv,noheader)" ||
                [[ ! "${mask}" =~ ^GPU-[a-fA-F0-9-]+$ ]]; then
                 echo "[run_comparison] WARNING: Could not resolve a physical GPU UUID for GPU ${gpu}." >&2
@@ -134,9 +134,9 @@ if [[ -n "${COMPARISON_GPUS:-}" ]]; then
     for i in 0 1; do
         model="${MODELS[i]}"
         worker_out="${OUT}/workers/${model}"
-        echo "[run_comparison] model=${model} gpu=${GPUS[i]} CUDA_VISIBLE_DEVICES=${MASKS[i]} out=${worker_out}"
+        echo "[run_comparison] model=${model} gpu=${GPUS[i]} device=${MASKS[i]} CUDA_VISIBLE_DEVICES=${GPUS[i]} out=${worker_out}"
         if [[ "${DRY_RUN:-0}" == "1" ]]; then
-            CUDA_VISIBLE_DEVICES="${MASKS[i]}" MINORSAFE_PHASE_LOG_DIR="${worker_out}/logs" \
+            CUDA_VISIBLE_DEVICES="${GPUS[i]}" MINORSAFE_PHASE_LOG_DIR="${worker_out}/logs" \
                 comparison_block "${model}" "${worker_out}"
         else
             comparison_arms "${model}"

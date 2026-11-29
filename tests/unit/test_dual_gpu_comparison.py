@@ -72,7 +72,10 @@ import comparison_supervisor as supervisor
 from minorsafe import hardware
 hardware.REPO_ROOT = Path.cwd()
 supervisor._verify_inputs = lambda *args: "frozen"
-supervisor._CUDA_PROBE = "import os, sys; assert os.environ['CUDA_VISIBLE_DEVICES'] == sys.argv[1]"
+supervisor._CUDA_PROBE = (
+    "import os, sys; assert os.environ['CUDA_DEVICE_ORDER'] == 'PCI_BUS_ID'; "
+    "assert sys.argv[1] == 'GPU-a' + str(int(os.environ['CUDA_VISIBLE_DEVICES']))"
+)
 supervisor.main()
 """
     )
@@ -99,13 +102,15 @@ set -eu
 [[ "$1 $2" == 'main gpu_lab1' ]]
 [[ "${MINORSAFE_PHASE_LOG_DIR}" == "${MINORSAFE_RESULTS_DIR}/logs" ]]
 case "${CUDA_VISIBLE_DEVICES}" in
-  GPU-a0) [[ "${MINORSAFE_RESULTS_DIR##*/}" == qwen25_15b ]]; other=GPU-a1 ;;
-  GPU-a1) [[ "${MINORSAFE_RESULTS_DIR##*/}" == llama32_1b ]]; other=GPU-a0 ;;
+  0) [[ "${MINORSAFE_RESULTS_DIR##*/}" == qwen25_15b ]]; other=GPU-a1 ;;
+  1) [[ "${MINORSAFE_RESULTS_DIR##*/}" == llama32_1b ]]; other=GPU-a0 ;;
   *) exit 11 ;;
 esac
+[[ "${CUDA_DEVICE_ORDER}" == PCI_BUS_ID ]]
+device="GPU-a${CUDA_VISIBLE_DEVICES}"
 mkdir -p "${MINORSAFE_PHASE_LOG_DIR}"
 touch "${MINORSAFE_PHASE_LOG_DIR}/started"
-touch "${SYNC_DIR}/${CUDA_VISIBLE_DEVICES}"
+touch "${SYNC_DIR}/${device}"
 for ((i=0; i<100; i++)); do
   [[ -e "${SYNC_DIR}/${other}" ]] && break
   sleep .03
@@ -118,12 +123,12 @@ from minorsafe.hardware import acquire_gpu_run_lock, visible_gpu_indices
 with acquire_gpu_run_lock(visible_gpu_indices(), phase="worker", repo_root=Path.cwd()):
     pass
 '
-if [[ "${FAIL_WORKER}" == "${CUDA_VISIBLE_DEVICES}" ]]; then
+if [[ "${FAIL_WORKER}" == "${device}" ]]; then
     bash -c 'trap "" TERM; printf "%s\n" "$$" > "${SYNC_DIR}/straggler-pid"; exec sleep 30' >/dev/null 2>&1 &
     while [[ ! -s "${SYNC_DIR}/straggler-pid" ]]; do sleep .03; done
     exit 17
 fi
-if [[ "${HOLD_SECOND:-0}" == 1 && "${CUDA_VISIBLE_DEVICES}" == GPU-a1 ]]; then
+if [[ "${HOLD_SECOND:-0}" == 1 && "${device}" == GPU-a1 ]]; then
   while [[ ! -e "${SYNC_DIR}/finish" ]]; do sleep .03; done
 fi
 """
