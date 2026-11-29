@@ -186,6 +186,8 @@ def choose_profile(gpus: list[GPUInfo] | list[GPUStatus]) -> str:
 def resolve_profile_name(name: str | None) -> str:
     if name and name != "auto":
         return name
+    # O8: choose from the GPUs this process may use, not the host's physical inventory (two 80 GB cards with
+    # one allocated must not select a tensor-parallel-2 profile).
     gpus = detect_gpus()
     indices = visible_gpu_indices()
     if indices is not None:
@@ -224,17 +226,23 @@ _DESKTOP_GPU_PROCS = {
 }
 
 
-def visible_gpu_indices(cuda_visible: str | None = None) -> set[int] | None:
-    """Resolve a CUDA mask to nvidia-smi indices, or None if unrestricted or unmappable."""
+def visible_gpu_indices(
+    cuda_visible: str | None = None, uuid_map: dict[str, int] | None = None
+) -> set[int] | None:
+    """Physical GPU indices named by a CUDA mask, or by the environment when omitted.
+
+    None means unrestricted or unmappable. An explicitly empty mask exposes zero GPUs.
+    Integer lists map directly and UUID lists are resolved through nvidia-smi.
+    """
     raw = cuda_visible if cuda_visible is not None else os.environ.get("CUDA_VISIBLE_DEVICES")
     if raw is None:
         return None
-    if raw in ("", "-1"):
+    if raw.strip() in ("", "-1"):
         return set()
-    parts = raw.split(",")
+    parts = [part.strip() for part in raw.split(",")]
     if all(p.isdecimal() for p in parts):
         return {int(p) for p in parts}
-    uuids = _gpu_uuid_map()
+    uuids = uuid_map if uuid_map is not None else _gpu_uuid_map()
     if all(part in uuids for part in parts):
         return {uuids[part] for part in parts}
     log.warning("Could not map CUDA_VISIBLE_DEVICES=%r to physical GPUs; checking the whole host.", raw)
@@ -272,6 +280,7 @@ def parse_nvidia_compute_apps(
     ignore_desktop: bool = True,
     allowed_uuids: set[str] | None = None,
     has_uuid_col: bool = False,
+    strict: bool = False,
 ) -> list[dict[str, Any]]:
     """Parse ``nvidia-smi --query-compute-apps`` CSV rows, skipping our PID and desktop compositors."""
     ignored = {os.getpid()} if ignore_pids is None else set(ignore_pids)
@@ -280,6 +289,8 @@ def parse_nvidia_compute_apps(
         parts = [p.strip() for p in line.split(",")]
         if has_uuid_col:
             if len(parts) < 4:
+                if strict and line.strip() != "No running processes found":
+                    raise ValueError(f"unreadable nvidia-smi compute process row: {line!r}")
                 continue
             gpu_uuid, pid_raw, proc_name, mem_raw = parts[0], parts[1], parts[2], parts[3]
             if allowed_uuids is not None and gpu_uuid not in allowed_uuids:
@@ -291,6 +302,8 @@ def parse_nvidia_compute_apps(
         try:
             pid = int(float(pid_raw))
         except ValueError:
+            if strict:
+                raise ValueError(f"unreadable nvidia-smi compute process PID: {pid_raw!r}") from None
             continue
         if pid in ignored:
             continue
@@ -589,7 +602,7 @@ def check_server_exclusivity(
                 timeout=20,
             )
             gpu_processes = parse_nvidia_compute_apps(
-                apps_out, allowed_uuids=allowed_uuids, has_uuid_col=True
+                apps_out, allowed_uuids=allowed_uuids, has_uuid_col=True, strict=require_gpu_monitor
             )
         except Exception as exc:  # pragma: no cover
             if require_gpu_monitor:

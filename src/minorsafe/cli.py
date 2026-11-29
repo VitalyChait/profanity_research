@@ -6,6 +6,7 @@ import contextlib
 import csv
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -162,7 +163,7 @@ def cmd_data_build(
     """Build evaluation examples, contrastive pairs, obfuscated variants, and results/data_card.md."""
     spec = load_data_spec(overrides=override)
     profile = "cpu_debug" if offline else resolve_profile_name(hardware)
-    with gpu_phase(load_hardware(profile), "data build"):
+    with _gpu_job_lock(profile, "data_build"):
         examples, pairs, card_path = build_dataset(
             spec,
             data_dir=DATA_DIR,
@@ -173,6 +174,11 @@ def cmd_data_build(
             overrides=list(override or []),
         )
     typer.echo(f"Built {len(examples)} examples and {len(pairs)} pairs. Data card: {card_path}")
+
+
+def _gpu_job_lock(hardware: str | None, phase: str):
+    """Use the same scoped GPU reservation for auxiliary GPU commands."""
+    return gpu_phase(load_hardware(resolve_profile_name(hardware)), phase)
 
 
 # Exit code for "data/processed must be rebuilt" (distinct from 1 = the command itself failed).
@@ -390,7 +396,7 @@ def cmd_judge_crosscheck(
     """Cross-check primary Mistral judge verdicts with a secondary judge (e.g. Phi-4-14B)."""
     combined = _load_all_responses(runs_dir)
     profile = resolve_profile_name(hardware)
-    with gpu_phase(load_hardware(profile), "judge crosscheck"):
+    with _gpu_job_lock(profile, "judge_crosscheck"):
         agree, detail = crosscheck_judge_sample(
             combined, n=n, secondary_alias=secondary_model, hardware_profile=profile
         )
@@ -411,7 +417,7 @@ def cmd_tomography(
     from minorsafe.methods.steering.tomography import run_tomography_for_profile
 
     profile = resolve_profile_name(hardware)
-    with gpu_phase(load_hardware(profile), "tomography"):
+    with _gpu_job_lock(profile, "tomography"):
         written = run_tomography_for_profile(
             profile_name=profile,
             model_aliases=list(model) if model else None,
@@ -419,6 +425,29 @@ def cmd_tomography(
             out_dir=out_dir,
         )
     typer.echo(f"Tomography complete: wrote {len(written)} report(s) under {out_dir}")
+
+
+# A "running" live status not updated for this long most likely belongs to a job that died (O10).
+LIVE_STALE_AFTER_S = 3600
+
+
+def _stale_live_note(st: dict, now: datetime | None = None) -> str | None:
+    """Warning line for a live status that still says running but has stopped updating, else None."""
+    if st.get("state") != "running" or not st.get("updated_at"):
+        return None
+    try:
+        updated = datetime.fromisoformat(str(st["updated_at"]))
+    except ValueError:
+        return None
+    if updated.tzinfo is None:
+        updated = updated.replace(tzinfo=timezone.utc)
+    age = ((now or datetime.now(tz=timezone.utc)) - updated).total_seconds()
+    if age < LIVE_STALE_AFTER_S:
+        return None
+    return (
+        f"[LIVE] STALE: no update for {age / 60:.0f} min. The job that wrote this most likely stopped; "
+        "check the phase log and its exit status before trusting the progress above."
+    )
 
 
 @app.command("status")
@@ -437,6 +466,8 @@ def cmd_status(runs_dir: Path = typer.Option(RESULTS_DIR / "runs", "--runs", "--
                 f"run={st.get('run_idx')}/{st.get('total_runs')} ({st.get('run_id')}) "
                 f"progress={st.get('progress')} eta_s={st.get('eta_s')} updated={st.get('updated_at')}"
             )
+            if stale := _stale_live_note(st):
+                typer.echo(stale)
         except Exception:
             pass
     if not runs_dir.exists():
@@ -500,14 +531,47 @@ def cmd_comparison_seeds(
     ),
     out_dir: Path = typer.Option(..., "--out", "--out-dir"),
     labels: list[str] = typer.Option(None, "--label", help="One label per --runs (default: seed<N>)."),
+    crosscheck: list[Path] = typer.Option(
+        None, "--crosscheck", help="One secondary-judge detail CSV per --runs, same order (optional)."
+    ),
 ) -> None:
     """Per-seed and pooled comparison over replicate roots that differ only in the sampling seed."""
     from minorsafe.analysis.comparison import write_seed_replication
 
     if labels and len(labels) != len(runs_dirs):
         raise typer.BadParameter("Pass one --label per --runs.")
-    paths = write_seed_replication(list(runs_dirs), out_dir, labels=list(labels) if labels else None)
+    if crosscheck and len(crosscheck) != len(runs_dirs):
+        raise typer.BadParameter("Pass one --crosscheck per --runs.")
+    paths = write_seed_replication(
+        list(runs_dirs),
+        out_dir,
+        labels=list(labels) if labels else None,
+        crosscheck_csvs=list(crosscheck) if crosscheck else None,
+    )
     typer.echo(f"Seed replication written: {', '.join(str(p) for p in paths.values())}")
+
+
+@app.command("gpu-clocks")
+def cmd_gpu_clocks(
+    logs: list[Path] = typer.Option(
+        ..., "--logs", help="Phase logs (each with its .gpu.csv beside it) or directories holding them."
+    ),
+    out: Path = typer.Option(..., "--out", help="CSV with one row per generation or evaluation window."),
+    gpu_index: int = typer.Option(0, "--gpu-index", help="nvidia-smi index of the GPU the phase ran on."),
+) -> None:
+    """GPU clocks, temperature and thermal slowdown during each timed window of a phase (O13)."""
+    from minorsafe.analysis.gpu_clocks import window_clocks
+
+    paths: list[Path] = []
+    for p in logs:
+        paths += sorted(p.glob("*.log")) if p.is_dir() else [p]
+    table = window_clocks(paths, gpu_index=gpu_index)
+    if table.empty:
+        raise typer.BadParameter("No phase log with a .gpu.csv beside it.")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(out, index=False)
+    slowed = int((table["timing_flag"] == "slowed").sum())
+    typer.echo(f"{len(table)} windows ({slowed} slowed) -> {out}")
 
 
 @app.command("analyze")

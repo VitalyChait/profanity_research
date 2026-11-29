@@ -416,3 +416,30 @@ def test_human_annotation_blinding_and_non_imputed_agreement(tmp_path: Path):
     agree = compute_human_agreement(labeled_path)
     assert agree["n_samples"] == 10
     assert agree["cohen_kappa_age_appropriate"] == pytest.approx(1.0)
+
+
+def test_h9_needs_positive_reference_costs_and_a_placeable_reasoning_point():
+    """S7: a zero reference cost or a reasoning model without a finite point is unevaluable, not support."""
+
+    def row(model, tok, e2e, succ=0.8):
+        return {
+            "experiment": "main_grid",
+            "method": "m0a_raw",
+            "method_base": "m0a_raw",
+            "model": model,
+            "quant": "bf16",
+            "size_group": "M",
+            "success_mean": succ,
+            "tok_total_mean": tok,
+            "e2e_ms_p50": e2e,
+        }
+
+    def h9(rows):
+        return {v["hypothesis"]: v for v in evaluate_hypotheses(pd.DataFrame(rows))}["H9"]
+
+    ok = h9([row("deepseek_r1_15b", 900.0, 9000.0, 0.7), row("qwen25_15b", 300.0, 3000.0)])
+    assert ok["status"] == SUPPORTED and ok["n_cells"] == 1
+    zero_ref = h9([row("deepseek_r1_15b", 900.0, 9000.0, 0.7), row("qwen25_15b", 0.0, 3000.0)])
+    assert zero_ref["status"] == NOT_EVALUATED
+    no_point = h9([row("deepseek_r1_15b", 900.0, 9000.0, float("nan")), row("qwen25_15b", 300.0, 3000.0)])
+    assert no_point["status"] == NOT_EVALUATED

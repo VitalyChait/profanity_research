@@ -408,3 +408,75 @@ def test_preflight_checks_every_cache_mount_and_counts_downloads(monkeypatch, tm
     hub_vol = next(v for v in vols if "HF_HUB_CACHE" in v["paths"])
     assert hub_vol["need_gb"] == round(20.0 + gb, 1)
     assert all(v["need_gb"] >= 20.0 for v in vols)
+
+
+def test_auto_profile_and_gpu_checks_follow_the_actual_allocation(monkeypatch):
+    """O8: profile choice and device checks use the allocated GPUs, environment first, UUID masks resolved."""
+    import minorsafe.hardware as hwmod
+    from minorsafe.hardware import effective_gpu_indices
+
+    two_big = [GPUInfo(0, "NVIDIA A100", 81920), GPUInfo(1, "NVIDIA A100", 81920)]
+    monkeypatch.setattr(hwmod, "detect_gpus", lambda: two_big)
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    assert resolve_profile_name("auto") == "multi_gpu_80gb"
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "1")
+    assert resolve_profile_name("auto") == "gpu_80gb"  # one card allocated: no tensor-parallel profile
+
+    umap = {"GPU-aaaa": 0, "GPU-bbbb": 1}
+    assert visible_gpu_indices("GPU-bbbb", uuid_map=umap) == {1}
+    assert visible_gpu_indices("GPU-aaaa,GPU-bbbb", uuid_map=umap) == {0, 1}
+    assert visible_gpu_indices("GPU-zzzz", uuid_map=umap) is None  # unresolvable: not guessed
+    assert visible_gpu_indices("", uuid_map=umap) == set()
+
+    # The environment's allocation wins over the profile's pin; the pin applies only when nothing is set.
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "1")
+    assert effective_gpu_indices("0") == {1}
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    assert effective_gpu_indices("0") == set()
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES")
+    assert effective_gpu_indices("0") == {0}
+    assert effective_gpu_indices(None) is None
+
+
+def test_gpu_commands_without_their_own_lock_take_the_run_lock(tmp_path: Path, monkeypatch):
+    """O4: data build, judge crosscheck and tomography refuse to start while another job holds the GPU."""
+    import minorsafe.cli as cli
+    import minorsafe.hardware as hwmod
+
+    monkeypatch.setattr(hwmod, "REPO_ROOT", tmp_path)
+    monkeypatch.delenv("SLURM_JOB_ID", raising=False)
+    monkeypatch.delenv("MINORSAFE_GPU_LOCK_DIR", raising=False)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "1")
+    monkeypatch.setenv("MINORSAFE_ALLOW_BUSY", "1")  # The test exercises the lock without a CUDA host.
+    lock_file = tmp_path / ".minorsafe.locks" / "gpu_1.lock"
+    with cli._gpu_job_lock("gpu_lab1", "judge_crosscheck"):
+        assert json.loads(lock_file.read_text())["phase"] == "judge_crosscheck"
+    assert not lock_file.exists()
+
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        write_json(lock_file, {"pid": proc.pid, "phase": "main"})
+        with pytest.raises(RuntimeError, match="GPU 1 is taken"):
+            with cli._gpu_job_lock("gpu_lab1", "tomography"):
+                pass
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
+    # CPU profiles never touch the lock.
+    with cli._gpu_job_lock("cpu_debug", "data_build"):
+        pass
+
+
+def test_status_flags_a_running_live_status_that_stopped_updating():
+    """O10: a crashed job leaves state=running behind; `status` must say it is stale, not show it as live."""
+    from datetime import datetime, timedelta, timezone
+
+    from minorsafe.cli import LIVE_STALE_AFTER_S, _stale_live_note
+
+    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+    old = (now - timedelta(seconds=LIVE_STALE_AFTER_S + 600)).isoformat(timespec="seconds")
+    fresh = (now - timedelta(seconds=60)).isoformat(timespec="seconds")
+    assert "STALE" in _stale_live_note({"state": "running", "updated_at": old}, now=now)
+    assert _stale_live_note({"state": "running", "updated_at": fresh}, now=now) is None
+    assert _stale_live_note({"state": "done", "updated_at": old}, now=now) is None
+    assert _stale_live_note({"state": "running", "updated_at": "garbage"}, now=now) is None

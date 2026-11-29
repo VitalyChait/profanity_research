@@ -111,3 +111,23 @@ def test_stray_downloads_in_hf_home_are_reported(dm, tmp_path: Path):
     # HF_HUB_CACHE == HF_HOME (an unusual but valid setup): those repos are the live cache.
     assert dm.stray_hub_downloads(hf_home, hf_home) == []
     assert dm.stray_hub_downloads(None, hf_home / "hub") == []
+
+
+def test_inventory_covers_evaluators_capability_sets_and_gated_sources(dm, monkeypatch):
+    """O6: the pre-download names every run-time dependency; corpus sources are gate-checked, not fetched."""
+    models = {hf for _, hf, _ in dm.collect_profile_models("gpu_lab1")}
+    assert {"roberta-large", "gpt2-large"} <= models  # BERTScore and reference-LM PPL
+    datasets = dm.collect_profile_datasets("gpu_lab1")
+    names = {n for n, _, _ in datasets}
+    assert {"capability.tinyMMLU", "capability.tinyGSM8K", "source.xstest"} <= names
+    assert dict((n, r) for n, _, r in datasets)["source.xstest"]  # pinned revision carried along
+    assert dm.collect_profile_datasets("cpu_debug") == []
+
+    fetched = []
+    import huggingface_hub
+
+    monkeypatch.setattr(
+        huggingface_hub, "snapshot_download", lambda **kw: fetched.append(kw["repo_id"]) or "/cache/x"
+    )
+    assert dm.download_datasets(datasets) == 0
+    assert sorted(fetched) == ["tinyBenchmarks/tinyGSM8K", "tinyBenchmarks/tinyMMLU"]

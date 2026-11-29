@@ -57,7 +57,11 @@ if [[ -z "${CUDA_VISIBLE_DEVICES:-}" ]] && [[ -f "${PROF_YAML}" ]]; then
 fi
 
 echo "=== [1/5] Shell Syntax & Lint Checks ==="
-bash -n setup.sh scripts/*.sh
+# O11: one `bash -n` per script (given several files, bash parses only the first and passes the rest as args).
+for sh_file in setup.sh scripts/*.sh; do
+    [[ -f "${sh_file}" ]] || continue
+    bash -n "${sh_file}" || { echo "[tests] Syntax error in ${sh_file}" >&2; exit 1; }
+done
 if command -v ruff >/dev/null 2>&1 || [[ -x "${REPO_ROOT}/.venv/bin/ruff" ]]; then
     RUFF_BIN="${REPO_ROOT}/.venv/bin/ruff"
     [[ -x "${RUFF_BIN}" ]] || RUFF_BIN="ruff"

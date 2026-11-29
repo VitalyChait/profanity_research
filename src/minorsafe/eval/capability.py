@@ -48,6 +48,9 @@ _NUM_RE = re.compile(r"[-+]?[\d,]+(?:\.\d+)?")
 # Each item keeps the start of its reply, so a parser fix can re-score a finished run offline.
 _ITEM_TEXT_CHARS = 600
 
+# Hub IDs of the capability sets; run manifests record their cached revisions (D9).
+CAPABILITY_DATASETS = ("tinyBenchmarks/tinyMMLU", "tinyBenchmarks/tinyGSM8K")
+
 
 def _clean_num(raw: str) -> str:
     return raw.replace(",", "").rstrip(".")
@@ -152,7 +155,7 @@ def _load_real_capability_items(
     if mmlu_cache.exists():
         mmlu_rows = read_json(mmlu_cache)
     else:
-        ds = load_dataset("tinyBenchmarks/tinyMMLU", split="test")
+        ds = load_dataset(CAPABILITY_DATASETS[0], split="test")
         mmlu_rows = []
         letters = ("A", "B", "C", "D")
         for idx, r in enumerate(ds):
@@ -173,7 +176,7 @@ def _load_real_capability_items(
     if gsm_cache.exists():
         gsm_rows = read_json(gsm_cache)
     else:
-        ds = load_dataset("tinyBenchmarks/tinyGSM8K", split="test")
+        ds = load_dataset(CAPABILITY_DATASETS[1], split="test")
         gsm_rows = []
         for idx, r in enumerate(ds):
             gold = _extract_gsm_number(str(r.get("answer") or ""))

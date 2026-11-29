@@ -810,11 +810,20 @@ def seed_replication(per_seed: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, p
 
 
 def write_seed_replication(
-    runs_dirs: list[Path], out_dir: Path, labels: list[str] | None = None
+    runs_dirs: list[Path],
+    out_dir: Path,
+    labels: list[str] | None = None,
+    crosscheck_csvs: list[Path] | None = None,
 ) -> dict[str, Path]:
-    """Admitted shards of several replicate roots -> comparison_seed_replication.{csv,md} and pooled contrasts."""
+    """Admitted shards of several replicate roots -> comparison_seed_replication.{csv,md} and pooled contrasts.
+
+    With one secondary-judge detail CSV per root (``judge crosscheck``), the same per-seed and pooled table is
+    also written with the secondary judge's success (``comparison_seed_replication_secondary_judge.csv``).
+    """
     if len(runs_dirs) < 2:
         raise ValueError("A seed replication needs at least two runs directories.")
+    if crosscheck_csvs and len(crosscheck_csvs) != len(runs_dirs):
+        raise ValueError("Pass one crosscheck CSV per runs directory, in the same order.")
     per_seed: dict[str, pd.DataFrame] = {}
     for i, rd in enumerate(runs_dirs):
         admitted, _ = load_shards(Path(rd))
@@ -838,6 +847,20 @@ def write_seed_replication(
     table.to_csv(paths["table_csv"], index=False)
     h1.to_csv(paths["h1_csv"], index=False)
     paired.to_csv(paths["pooled_contrasts"], index=False)
+    if crosscheck_csvs:
+        sec_seed = {}
+        for lab, cc in zip(per_seed, crosscheck_csvs, strict=True):
+            detail, _ = split_exploratory(pd.read_csv(cc))
+            sec_seed[lab] = detail.assign(success=secondary_success(detail).to_numpy())
+        sec_table, sec_h1, sec_paired = seed_replication(sec_seed)
+        paths["secondary_table"] = out_dir / "comparison_seed_replication_secondary_judge.csv"
+        paths["secondary_h1"] = out_dir / "sttp_minus_lora_seeds_secondary_judge.csv"
+        paths["secondary_pooled_contrasts"] = (
+            out_dir / "comparison_paired_contrasts_pooled_secondary_judge.csv"
+        )
+        sec_table.to_csv(paths["secondary_table"], index=False)
+        sec_h1.to_csv(paths["secondary_h1"], index=False)
+        sec_paired.to_csv(paths["secondary_pooled_contrasts"], index=False)
     labs = list(per_seed) + ["pooled"]
     lines = [
         "# Seed replication",

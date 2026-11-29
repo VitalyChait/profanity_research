@@ -7,7 +7,9 @@ import json
 import logging
 import os
 import random
+import socket
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -66,12 +68,26 @@ def is_empty_response(text: str | None) -> bool:
     return not normalize_text(text or "").split()
 
 
+def unique_tmp_path(path: Path) -> Path:
+    """A sibling temporary name no other writer uses: ``<name>.<host>.<pid>.<ns>.tmp`` (O4).
+
+    Same directory, so the final ``replace`` is an atomic rename on one filesystem. Concurrent writers of one
+    target (SLURM array tasks updating ``live_status.json``, two scoring paths on one shard) each rename their
+    own complete file into place; the last rename wins and no reader sees a partial file.
+    """
+    host = socket.gethostname().split(".")[0] or "host"
+    return path.with_name(f"{path.name}.{host}.{os.getpid()}.{time.time_ns()}.tmp")
+
+
 def write_json(path: str | Path, obj: Any) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(obj, indent=2, default=str, ensure_ascii=False))
-    tmp.replace(path)
+    tmp = unique_tmp_path(path)
+    try:
+        tmp.write_text(json.dumps(obj, indent=2, default=str, ensure_ascii=False))
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def read_json(path: str | Path) -> Any:
