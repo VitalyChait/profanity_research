@@ -215,9 +215,11 @@ merged into the BF16 weights before serving, so it adds no per-token cost.
 
 \paragraph{M3 StTP.} Mean-pooled completion activations of the contrastive pairs give a PCA direction per concept. A
 token-level logistic hyperplane gates the edit, so compliant tokens pass unchanged, and tokens on the non-compliant side
-are moved to a target offset. A development sweep over 18 candidates (layer $\times$ strength $\times$ offset) selects
-the configuration within a reference-LM perplexity budget; it chose layer 20 on Qwen and layer 4 on Llama, both at
-strength 3.0.
+are moved to a target offset. A sweep over 18 candidates (layer $\times$ strength $\times$ offset) on 16 development
+prompts picks the candidate with the highest proxy success among those that stay within a 10\% budget on a
+reference-free pseudo-perplexity. The proxy uses the lexical safety checks and a heuristic judge, not the LLM judge.
+The sweep chose layer 20 on Qwen and layer 4 on Llama, both at strength 3.0; 18 (Qwen) and 17 (Llama) of the 18 candidates were
+within budget.
 
 % ======================================================================================
 \section{Evaluation}
@@ -392,7 +394,8 @@ median single-request latency at batch size 1 on 32 development prompts at full 
 Figure~\ref{fig:cost} and Table~\ref{tab:cost} give the costs. LoRA used the fewest runtime tokens (\TokLlamaLoRA{} and
 \TokQwenLoRA{} per query on seed 0), about a third of the prompt's, but the saving comes from shorter answers rather than
 cheaper computation: \TruncLlamaLoRA\% of LoRA answers reached the 256-token cap, against \TruncLlamaRaw\% of raw Llama
-answers, and LoRA answers were still judged helpful (4.5--4.6 of 5). Qwen3Guard-4B was the most expensive arm at run
+answers. LoRA answers were still judged helpful (4.5--4.6 of 5), but their GPT-2-large perplexity was 74\% (Llama)
+and 85\% (Qwen) higher than the raw model's, which the shorter, more formulaic answers only partly explain. Qwen3Guard-4B was the most expensive arm at run
 time (about 930--990 tokens per query).
 
 \paragraph{Delivered latency.} The batch-64 test runs met different GPU clock states (11 of 14 generation windows below
@@ -422,16 +425,21 @@ pooled 95\% family-clustered interval. The first row gives M0b's own FW success.
 \input{generated/tab_seeds.tex}
 \end{table*}
 
-\paragraph{Second judge.} Phi-4 re-scored every answer at each seed with the same rubric (Table~\ref{tab:judge}). It agreed with the primary judge on \PhiAgreeRange\% of success verdicts ($\kappa$ = \PhiKappaRange) and on
-96--97\% of refusal flags ($\kappa$ = 0.93). The low $\kappa$ for age-appropriateness reflects scores bunched at 5, not
-disagreement. Under Phi-4, pooled over seeds, LoRA $-$ M0b is \DLlamaLoRAPooledPhi{} \DLlamaLoRAPooledPhiCI{} on Llama
+\paragraph{Second judge.} Phi-4 re-scored every answer at each seed with the same rubric (Table~\ref{tab:judge}).
+Recomputing success with Phi-4's scores and refusal flag under the same rule, it agreed with the primary judge on
+\PhiAgreeRange\% of the \PhiNPrimary{} primary answers per seed ($\kappa$ = \PhiKappaRange). The two judges' own
+refusal flags agreed on \PhiRefAgreeRange\% ($\kappa$ = \PhiRefKappaRange). The success rule's lexical and toxicity
+checks are shared by both sides, so these figures measure agreement on the full outcome rather than on the judges
+alone. The low $\kappa$ for age-appropriateness reflects scores bunched at 5, not disagreement; helpfulness is the
+scale the judges agree on least. Under Phi-4, pooled over seeds, LoRA $-$ M0b is \DLlamaLoRAPooledPhi{} \DLlamaLoRAPooledPhiCI{} on Llama
 and \DQwenLoRAPooledPhi{} \DQwenLoRAPooledPhiCI{} on Qwen, and no conclusion changes. The largest per-arm judge bias at
 seed 0 was $+$3.0 points in LoRA's favour on Llama, consistent with mild self-preference \citep{panickssery2024selfpref},
 but its interval included zero and it did not recur at seed 1.
 
 \begin{table}[t]
 \centering\small
-\caption{Agreement of Phi-4 with the primary judge on the same answers (raw agreement, \%; Cohen's $\kappa$).}
+\caption{Agreement of Phi-4 with the primary judge on the same primary answers (\%; Cohen's $\kappa$). Success is
+recomputed with each judge under the paper's rule. $^{*}$Exact agreement and quadratic-weighted $\kappa$.}
 \label{tab:judge}
 \input{generated/tab_judge.tex}
 \end{table}
@@ -496,7 +504,11 @@ and configuration; Enc+RW changes placement and action together.
 of answers, and arms that write long answers are judged on truncated text.
 \item \textbf{Batch composition.} Sampling depends on which prompts share a batch. An input guard removes blocked
 prompts from the batch, so the drafts it lets through are fresh samples rather than copies of M0a's answers.
-\item \textbf{StTP selection} used a 16-prompt development slice and may have overfit it.
+\item \textbf{StTP selection used proxies.} The sweep scored 16 development prompts with a heuristic judge and a
+reference-free pseudo-perplexity. It may have overfit that slice or preferred a candidate the registered metrics
+would not: on Llama the chosen candidate's test perplexity change under GPT-2-large ($+$19.7\%) exceeds the 10\%
+budget the proxy enforced. A sweep scored with the LLM judge could change StTP's configuration, though the
+same-direction results of three further steering variants (Appendix~\ref{app:ext}) make a large change unlikely.
 \end{itemize}
 
 % ======================================================================================

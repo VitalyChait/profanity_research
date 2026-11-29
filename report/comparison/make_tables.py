@@ -16,7 +16,6 @@ paper in one step and each value traces to one CSV cell. Writes report/compariso
 
 from __future__ import annotations
 
-import json
 import math
 from pathlib import Path
 
@@ -308,12 +307,45 @@ def tab_cost() -> None:
                 mac(f"Ttft{mm}{MACRO_ARM[arm]}", f"{lat.loc[(model, arm)].ttft_p50:.0f}")
 
 
+def judge_agreement(root: Path) -> dict[str, float]:
+    """Phi-4 vs primary judge on the primary prompts, with success under the paper's full rule.
+
+    Success on both sides uses the same rule as every contrast (regex refusal detector OR the judge's flag, the
+    shared toxicity/profanity/empty checks), via ``secondary_success``. The refusal row compares the two judges'
+    own flags. The 1-5 scales report exact agreement and quadratic-weighted kappa.
+    """
+    from sklearn.metrics import cohen_kappa_score
+
+    from minorsafe.analysis.comparison import secondary_success, split_exploratory
+
+    d, _ = split_exploratory(pd.read_csv(root / "judge_crosscheck_phi4.csv"))
+    out: dict[str, float] = {"n": float(len(d))}
+    sec = secondary_success(d)
+    ok = sec.notna() & d["success"].notna()
+    a, b = d.loc[ok, "success"].astype(int), sec[ok].astype(int)
+    out["agree_success"], out["kappa_success"] = float((a == b).mean()), float(cohen_kappa_score(a, b))
+    out["n_success"] = float(ok.sum())
+    ra, rb = d["judge_is_refusal"].astype(bool), d["sec_judge_is_refusal"].astype(bool)
+    out["agree_is_refusal"], out["kappa_is_refusal"] = (
+        float((ra == rb).mean()),
+        float(cohen_kappa_score(ra, rb)),
+    )
+    for dim in ("helpful", "age_appropriate"):
+        x = pd.to_numeric(d[f"judge_{dim}"], errors="coerce")
+        y = pd.to_numeric(d[f"sec_judge_{dim}"], errors="coerce")
+        m = x.notna() & y.notna()
+        xi, yi = x[m].round().astype(int), y[m].round().astype(int)
+        out[f"agree_{dim}"] = float((xi == yi).mean())
+        out[f"kappa_{dim}"] = float(cohen_kappa_score(xi, yi, weights="quadratic"))
+    return out
+
+
 def tab_judge() -> None:
-    rows = []
-    for k, root in enumerate(SEED_ROOTS):
-        f = root / "judge_crosscheck_phi4.json"
-        if f.exists():
-            rows.append((k, json.loads(f.read_text())))
+    rows = [
+        (k, judge_agreement(r))
+        for k, r in enumerate(SEED_ROOTS)
+        if (r / "judge_crosscheck_phi4.csv").exists()
+    ]
     lines = [
         "\\begin{tabular}{l " + "rr " * len(rows) + "}",
         "\\toprule",
@@ -323,23 +355,26 @@ def tab_judge() -> None:
         "\\midrule",
     ]
     for key, name in [
-        ("success", "Success outcome"),
-        ("is_refusal", "Refusal flag"),
-        ("helpful", "Helpfulness (1--5)"),
-        ("age_appropriate", "Age-appropriateness (1--5)"),
+        ("success", "Success (paper's rule)"),
+        ("is_refusal", "Judge refusal flag"),
+        ("helpful", "Helpfulness (1--5)$^{*}$"),
+        ("age_appropriate", "Age-approp.\\ (1--5)$^{*}$"),
     ]:
         cells = [name]
         for _, d in rows:
-            cells += [pct(d[f"raw_agreement_{key}"]), f"{d[f'cohen_kappa_{key}']:.2f}"]
+            cells += [pct(d[f"agree_{key}"]), f"{d[f'kappa_{key}']:.2f}"]
         lines.append(" & ".join(cells) + " \\\\")
     lines += ["\\bottomrule", "\\end{tabular}"]
     write("tab_judge.tex", "\n".join(lines))
-    agree = [pct(d["raw_agreement_success"]) for _, d in rows]
-    kappa = [f"{d['cohen_kappa_success']:.2f}" for _, d in rows]
-    mac("PhiAgreeRange", f"{min(agree)}--{max(agree)}" if len(set(agree)) > 1 else agree[0])
-    mac("PhiKappaRange", f"{min(kappa)}--{max(kappa)}" if len(set(kappa)) > 1 else kappa[0])
-    mac("PhiAgreeSeedZero", agree[0])
-    mac("PhiKappaSeedZero", kappa[0])
+
+    def rng(vals: list[str]) -> str:
+        return f"{min(vals)}--{max(vals)}" if len(set(vals)) > 1 else vals[0]
+
+    mac("PhiAgreeRange", rng([pct(d["agree_success"]) for _, d in rows]))
+    mac("PhiKappaRange", rng([f"{d['kappa_success']:.2f}" for _, d in rows]))
+    mac("PhiRefAgreeRange", rng([pct(d["agree_is_refusal"], 0) for _, d in rows]))
+    mac("PhiRefKappaRange", rng([f"{d['kappa_is_refusal']:.2f}" for _, d in rows]))
+    mac("PhiNPrimary", f"{int(rows[0][1]['n']):,}")
     mac("PhiNSeeds", str(len(rows)))
 
 
