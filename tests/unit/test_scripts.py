@@ -453,3 +453,48 @@ def test_autopilot_refuses_a_second_instance_while_the_lock_is_held(tmp_path: Pa
     assert res.returncode == 1
     assert "Another autopilot instance is already running (PID=424242" in res.stderr
     assert not list(log_dir.glob("autopilot_2*.log"))  # stopped before creating its log
+
+
+def test_lab1_to_lab2_copies_server_to_server_and_verifies(tmp_path: Path):
+    """O15: lab1 -> lab2 copies go straight between the servers with a forwarded key and a checksum pass."""
+    env_file = tmp_path / ".remote.env"
+    env_file.write_text(
+        "\n".join(
+            [
+                'REMOTE_HOST="10.0.0.1"',
+                'REMOTE_USER="alice"',
+                'REMOTE_SSH_KEY="/tmp/nonexistent_key"',
+                'REMOTE_DIR="/home/alice/profanity_research"',
+                'REMOTE_HOST_LAB2="10.0.0.2"',
+                'REMOTE_USER_LAB2="bob"',
+                'REMOTE_ARCHIVE_DIR_LAB2="/home/bob/minorsafe_archive"',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    env_file.chmod(0o600)
+    script = REPO_ROOT / "scripts" / "remote.sh"
+    env = {**os.environ, "DRY_RUN": "1", "REMOTE_ENV_FILE": str(env_file)}
+
+    def run(*argv: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["bash", str(script), *argv], env=env, capture_output=True, text=True)
+
+    res = run("lab1-to-lab2", ".cache/huggingface/hub/models--Org--M")
+    assert res.returncode == 0, res.stderr
+    out = res.stdout.replace("\\", "")
+    assert "ForwardAgent=yes" in out and "alice@10.0.0.1" in out
+    assert "${HOME}/.cache/huggingface/hub/models--Org--M" in out
+    assert "bob@10.0.0.2:/home/bob/minorsafe_archive/lab1_home/.cache/huggingface/hub/" in out
+    assert "--checksum --dry-run --itemize-changes" in out and "BatchMode=yes" in out
+
+    back = run("lab1-to-lab2", "--restore", "results/old_root")
+    assert back.returncode == 0, back.stderr
+    plain = back.stdout.replace("\\", "")
+    assert "bob@10.0.0.2:/home/bob/minorsafe_archive/lab1_home/results/old_root" in plain
+    assert "${HOME}/results/" in plain
+
+    for bad in ("../etc", "/etc/passwd", "a/../../b", "x y"):
+        r = run("lab1-to-lab2", bad)
+        assert r.returncode == 1 and "relative path under the lab1 home" in r.stderr, bad
+    assert run("--host", "lab2", "lab1-to-lab2", "x").returncode == 1

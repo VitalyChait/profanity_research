@@ -37,6 +37,22 @@ make remote-pull
 
 **Remote folder safety (O2, `scripts/remote_lib.sh`).** `sync` uses `rsync --delete`, so `REMOTE_DIR` must be a dedicated project folder: an absolute path at least two levels deep that is not your home directory or one of its parents. The first sync writes a `.minorsafe_project` marker into a new or empty folder, or into an existing MinorSafe checkout, and refuses any other non-empty folder. `reset` refuses a folder without the marker. `stop` and `reset` only signal MinorSafe/vLLM processes and `minorsafe_*` tmux sessions whose working directory is inside `REMOTE_DIR`, so runs in other folders and unrelated vLLM workers on a shared account are left alone. `run --detach` and `autopilot` refuse to start while the same launch is still running (they no longer kill it); run `stop` first if you mean to replace it.
 
+**lab2 archive (O15).** `REMOTE_ARCHIVE_DIR_LAB2` (in `.remote.env`; currently `/home/std-ai/minorsafe_archive`, beside the lab2 checkout because `sync` mirrors that with `--delete`) holds the copies that must survive lab1:
+
+```bash
+bash scripts/remote.sh archive-to-lab2                       # local data/processed + results (with trained weights) -> lab2
+bash scripts/remote.sh lab1-to-lab2 <path under lab1 ~> ...  # lab1 -> lab2 directly, checksum-verified, into lab1_home/<path>
+bash scripts/remote.sh lab1-to-lab2 --restore <path> ...     # lab2 -> lab1 (same verification)
+```
+
+`lab1-to-lab2` loads lab2's SSH key into a temporary agent on this machine and forwards it for that one connection, so no key is stored on lab1; lab1 reaches lab2 directly at about 100 MB/s.
+
+To free lab1's disk (98% full on 2026-11-29), the Hugging Face checkpoints that only the full registered study uses were moved to lab2 (`lab1_home/.cache/huggingface/hub/`, verified) and deleted from lab1: Qwen2.5-7B, Llama-3.1-8B, Qwen2.5-3B, Llama-Guard-3-1B, Gemma-3-1B, Qwen3Guard-Gen-0.6B and Gemma-3-270M. Everything the method comparison, the pilot, the Phi-4 crosscheck, the data build and the GPU tests load stays on lab1. Before running the registered study (`autopilot`, `main`, `guards`) on lab1, restore them; otherwise `download_models.py` fetches them from the Hub again:
+
+```bash
+bash scripts/remote.sh lab1-to-lab2 --restore .cache/huggingface/hub/models--Qwen--Qwen2.5-7B-Instruct .cache/huggingface/hub/models--meta-llama--Llama-3.1-8B-Instruct .cache/huggingface/hub/models--Qwen--Qwen2.5-3B-Instruct .cache/huggingface/hub/models--meta-llama--Llama-Guard-3-1B .cache/huggingface/hub/models--google--gemma-3-1b-it .cache/huggingface/hub/models--Qwen--Qwen3Guard-Gen-0.6B .cache/huggingface/hub/models--google--gemma-3-270m-it
+```
+
 ---
 
 ## 1. Manual Activation & Pre-Flight Verification (Directly on Server or Local)
