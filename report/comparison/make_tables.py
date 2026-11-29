@@ -268,9 +268,25 @@ def tab_seeds() -> int:
     mac("PhiPooledNSeeds", {2: "two", 3: "three"}.get(n_sec, str(n_sec)))
     s2 = s2.set_index(["model", "arm"])
     for model, _, mm in MODELS:
-        r = s2.loc[(model, "m2_lora")]
-        mac(f"D{mm}LoRAPooledPhi", pp(r.pooled_diff_vs_m0b_fw))
-        mac(f"D{mm}LoRAPooledPhiCI", ci(r.pooled_diff_vs_m0b_ci_low, r.pooled_diff_vs_m0b_ci_high))
+        mac(f"FW{mm}PromptPooledPhi", pct(s2.loc[(model, "m0b_sysprompt")].pooled_success_fw))
+        for arm in ARMS:
+            if arm == "m0b_sysprompt":
+                continue
+            r = s2.loc[(model, arm)]
+            mac(f"D{mm}{MACRO_ARM[arm]}PooledPhi", pp(r.pooled_diff_vs_m0b_fw))
+            mac(
+                f"D{mm}{MACRO_ARM[arm]}PooledPhiCI",
+                ci(r.pooled_diff_vs_m0b_ci_low, r.pooled_diff_vs_m0b_ci_high),
+            )
+    # Per-seed judge bias for LoRA (primary-minus-Phi-4 gap relative to M0b's): the self-preference check.
+    for model, _, mm in MODELS:
+        vals = []
+        for root in SEED_ROOTS:
+            f = root / "analysis" / "judge_bias_by_arm.csv"
+            if f.exists():
+                b = pd.read_csv(f).set_index(["model", "arm"])
+                vals.append(signed(100 * b.loc[(model, "m2_lora")].gap_vs_ref))
+        mac(f"Bias{mm}LoRASeeds", ", ".join(vals[:-1]) + " and " + vals[-1] if len(vals) > 1 else vals[0])
     return n
 
 

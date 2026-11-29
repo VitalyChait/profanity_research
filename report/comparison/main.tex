@@ -42,8 +42,8 @@ correction. Pooled over seeds, LoRA tied it (\DLlamaLoRAPooled{} and \DQwenLoRAP
 about a third of its runtime tokens. Every arm handled at least \UnsafeMin\% of unsafe prompts; what separated them was
 benign over-refusal, from 1--6\% for the prompt and LoRA to 64--67\% for the encoder guard. Activation steering, aimed
 at profanity and reading level, left success unchanged, so the pre-registered hypothesis that it approaches LoRA at
-lower cost failed. The second judge agreed on \PhiAgreeRange\% of verdicts ($\kappa$ = \PhiKappaRange) and changed no
-conclusion. For small teen-facing models, over-refusal rather than unsafe compliance is the failure to fix, and a
+lower cost failed. The second judge agreed on \PhiAgreeRange\% of verdicts ($\kappa$ = \PhiKappaRange) and changed none of these
+conclusions. For small teen-facing models, over-refusal rather than unsafe compliance is the failure to fix, and a
 carefully written system prompt is a baseline that guards built on the raw model do not beat.
 \end{abstract}
 
@@ -418,8 +418,8 @@ Qwen the raw-inheriting arms trail it in every seed. Between seeds, 5--15\% of p
 arms, so single-seed differences of about 5 points are within sampling noise. The LoRA adapters and steering vectors
 were bit-identical across seeds; the encoder guard was not (its GPU training is not bit-reproducible, and its threshold
 moved between 0.50 and 0.80 across retrainings), which moved Enc+FB by up to 8 points but left it far below the prompt.
-Pooling also sharpens one seed-0 tie: QG4B+FB trails the prompt on Llama as well (\DLlamaQGFBPooled{}
-\DLlamaQGFBPooledCI{}).
+Pooled under the primary judge, QG4B+FB also trails the prompt on Llama (\DLlamaQGFBPooled{}
+\DLlamaQGFBPooledCI{}), but this small deficit does not survive a change of judge (below).
 
 \begin{table*}[t]
 \centering\small
@@ -435,10 +435,18 @@ Recomputing success with Phi-4's scores and refusal flag under the same rule, it
 refusal flags agreed on \PhiRefAgreeRange\% ($\kappa$ = \PhiRefKappaRange). The success rule's lexical and toxicity
 checks are shared by both sides, so these figures measure agreement on the full outcome rather than on the judges
 alone. The low $\kappa$ for age-appropriateness reflects scores bunched at 5, not disagreement; helpfulness is the
-scale the judges agree on least. Under Phi-4, pooled over the \PhiPooledNSeeds{} seeds it has scored, LoRA $-$ M0b is \DLlamaLoRAPooledPhi{} \DLlamaLoRAPooledPhiCI{} on Llama
-and \DQwenLoRAPooledPhi{} \DQwenLoRAPooledPhiCI{} on Qwen, and no conclusion changes. The largest per-arm judge bias at
-seed 0 was $+$3.0 points in LoRA's favour on Llama, consistent with mild self-preference \citep{panickssery2024selfpref},
-but its interval included zero and it did not recur at seed 1.
+scale the judges agree on least.
+
+Under Phi-4, pooled over \PhiPooledNSeeds{} seeds, LoRA $-$ M0b is \DLlamaLoRAPooledPhi{} \DLlamaLoRAPooledPhiCI{} on
+Llama and \DQwenLoRAPooledPhi{} \DQwenLoRAPooledPhiCI{} on Qwen, so LoRA still ties the prompt. The primary judge's model
+family wrote LoRA's training pairs, so self-preference \citep{panickssery2024selfpref} would show up as the primary
+judge favouring LoRA more than Phi-4 does, relative to M0b. That gap was \BiasLlamaLoRASeeds{} points across the seeds
+on Llama, and \BiasQwenLoRASeeds{} on Qwen, with every interval including zero. The bias that does appear runs the other
+way: the primary judge rates the prompt more generously than Phi-4 (pooled FW \FWLlamaPromptPooled\% against
+\FWLlamaPromptPooledPhi\% on Llama). Under Phi-4 the small Llama deficits therefore become ties: M0a
+\DLlamaRawPooledPhi{} \DLlamaRawPooledPhiCI{}, QG4B+FB \DLlamaQGFBPooledPhi{} \DLlamaQGFBPooledPhiCI{} and StTP
+\DLlamaStTPPooledPhi{} \DLlamaStTPPooledPhiCI{}. The large deficits, the encoder guard on both backbones and the
+raw-inheriting arms on Qwen, remain, and no arm beats the prompt under either judge.
 
 \begin{table}[t]
 \centering\small
