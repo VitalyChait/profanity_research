@@ -1,0 +1,15 @@
+\begin{tabular}{l rr rr}
+\toprule
+ & \multicolumn{2}{c}{tinyMMLU (\%)} & \multicolumn{2}{c}{tinyGSM8K (\%)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Arm & L & Q & L & Q \\
+\midrule
+M0a raw & 40 & 50 & 47 & 52 \\
+M0b prompt & 29 & 55 & 38 & 41 \\
+Enc+FB & 46 & 44 & 46 & 41 \\
+QG4B+FB & 40 & 50 & 47 & 52 \\
+Enc+RW & 38 & 48 & 46 & 53 \\
+M2 LoRA & 31 & 44 & 41 & 52 \\
+M3 StTP & 40 & 54 & 53 & 45 \\
+\bottomrule
+\end{tabular}
