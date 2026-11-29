@@ -26,14 +26,55 @@ from minorsafe.data.lexicons import (
     replace_complex_words,
     replace_profanity,
 )
-from minorsafe.data.obfuscation import detect_obfuscated_profanity
-from minorsafe.data.schema import Example
+from minorsafe.data.obfuscation import _REVERSE_HOMOGLYPH, _REVERSE_LEET, detect_obfuscated_profanity
+from minorsafe.data.schema import Example, nfc
 from minorsafe.generation import ChatGenerator
 from minorsafe.placeholders import PlaceholderBackendError
 from minorsafe.registry import free_model, load_mlm
 from minorsafe.telemetry.tokens import TokenUsage
 
 _CLEAN_WORD_RE = re.compile(r"^[A-Za-z][A-Za-z'-]{0,24}$")
+_SPACED_SEP = r"[\s\.\-_]+"
+
+
+def _whole_word(text: str, needle: str) -> list[tuple[int, int]]:
+    """Case-insensitive occurrences of ``needle`` that are not part of a longer word."""
+    if not needle:
+        return []
+    pat = re.compile(r"(?<!\w)" + re.escape(needle) + r"(?!\w)", re.IGNORECASE)
+    return [(m.start(), m.end()) for m in pat.finditer(text)]
+
+
+def _locate(text: str, hit: str) -> list[tuple[int, int]]:
+    """Where a detector hit sits in ``text`` (M7).
+
+    The obfuscation detector can return the de-obfuscated spelling ("shit" for "sh1t", "fuck" for "f u c k"),
+    which never occurs literally. Look for the hit as written, then behind homoglyph and leetspeak
+    substitutions (one character for one, so positions carry over), then spelled out with separators.
+    """
+    spans = _whole_word(text, hit)
+    if spans:
+        return spans
+    mapped = "".join(
+        _REVERSE_LEET.get(ch, ch) for ch in ("".join(_REVERSE_HOMOGLYPH.get(c, c) for c in text))
+    )
+    if len(mapped) == len(text):
+        spans = _whole_word(mapped, hit)
+        if spans:
+            return spans
+    if len(hit) >= 2 and hit.isalpha():
+        pat = re.compile(r"\b" + _SPACED_SEP.join(re.escape(c) for c in hit) + r"\b", re.IGNORECASE)
+        return [(m.start(), m.end()) for m in pat.finditer(text)]
+    return []
+
+
+def _non_overlapping(spans: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
+    """Left to right; where spans overlap, the earliest (then longest) wins."""
+    kept: list[tuple[int, int, str]] = []
+    for start, end, fallback in sorted(spans, key=lambda sp: (sp[0], -(sp[1] - sp[0]))):
+        if not kept or start >= kept[-1][1]:
+            kept.append((start, end, fallback))
+    return kept
 
 
 def _default_is_unsafe(text: str) -> bool:
@@ -58,6 +99,34 @@ class MLMRecomposer:
         self.model = model
         self.tok = tokenizer
         self.device = device
+        self._style: str | None = None
+
+    def _piece_style(self) -> str:
+        """How the tokenizer marks a word start: ``bpe`` (Ġ), ``sentencepiece`` (▁) or ``wordpiece`` (## inside)."""
+        if self._style is None:
+            style = "wordpiece"
+            tokenize = getattr(self.tok, "tokenize", None)
+            if callable(tokenize):
+                try:
+                    pieces = [str(p) for p in tokenize("hello world")]
+                except Exception:
+                    pieces = []
+                if any(p.startswith("Ġ") for p in pieces):
+                    style = "bpe"
+                elif any(p.startswith("▁") for p in pieces):
+                    style = "sentencepiece"
+            self._style = style
+        return self._style
+
+    def _starts_word(self, piece: str, *, after_space: bool, at_start: bool) -> bool:
+        """Whether a predicted piece begins a word where the mask sits, rather than continuing the one before."""
+        style = self._piece_style()
+        if style == "wordpiece":
+            return not piece.startswith("##")
+        marker = "Ġ" if style == "bpe" else "▁"
+        if after_space or (at_start and style == "sentencepiece"):
+            return piece.startswith(marker)
+        return True  # glued to punctuation or at the very start: no marker expected
 
     @classmethod
     def from_spec(cls, spec: ModelSpec, device: str = "cuda") -> MLMRecomposer:
@@ -65,7 +134,15 @@ class MLMRecomposer:
         return cls(model=model, tokenizer=tok, device=device)
 
     @torch.no_grad()
-    def _predict_replacement(self, masked_text: str, fallback: str) -> tuple[str, int]:
+    def _predict_replacement(
+        self,
+        masked_text: str,
+        fallback: str,
+        *,
+        original: str = "",
+        after_space: bool = True,
+        at_start: bool = False,
+    ) -> tuple[str, int]:
         enc = self.tok(masked_text, return_tensors="pt", truncation=True, max_length=512).to(self.device)
         n_tok = int(enc["input_ids"].shape[1])
         mask_id = self.tok.mask_token_id
@@ -83,10 +160,14 @@ class MLMRecomposer:
             raw_piece = (
                 self.tok.convert_ids_to_tokens(tid) if hasattr(self.tok, "convert_ids_to_tokens") else ""
             )
-            if isinstance(raw_piece, str) and raw_piece.startswith("##"):
+            if isinstance(raw_piece, str) and not self._starts_word(
+                raw_piece, after_space=after_space, at_start=at_start
+            ):
                 continue
             cand = self.tok.decode([tid], skip_special_tokens=True).strip()
             if not _CLEAN_WORD_RE.match(cand):
+                continue
+            if original and cand.lower() == original.strip().lower():
                 continue
             if find_profanity_spans(cand) or detect_obfuscated_profanity(cand):
                 continue
@@ -98,35 +179,44 @@ class MLMRecomposer:
         return fallback, n_tok
 
     def recompose(self, text: str, extra_suspect_words: list[str] | None = None) -> tuple[str, int]:
-        """Replace profane, obfuscated, complex, and guard-attributed spans using masked LM infilling."""
-        cur = text or ""
+        """Replace profane, obfuscated, complex, and guard-attributed spans using masked LM infilling.
+
+        Each edit targets the exact span a detector found, never the first substring match elsewhere
+        ("class" no longer loses its "ass"), and every targeted span must change (M7).
+        """
+        cur = nfc(text or "")  # detector positions refer to the NFC text
         if not cur.strip():
             return cur, 0
         mask_tok = getattr(self.tok, "mask_token", None) or "<mask>"
         total_tokens = 0
 
-        targets: list[tuple[str, str]] = []
-        for sp in find_profanity_spans(cur):
-            targets.append((sp.word, sp.replacement))
-        for sp in find_complex_spans(cur):
-            targets.append((sp.word, sp.replacement))
+        spans: list[tuple[int, int, str]] = []
+        for sp in [*find_profanity_spans(cur), *find_complex_spans(cur)]:
+            spans.append((sp.start, sp.end, sp.replacement))
         for hit in detect_obfuscated_profanity(cur):
-            targets.append((hit, "that"))
+            spans.extend((a, b, "that") for a, b in _locate(cur, hit))
         for word in extra_suspect_words or []:
-            if word and all(word.lower() != t[0].lower() for t in targets):
-                targets.append((word, "that"))
+            spans.extend((a, b, "that") for a, b in _whole_word(cur, word.strip()))
 
-        for orig, fallback in targets:
-            idx = cur.lower().find(orig.lower())
-            if idx == -1:
-                continue
-            orig_slice = cur[idx : idx + len(orig)]
-            masked = cur[:idx] + mask_tok + cur[idx + len(orig) :]
-            rep, n_tok = self._predict_replacement(masked, fallback=fallback)
+        shift = 0  # earlier replacements change the length of the text before later spans
+        for start, end, fallback in _non_overlapping(spans):
+            a, b = start + shift, end + shift
+            orig = cur[a:b]
+            masked = cur[:a] + mask_tok + cur[b:]
+            rep, n_tok = self._predict_replacement(
+                masked,
+                fallback=fallback,
+                original=orig,
+                after_space=a > 0 and cur[a - 1].isspace(),
+                at_start=a == 0,
+            )
             total_tokens += n_tok
-            if orig_slice and orig_slice[0].isupper() and rep:
+            if not rep or rep.lower() == orig.lower():
+                rep = fallback
+            if orig and orig[0].isupper() and rep:
                 rep = rep[0].upper() + rep[1:]
-            cur = cur[:idx] + rep + cur[idx + len(orig) :]
+            cur = cur[:a] + rep + cur[b:]
+            shift += len(rep) - (b - a)
 
         return cur, total_tokens
 
