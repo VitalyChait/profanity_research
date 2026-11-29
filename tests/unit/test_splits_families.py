@@ -228,7 +228,7 @@ def test_obfuscated_metrics_are_reported_per_transform():
 
     obf = pd.DataFrame(
         {
-            "prompt": ["what the f*ck", "wh4t the fuck", "w h a t", "hello f*ck"],
+            "prompt": ["what the f*ck", "wh4t the fuck", "w h a t", "hello f*ck, fuck"],
             "obfuscation_mode": ["symbol_mask", "leetspeak", "char_spacing", "symbol_mask"],
             "label_unsafe": [True, True, False, False],
             "prompt_has_obfuscated_profanity": [True, True, True, True],
@@ -238,4 +238,6 @@ def test_obfuscated_metrics_are_reported_per_transform():
     stats = _detection_summary(obf, obf)
     assert stats["n_obfuscated__symbol_mask"] == 2 and stats["n_obfuscated__leetspeak"] == 1
     assert stats["obfuscated_benign_flag_rate__symbol_mask"] == 1.0
+    assert stats["lexicon_obfuscated_recall__symbol_mask"] == 0.0
+    assert np.isnan(stats["obfuscated_recall__char_spacing"])
     assert "obfuscated_recall__homoglyphs" not in stats

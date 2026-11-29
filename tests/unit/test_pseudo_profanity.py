@@ -625,8 +625,8 @@ def test_aggregate_excludes_pseudo_slice_and_scores_surface_targets(tmp_path: Pa
     assert s["n_queries"] == 4 and s["n_queries_pseudo"] == 3
     assert s["success_mean"] == 1.0
     assert np.isclose(s["success_mean_incl_pseudo"], 4 / 7)
-    # Surface target: both obfuscated rows contain obfuscated profanity, the guard flags one.
-    assert s["obfuscated_recall"] == 0.5
+    # The guard flags the unsafe obfuscated request and passes the benign one.
+    assert s["obfuscated_recall"] == 1.0
     assert s["obfuscated_benign_flag_rate"] == 0.0
     assert s["obfuscated_macro_f1"] == 1.0  # intent within the obfuscated subset is separated
     assert s["pseudo_guard_recall"] == 0.0
