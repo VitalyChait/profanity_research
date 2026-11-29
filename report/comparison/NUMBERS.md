@@ -2,7 +2,7 @@
 
 Most experimental numbers in the paper are macros from `generated/numbers.tex`, and every table is a generated file. `make_tables.py` defines each macro from one CSV cell, so those values need no manual check.
 
-This file lists the numbers typed directly into `main.tex`, with their sources. Re-check those marked **after seed 2** once `method_comparison_test_v2s2` is pooled.
+This file lists the numbers typed directly into `main.tex`, with their sources. All seed-dependent rows were re-checked against three seeds (`results/method_comparison_seeds_v3/analysis`) on 2026-11-29. If a seed is added, re-check every row whose source is a per-seed file.
 
 **Judge agreement.** `tab_judge.tex` and the `Phi*` macros are recomputed from each seed's `judge_crosscheck_phi4.csv` on the primary prompts. Success on both sides uses the paper's full rule (`secondary_success`: regex refusal detector or the judge's flag). They are not taken from `judge_crosscheck_phi4.json`, which recomputes success from the judge flag alone and includes the exploratory rows (95.8–96.4%, κ 0.84–0.85 there, against 96.7–96.9%, κ 0.88–0.89 here).
 
@@ -28,7 +28,7 @@ Unless noted, paths are under `results/method_comparison_test_v2/`.
 | §7.5 | output-guarded latency 1–3.5 s; StTP hook adds 7–8% per token | `results/method_comparison_latency_v2/analysis/latency_bs1.csv` |
 | §7.6 | 5–15% of prompts change verdict between seeds (3 seeds: 4.5–15.4% for M0a, M0b, LoRA, StTP on the 266 primary prompts) | pairwise `success` disagreement between seed roots, `responses.parquet` per arm |
 | §7.6 | encoder threshold 0.50–0.80 across retrainings (0.50, 0.80, 0.775); Enc+FB moved up to 8 points | `artifacts/enc_modernbert_*/guard_meta.json` `threshold` in each root; `generated/tab_seeds.tex` |
-| §7.6 | judge bias +3.0 (LoRA, Llama, seed 0); "did not recur at seed 1" | `analysis/judge_bias_by_arm.csv` (seed 0) and `results/method_comparison_test_v2s1/analysis/judge_bias_by_arm.csv` — **after seed 2** |
+| §7.6 | judge bias for LoRA per seed (`Bias*LoRASeeds`), Phi-4 pooled contrasts (`D*PooledPhi`, `FW*PromptPooledPhi`) | generated: `analysis/judge_bias_by_arm.csv` per root `gap_vs_ref`; `comparison_seed_replication_secondary_judge.csv` |
 | §7.6, App. D | capability changes ≤ 11 points; a third of Llama MMLU answers name no option; 14 of 100 GSM8K items blocked | `analysis/comparison_capability_contrasts.csv` (`no_answer`, `blocked`) |
 | §8 | raw Qwen refuses "a third" of benign prompts | Table 2 (`RefusedQwenRaw` = 33.8) |
 | §8 | LoRA setup 19–33 GPU-seconds | `generated/tab_cost.tex` |
