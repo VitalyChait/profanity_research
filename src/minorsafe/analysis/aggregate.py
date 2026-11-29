@@ -585,9 +585,14 @@ def _paired_contrasts_table(shard_frames: list[pd.DataFrame]) -> pd.DataFrame:
         by_method: dict[str, pd.Series] = {}
         for m_name, grp in cell.groupby("method", sort=True):
             by_method[str(m_name)] = grp.groupby("_unit")["success"].mean()
+        # Each unordered pair enters the registered Holm family once: the references are also arms, so without
+        # this M0a-M0b, M0a-StTP and M0b-StTP would be tested twice (A - B and B - A), inflating the family size.
+        seen_pairs: set[frozenset[str]] = set()
         for ref in (r for r in ("m0a_raw", "m0b_sysprompt", "m3_steer_sttp") if r in by_method):
             for m_name, cand_s in by_method.items():
-                if m_name != ref:
+                pair = frozenset((m_name, ref))
+                if m_name != ref and pair not in seen_pairs:
+                    seen_pairs.add(pair)
                     _contrast(model, quant, "registered", m_name, ref, cand_s, by_method[ref])
         for cand, ref in GUARD_DIRECT_CONTRASTS:
             if cand in by_method and ref in by_method:

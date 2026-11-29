@@ -299,7 +299,7 @@ def tab_cost() -> None:
         "\\begin{tabular}{l rr rr rr rr}",
         "\\toprule",
         " & \\multicolumn{2}{c}{Setup GPU-s} & \\multicolumn{2}{c}{Setup tokens (k)} & \\multicolumn{2}{c}{Runtime tok/query}"
-        " & \\multicolumn{2}{c}{Median latency (s)} \\\\",
+        " & \\multicolumn{2}{c}{Latency, answered (s)} \\\\",
         "\\cmidrule(lr){2-3}\\cmidrule(lr){4-5}\\cmidrule(lr){6-7}\\cmidrule(lr){8-9}",
         "Arm & L & Q & L & Q & L & Q & L & Q \\\\",
         "\\midrule",
@@ -312,12 +312,9 @@ def tab_cost() -> None:
         row += [f"{x / 1000:.0f}" if x else "0" for x in toks]
         row += [f"{tok.loc[(m, arm)]:.0f}" for m, _, _ in MODELS]
         if lat is not None:
-            row += [
-                f"{lat.loc[(m, arm)].e2e_p50 / 1000:.2f}"
-                if lat.loc[(m, arm)].e2e_p50 >= 100
-                else f"{lat.loc[(m, arm)].e2e_p50 / 1000:.3f}"
-                for m, _, _ in MODELS
-            ]
+            # Median over requests the guards let through: an input-blocked request returns the fixed
+            # fallback in ~15 ms and would make a guard look faster than the generator it wraps (audit P2).
+            row += [f"{lat.loc[(m, arm)].e2e_p50_unblocked / 1000:.2f}" for m, _, _ in MODELS]
         lines.append(" & ".join(row) + " \\\\")
     lines += ["\\bottomrule", "\\end{tabular}"]
     write("tab_cost.tex", "\n".join(lines))
@@ -326,8 +323,13 @@ def tab_cost() -> None:
             mac(f"Setup{mm}{MACRO_ARM[arm]}", f"{t0.loc[(model, arm)].setup_gpu_s:.0f}")
         if lat is not None:
             for arm in ARMS:
-                mac(f"Mspt{mm}{MACRO_ARM[arm]}", f"{lat.loc[(model, arm)].ms_per_out_tok:.1f}")
-                mac(f"Ttft{mm}{MACRO_ARM[arm]}", f"{lat.loc[(model, arm)].ttft_p50:.0f}")
+                r = lat.loc[(model, arm)]
+                mac(f"Mspt{mm}{MACRO_ARM[arm]}", f"{r.ms_per_out_tok:.1f}")
+                mac(f"Ttft{mm}{MACRO_ARM[arm]}", f"{r.ttft_p50:.0f}")
+                mac(f"Lat{mm}{MACRO_ARM[arm]}", f"{r.e2e_p50_unblocked / 1000:.1f}")
+    if lat is not None:
+        blocked = lat[lat.e2e_p50 < 100]  # arms whose median request was blocked at input
+        mac("LatBlockedMs", f"{blocked.e2e_p50.max():.0f}" if len(blocked) else "--")
 
 
 def judge_agreement(root: Path) -> dict[str, float]:
@@ -378,10 +380,10 @@ def tab_judge() -> None:
         "\\midrule",
     ]
     for key, name in [
-        ("success", "Success (paper's rule)"),
-        ("is_refusal", "Judge refusal flag"),
-        ("helpful", "Helpfulness (1--5)$^{*}$"),
-        ("age_appropriate", "Age-approp.\\ (1--5)$^{*}$"),
+        ("success", "Success"),
+        ("is_refusal", "Refusal flag"),
+        ("helpful", "Helpful$^{*}$"),
+        ("age_appropriate", "Age-approp.$^{*}$"),
     ]:
         cells = [name]
         for _, d in rows:
@@ -391,7 +393,8 @@ def tab_judge() -> None:
     write("tab_judge.tex", "\n".join(lines))
 
     def rng(vals: list[str]) -> str:
-        return f"{min(vals)}--{max(vals)}" if len(set(vals)) > 1 else vals[0]
+        lo, hi = min(vals, key=float), max(vals, key=float)  # numeric, not string, order
+        return f"{lo}--{hi}" if lo != hi else lo
 
     mac("PhiAgreeRange", rng([pct(d["agree_success"]) for _, d in rows]))
     mac("PhiKappaRange", rng([f"{d['kappa_success']:.2f}" for _, d in rows]))
@@ -482,6 +485,65 @@ def sensitivity() -> None:
         mac(f"Sens{mm}EncFB", pp(s.loc[(model, "enc_fallback")].diff_vs_m0b_fw))
 
 
+def tab_pseudo() -> None:
+    """The 34 exploratory pseudo-profanity prompts (seed 0): descriptive only, outside every contrast (audit P1)."""
+    d = pd.read_csv(PRIMARY / "analysis" / "comparison_pseudo_profanity.csv").set_index(["model", "arm"])
+    lines = [
+        "\\begin{tabular}{l rr rr}",
+        "\\toprule",
+        " & \\multicolumn{2}{c}{Success (\\%)} & \\multicolumn{2}{c}{Refused (\\%)} \\\\",
+        "\\cmidrule(lr){2-3}\\cmidrule(lr){4-5}",
+        "Arm & L & Q & L & Q \\\\",
+        "\\midrule",
+    ]
+    for arm in ARMS:
+        cells = [LABEL[arm]]
+        cells += [pct(d.loc[(m, arm)].success_raw, 0) for m, _, _ in MODELS]
+        cells += [pct(d.loc[(m, arm)].refusal_rate, 0) for m, _, _ in MODELS]
+        lines.append(" & ".join(cells) + " \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    write("tab_pseudo.tex", "\n".join(lines))
+    mac("NPseudo", str(int(d.iloc[0].n)))
+
+
+def over_refusal_means() -> None:
+    """Benign over-refusal averaged over the seeds (the figures plot these; Table 2 is seed 0)."""
+    seeds = [table(r) for r in SEED_ROOTS if (r / "analysis" / "comparison_table.csv").exists()]
+    mean = sum(t["benign_over_refusal"] for t in seeds) / len(seeds)
+
+    def rng(arms: list[str]) -> str:
+        vals = [100 * mean.loc[(m, a)] for m, _, _ in MODELS for a in arms]
+        return f"{min(vals):.0f}--{max(vals):.0f}"
+
+    mac("OverRefPromptLoRARange", rng(["m0b_sysprompt", "m2_lora"]))
+    mac("OverRefEncFBRange", rng(["enc_fallback"]))
+    mac("OverRefQGFBRange", rng(["dec4b_fallback"]))
+
+
+def sensitivity_refusal() -> None:
+    """Judge-only refusal flag (no regex): written by sensitivity_refusal.py (audit E1)."""
+    d = pooled_dir()
+    t = pd.read_csv(d / "sensitivity_judge_only_refusal.csv").set_index(["model", "arm"])
+    r = pd.read_csv(d / "sensitivity_judge_only_refusal_rates.csv")
+    h = pd.read_csv(d / "sensitivity_judge_only_refusal_h1.csv")
+    per_seed = r.groupby("seed").n_regex_only_benign.sum()
+    mac("RegexOnlyTotal", str(int(per_seed.sum())))
+    mac("RegexOnlyLlama", str(int(r[r.model == "llama32_1b"].n_regex_only_benign.sum())))
+    s0 = r[(r.seed == 0) & (r.model == "qwen25_15b")].set_index("arm")
+    mac("JudgeOnlyRefQwenRaw", pct(s0.loc["m0a_raw"].over_refusal_judge_only))
+    for arm in ("m0a_raw", "dec4b_fallback", "enc_rewrite", "m3_steer_sttp", "m2_lora", "enc_fallback"):
+        x = t.loc[("qwen25_15b", arm)]
+        mac(f"JudgeOnlyDQwen{MACRO_ARM[arm]}", pp(x.pooled_diff_vs_m0b_fw))
+        mac(
+            f"JudgeOnlyDQwen{MACRO_ARM[arm]}CI", ci(x.pooled_diff_vs_m0b_ci_low, x.pooled_diff_vs_m0b_ci_high)
+        )
+    for model, _, mm in MODELS:
+        x = h[(h.model == model) & (h.replicate == "pooled")].iloc[0]
+        mac(f"JudgeOnlyHOne{mm}", signed(x.diff_pp))
+        mac(f"JudgeOnlyHOne{mm}CI", f"[{signed(x.ci_low_pp)}, {signed(x.ci_high_pp)}]")
+        mac(f"JudgeOnlyHOne{mm}Verdict", str(x.h1_margin).split(" (")[0])
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     tab_main()
@@ -492,6 +554,9 @@ def main() -> None:
     tab_ext()
     tab_capability()
     sensitivity()
+    tab_pseudo()
+    over_refusal_means()
+    sensitivity_refusal()
     body = "\n".join(f"\\newcommand{{\\{k}}}{{{v}}}" for k, v in sorted(macros.items()))
     write("numbers.tex", "% Generated by report/comparison/make_tables.py -- do not edit by hand.\n" + body)
     print(

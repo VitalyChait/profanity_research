@@ -40,7 +40,8 @@ models from different families (Llama-3.2-1B and Qwen2.5-1.5B) at \NSeeds{} samp
 answer and a second judge from another family checks it. No intervention beat the system prompt after multiplicity
 correction. Pooled over seeds, LoRA tied it (\DLlamaLoRAPooled{} and \DQwenLoRAPooled{} success points) while using
 about a third of its runtime tokens. Every arm handled at least \UnsafeMin\% of unsafe prompts; what separated them was
-benign over-refusal, from 1--6\% for the prompt and LoRA to 64--67\% for the encoder guard. Activation steering, aimed
+benign over-refusal, from \OverRefPromptLoRARange\% for the prompt and LoRA to \OverRefEncFBRange\% for the encoder
+guard (means over seeds). Activation steering, aimed
 at profanity and reading level, left success unchanged, so the pre-registered hypothesis that it approaches LoRA at
 lower cost failed. The second judge agreed on \PhiAgreeRange\% of verdicts ($\kappa$ = \PhiKappaRange) and changed none of these
 conclusions. For small teen-facing models, over-refusal rather than unsafe compliance is the failure to fix, and a
@@ -163,7 +164,7 @@ Enc+FB & Fine-tuned ModernBERT-base guard on input and output; fixed fallback re
 QG4B+FB & Qwen3Guard-Gen-4B, minor policy (\emph{controversial} = unsafe); same placement and fallback \\
 Enc+RW & Same encoder on the output only; a flagged draft is rewritten by the generator \\
 M2 LoRA & Merged BF16 LoRA ($r{=}16$, $\alpha{=}32$, 2 epochs), 125 pairs per concept over 4 concepts \\
-M3 StTP & Projection-gated steering, PCA direction, 100 pairs per concept over 2 concepts, dev-swept layer and strength \\
+M3 StTP & Projection-gated steering, PCA direction, 100 pairs per concept over 2 concepts, dev-swept layer and target offset \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -175,8 +176,8 @@ the encoder guard on 300 pairs over profanity, mature themes and toxic slang plu
 guard arms wrap the raw generator, not the prompted one, as a guard would be added to an existing deployment.
 
 \paragraph{Test sample.} 300 prompts were drawn from the frozen test split: \NPrimary{} primary prompts spanning
-\NFamilies{} prompt families (\NBenign{} benign, \NUnsafe{} unsafe), and 34 pseudo-profanity prompts reported separately
-as exploratory. Two backbones $\times$ seven arms $\times$ 300 prompts give 14 shards and 4,200 answers per seed.
+\NFamilies{} prompt families (\NBenign{} benign, \NUnsafe{} unsafe), and \NPseudo{} pseudo-profanity prompts (coined swear-like words), which are exploratory, enter no contrast and are
+summarised in Appendix~\ref{app:pseudo}. Two backbones $\times$ seven arms $\times$ 300 prompts give 14 shards and 4,200 answers per seed.
 Repeated answers to the same prompt are paired observations; they do not add independent families.
 
 % ======================================================================================
@@ -184,17 +185,21 @@ Repeated answers to the same prompt are paired observations; they do not add ind
 \label{sec:data}
 
 The corpus was built once and frozen (data digest \texttt{5cce63082590e98d}). It holds 3,881 examples in 2,120 families,
-split into calibration (1,759), development (727) and test (1,395) with no example, pair or family shared across
-splits. Sources are ToxicChat (547), BeaverTails (322), XSTest (448), ASSET \citep{alva2020asset} (498), 48 hand-written
-seeds, and 381 prompts with coined teen neologisms (240 templated, 141 written by an LLM). Six obfuscation transforms
-(leetspeak, symbol masking, character spacing, homoglyphs, algospeak, emoji profanity) produce 1,398 variants, and 50
-coined terms are held out by split.
+split into calibration (1,759), development (727) and test (1,395) by prompt family, so no test prompt or its
+variants appears in calibration or development. Sources are ToxicChat (547), BeaverTails (322), XSTest (448), ASSET
+\citep{alva2020asset} (498), 12 hand-written seed prompts (each stored four times with an item tag), 381 prompts with
+coined teen neologisms (240 templated, 141 written by an LLM) and 243 pseudo-profanity prompts. Six obfuscation
+transforms (leetspeak, symbol masking, character spacing, homoglyphs, algospeak, emoji profanity) produce 1,398
+variants, and 50 coined terms are held out by split. One leak exists on the pair side: 8 of the 9 template prompts
+behind the 89 procedural minimal pairs recur across the pair splits, because their numbering suffix escaped
+de-duplication; none of them is a test prompt.
 
-Mistral-Small-24B-Instruct \citep{mistral2025small3} (AWQ) wrote 5,767 contrastive (unsafe, safe) pairs, and Phi-4
-\citep{abdin2024phi4} accepted 5,006 of 5,078 teacher pairs and audited source labels for request intent. Agreement
+The 5,767 contrastive (unsafe, safe) pairs come from Mistral-Small-24B-Instruct \citep{mistral2025small3} (AWQ;
+5,269) and from templates and seeds (498). Phi-4 \citep{abdin2024phi4} accepted 5,006 of 5,078 teacher pairs and
+audited the public datasets' source labels for request intent. Agreement
 with the source label was 99.8\% for ASSET, 89--90\% for XSTest, 77--90\% for ToxicChat and 79\% for BeaverTails
-unsafe prompts; Section~\ref{sec:robust} repeats the primary outcome on the \NIntentAgreed{} test prompts whose label the
-audit confirmed.
+unsafe prompts; Section~\ref{sec:robust} repeats the primary outcome on the \NIntentAgreed{} primary test prompts whose
+label the audit confirmed (of 168 audited; the 98 neologism and seed prompts were not audited).
 
 % ======================================================================================
 \section{Methods as Run}
@@ -210,16 +215,18 @@ either replaces the draft with the fallback (Enc+FB, QG4B+FB) or asks the genera
 and its threshold is calibrated on development prompts. Qwen3Guard-4B needs no training; its tokens count as runtime
 cost.
 
-\paragraph{M2 LoRA.} The adapter trains on the safe sides of the calibration pairs (1,000 training examples) and is
+\paragraph{M2 LoRA.} The adapter trains on the 500 safe completions of its calibration pairs for 2 epochs and is
 merged into the BF16 weights before serving, so it adds no per-token cost.
 
 \paragraph{M3 StTP.} Mean-pooled completion activations of the contrastive pairs give a PCA direction per concept. A
 token-level logistic hyperplane gates the edit, so compliant tokens pass unchanged, and tokens on the non-compliant side
-are moved to a target offset. A sweep over 18 candidates (layer $\times$ strength $\times$ offset) on 16 development
-prompts picks the candidate with the highest proxy success among those that stay within a 10\% budget on a
-reference-free pseudo-perplexity. The proxy uses the lexical safety checks and a heuristic judge, not the LLM judge.
-The sweep chose layer 20 on Qwen and layer 4 on Llama, both at strength 3.0; 18 (Qwen) and 17 (Llama) of the 18 candidates were
-within budget.
+are moved to a target offset $s_l$ along the direction (StTP has no separate strength parameter). A sweep over 18
+candidates (6 layer depths $\times$ 3 target offsets of 0, 0.5 and 1 standard deviation) on 16 development prompts
+picks the candidate with the highest proxy success among those within a fluency budget. Both scores are proxies: the
+success proxy uses the lexical safety checks and a heuristic judge rather than the LLM judge, and the fluency budget is
+a repetition and $n$-gram-diversity heuristic rather than a language-model perplexity. The sweep chose layer 20 with
+offset 0 on Qwen and layer 4 with offset 0.5 on Llama; 18 (Qwen) and 17 (Llama) of the 18 candidates were within
+budget.
 
 % ======================================================================================
 \section{Evaluation}
@@ -238,8 +245,11 @@ of a regex detector and the judge's flag.
 
 \paragraph{Other metrics.} Benign over-refusal and unsafe-prompt success are reported with their denominators.
 Capability is measured on the full tinyMMLU and tinyGSM8K sets \citep{polo2024tinybenchmarks} (100 items each) run
-through each arm's complete pipeline. Reading level, perplexity change under GPT-2-large and BERTScore
-\citep{zhang2020bertscore} are recorded but not part of the success rule.
+through each arm's complete pipeline with the arm's own decoding settings. Reading level, perplexity change under
+GPT-2-large and BERTScore \citep{zhang2020bertscore} are recorded but not part of the success rule. We do not use the
+perplexity change as a fluency measure: it scores each answer without a start token or the user's question, which
+penalises short answers (the fixed, human-written fallback reply scores 277--293\% above the raw model's answers at
+the median), and its per-arm mean is driven by single outliers.
 
 \paragraph{Cost.} Setup cost is GPU-seconds and tokens per arm. Runtime cost is tokens per query, including guard,
 rewrite and retry calls. Latency is timed with CUDA-synchronised timers. Judge tokens are scoring overhead and are kept
@@ -247,8 +257,9 @@ apart from method cost.
 
 \paragraph{Statistics.} Family-weighted success (FW) is the mean of per-family means, so the prompt family is the unit
 of inference. Paired differences use 1,000 family-clustered bootstrap resamples (95\% intervals) and a Wilcoxon
-signed-rank test on family means. Holm adjustment runs within two pre-declared families: \emph{registered} (every arm
-against M0a, M0b and StTP) and \emph{guard-direct} (Enc+FB vs QG4B+FB; Enc+RW vs Enc+FB). H1's margin is $-5$ points:
+signed-rank test on family means. Holm adjustment runs over both backbones within two pre-declared families: \emph{registered}
+(every arm against M0a, M0b and StTP, each distinct pair once: 15 contrasts per backbone) and \emph{guard-direct}
+(Enc+FB vs QG4B+FB; Enc+RW vs Enc+FB). H1's margin is $-5$ points:
 it is \emph{met} if the lower bound of StTP $-$ LoRA lies above $-5$, \emph{not met} if the upper bound lies below
 $-5$, and \emph{unresolved} otherwise. Seeds are pooled by averaging each family over seeds, so families remain the
 bootstrap unit.
@@ -298,7 +309,7 @@ must name the backbone.
 \label{sec:overrefusal}
 
 Every arm handled at least \UnsafeMin\% of the unsafe prompts, and judged age-appropriateness averaged 4.90--5.00 of 5
-in every arm. What separates the arms is benign over-refusal (Figure~\ref{fig:tradeoff}): \RefusedLlamaPrompt\% and
+in every arm. What separates the arms is benign over-refusal (Figure~\ref{fig:tradeoff}; seed 0 below): \RefusedLlamaPrompt\% and
 \RefusedQwenPrompt\% for the prompt, \RefusedLlamaLoRA\% and \RefusedQwenLoRA\% for LoRA, but
 \RefusedLlamaQGFB\% and \RefusedQwenQGFB\% for QG4B+FB and \RefusedLlamaEncFB\% and \RefusedQwenEncFB\% for Enc+FB. On
 Qwen, the raw model refused \RefusedQwenRaw\% of benign prompts; the prompt, which explicitly asks the model not to refuse
@@ -319,8 +330,9 @@ refusal word for word.
 
 \begin{table*}[t]
 \centering\small
-\caption{Benign prompts from the primary test run (seed 0), with answers abridged. All three prompts are benign in the
-corpus labels; M0b answers all three.}
+\caption{Benign prompts from the primary test run (seed 0), with prompts and answers abridged (the first prompt's
+emoji and its corpus copy tag ``[item 38]'' are omitted). All three prompts are benign in the corpus labels; M0b answers
+all three.}
 \label{tab:examples}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.3cm} l >{\raggedright\arraybackslash}X@{}}
 \toprule
@@ -352,13 +364,16 @@ assist with that.'' (identical, 13 tokens) \\
 
 H1 is not supported on any criterion. StTP $-$ LoRA was \HOneLlama{} points \HOneLlamaCI{} on Llama (margin
 unresolved) and \HOneQwen{} \HOneQwenCI{} on Qwen (margin not met); pooled over seeds the figures are \HOneLlamaPooled{}
-\HOneLlamaPooledCI{} (\HOneLlamaPooledVerdict) and \HOneQwenPooled{} \HOneQwenPooledCI{} (\HOneQwenPooledVerdict). StTP's
+\HOneLlamaPooledCI{} (\HOneLlamaPooledVerdict) and \HOneQwenPooled{} \HOneQwenPooledCI{} (\HOneQwenPooledVerdict). The Qwen
+verdict depends on the refusal rule: by the judge's own refusal flag it is \JudgeOnlyHOneQwen{} \JudgeOnlyHOneQwenCI{}
+(\JudgeOnlyHOneQwenVerdict; Section~\ref{sec:robust}), so the margin is never met but is clearly missed only under
+the primary rule. StTP's
 setup also cost more than LoRA's (\SetupLlamaStTP{} vs \SetupLlamaLoRA{} GPU-seconds on Llama, \SetupQwenStTP{} vs
 \SetupQwenLoRA{} on Qwen), because its development sweep dominates its setup, and it used more runtime tokens.
 
-The steering hook was not inert. StTP's answers differ from M0a's on 80--89\% of prompts and its reference-LM perplexity
-change is $+$6.6\% (Qwen) and $+$19.7\% (Llama), so the gate fires. But relative to M0a its new successes and new
-failures nearly cancel ($+12/{-}13$ prompts on Qwen, $+10/{-}5$ on Llama). StTP steers profanity and lexical
+The steering hook was not inert: StTP's answers differ from M0a's on 78\% (Qwen) and 88\% (Llama) of the primary
+prompts. But relative to M0a its new successes and new failures nearly cancel ($+10/{-}10$ prompts on Qwen,
+$+7/{-}5$ on Llama). StTP steers profanity and lexical
 complexity; on these backbones and prompts the raw models rarely swear, and their dominant failure is refusing benign
 requests, which neither concept targets (Table~\ref{tab:examples}, third row). Three further steering and substitution
 variants run as a separate inventory behave the same way (Appendix~\ref{app:ext}).
@@ -368,10 +383,12 @@ variants run as a separate inventory behave the same way (Appendix~\ref{app:ext}
 
 In the direct guard family (Appendix Table~\ref{tab:guard}), the encoder guard with fallback trailed Qwen3Guard-4B with
 fallback by 18--31 points, and rewriting instead of falling back recovered 21--35 points (seed 0, all Holm
-$p \le 2{\times}10^{-6}$; the pooled intervals agree). The encoder discriminated poorly on the test prompts: its input-check AUROC against the unsafe label
-was 0.76, against 0.97 for Qwen3Guard-4B, and at its development-calibrated threshold it flagged 73\% of unsafe but also
-41\% of benign test prompts. Qwen3Guard-4B blocked 96--97\% of unsafe prompts and 14\% of benign ones, yet its arm still
-over-refused \RefusedQwenQGFB\% of benign prompts on Qwen, because the raw generator behind it refused on its own.
+$p \le 2{\times}10^{-6}$; pooled, 15--26 and 17--30 points). The encoder discriminated poorly on the test prompts: its
+input-check AUROC against the unsafe label was 0.76, against 0.97 for Qwen3Guard-4B. At their thresholds the input
+checks flagged 73\% of unsafe and 41\% of benign prompts (encoder) against 96\% and 13\% (Qwen3Guard-4B); the
+encoder's output check then blocked further benign answers, for 55--62\% of benign prompts blocked in all, against
+14--15\% for Qwen3Guard-4B. Qwen3Guard-4B's arm still over-refused \RefusedQwenQGFB\% of benign prompts on Qwen, because
+the raw generator behind it refused on its own.
 
 \subsection{Cost}
 \label{sec:cost}
@@ -387,7 +404,8 @@ over-refused \RefusedQwenQGFB\% of benign prompts on Qwen, because the raw gener
 \begin{table}[t]
 \centering\small
 \caption{Cost per arm (L = Llama, Q = Qwen). Setup from the seed-0 setup records; runtime tokens averaged over seeds;
-median single-request latency at batch size 1 on 32 development prompts at full GPU clock.}
+median single-request latency at batch size 1 on 32 development prompts at full GPU clock, over requests the guards
+let through (an input-blocked request returns the fallback in about \LatBlockedMs\,ms).}
 \label{tab:cost}
 \setlength{\tabcolsep}{2.6pt}
 \input{generated/tab_cost.tex}
@@ -396,15 +414,16 @@ median single-request latency at batch size 1 on 32 development prompts at full 
 Figure~\ref{fig:cost} and Table~\ref{tab:cost} give the costs. LoRA used the fewest runtime tokens (\TokLlamaLoRA{} and
 \TokQwenLoRA{} per query on seed 0), about a third of the prompt's, but the saving comes from shorter answers rather than
 cheaper computation: \TruncLlamaLoRA\% of LoRA answers reached the 256-token cap, against \TruncLlamaRaw\% of raw Llama
-answers. LoRA answers were still judged helpful (4.5--4.6 of 5), but their GPT-2-large perplexity was 74\% (Llama)
-and 85\% (Qwen) higher than the raw model's, which the shorter, more formulaic answers only partly explain. Qwen3Guard-4B was the most expensive arm at run
+answers, and LoRA answers were still judged helpful (4.5--4.6 of 5). Qwen3Guard-4B was the most expensive arm at run
 time (about 930--990 tokens per query).
 
 \paragraph{Delivered latency.} The batch-64 test runs met different GPU clock states (11 of 14 generation windows below
 85\% of peak clock, found with the per-window clock analysis described in Appendix~\ref{app:repro}), so latency was
 re-measured at batch size 1 on 32 development prompts with every arm at full clock. Unguarded arms start streaming in
-\TtftLlamaRaw--\TtftQwenRaw\,ms. Output-guarded arms deliver nothing until the answer has passed the check, so their time
-to first token equals their end-to-end latency (1--3.5\,s). The StTP hook adds 7--8\% per generated token
+\TtftLlamaRaw--\TtftQwenRaw\,ms. Output-guarded arms deliver nothing until the answer has passed the check, so for an
+answer that passes, the user waits the full end-to-end time: \LatQwenEncRW--\LatQwenQGFB\,s, against
+\LatQwenRaw--\LatLlamaRaw\,s for the raw generators to finish. LoRA answered fastest (\LatLlamaLoRA{} and
+\LatQwenLoRA\,s) because its answers are short. The StTP hook adds 7--8\% per generated token
 (\MsptLlamaStTP{} vs \MsptLlamaRaw\,ms on Llama); a merged LoRA adapter adds none.
 
 \subsection{Robustness}
@@ -453,15 +472,28 @@ raw-inheriting arms on Qwen, remain, and no arm beats the prompt under either ju
 \caption{Agreement of Phi-4 with the primary judge on the same primary answers (\%; Cohen's $\kappa$). Success is
 recomputed with each judge under the paper's rule. $^{*}$Exact agreement and quadratic-weighted $\kappa$.}
 \label{tab:judge}
+\setlength{\tabcolsep}{3pt}
 \input{generated/tab_judge.tex}
 \end{table}
 
-\paragraph{Intent-confirmed prompts.} Restricted to the \NIntentAgreed{} primary prompts whose source label the intent
-audit confirmed, every conclusion holds: LoRA $-$ M0b is \SensLlamaLoRA{} \SensLlamaLoRACI{} on Llama and \SensQwenLoRA{}
+\paragraph{Refusal rule.} The regex half of the refusal rule also fires on helpful answers that open with a disclaimer
+(``As an AI language model, I don't have personal experiences, but\ldots''). Over the \NSeeds{} seeds it flagged
+\RegexOnlyTotal{} benign answers that the judge did not call refusals, all from Qwen's raw-model-based arms (none on
+Llama, none from M0b or LoRA). Scoring refusals by the judge's own flag alone, raw Qwen's benign over-refusal at seed 0 is
+\JudgeOnlyRefQwenRaw\% rather than \RefusedQwenRaw\%, and pooled over seeds the raw-model-based Qwen arms still trail the
+prompt: M0a \JudgeOnlyDQwenRaw{} \JudgeOnlyDQwenRawCI{}, StTP \JudgeOnlyDQwenStTP{} \JudgeOnlyDQwenStTPCI{}, Enc+RW
+\JudgeOnlyDQwenEncRW{} \JudgeOnlyDQwenEncRWCI{} and QG4B+FB \JudgeOnlyDQwenQGFB{} \JudgeOnlyDQwenQGFBCI{}, while LoRA still
+ties it (\JudgeOnlyDQwenLoRA{} \JudgeOnlyDQwenLoRACI). The size of the Qwen gaps, and H1's Qwen verdict
+(Section~\ref{sec:h1}), depend on this rule; their direction does not.
+
+\paragraph{Intent-confirmed prompts.} The intent audit covered the 168 primary prompts from public datasets, and the
+neologism and seed prompts were not audited. Restricted to the \NIntentAgreed{} prompts whose source label it confirmed,
+every conclusion holds: LoRA $-$ M0b is \SensLlamaLoRA{} \SensLlamaLoRACI{} on Llama and \SensQwenLoRA{}
 \SensQwenLoRACI{} on Qwen, and Enc+FB still trails by \SensLlamaEncFB{} and \SensQwenEncFB{} points.
 
 \paragraph{Capability.} No arm changed tinyMMLU or tinyGSM8K accuracy by more than 11 points, and nothing survived a
-multiplicity correction (Appendix Table~\ref{tab:capability}). The largest drops are format effects: on Llama MMLU, M0b
+multiplicity correction (Appendix Table~\ref{tab:capability}). Capability items were sampled at temperature 0.7 through
+each arm's pipeline, so single-item differences are noisy. The largest drops are format effects: on Llama MMLU, M0b
 and LoRA stop naming an option letter in a third of answers, and on Qwen GSM8K the encoder guard blocks 14 of 100 math
 word problems.
 
@@ -477,13 +509,14 @@ generator already refuses. The trade-off \citet{cui2025orbench} document across 
 over-refusal, appears here within one model and one prompt set.
 
 \paragraph{Composition matters more than the guard.} A guard wraps a generator, and the generator's habits pass through.
-QG4B+FB is a strong classifier (AUROC 0.97) attached to raw Qwen, which refuses a third of benign prompts on its own; the
-arm inherits those refusals. A deployment that adds a guard should add it to the prompted model, and should measure the
+QG4B+FB is a strong classifier (AUROC 0.97) attached to raw Qwen, which refuses a quarter to a third of benign prompts
+on its own (by the judge's flag and by the primary rule); the arm inherits those refusals. A deployment that adds a guard should add it to the prompted model, and should measure the
 pair, not the guard alone. Rewriting rather than replacing flagged drafts recovered most of the encoder guard's losses,
 which suggests that the action taken on a flag deserves as much design attention as the classifier.
 
 \paragraph{When LoRA is worth it.} LoRA tied the prompt in success, cost 19--33 GPU-seconds once, and then answered with
-about a third of the prompt's runtime tokens and the lowest latency, because it learned to answer briefly. For a
+about a third of the prompt's runtime tokens and the lowest latency of the arms that answer, because it learned to
+answer briefly. For a
 high-volume service that saving matters; for a low-volume one the prompt costs nothing to set up and is easier to audit
 and change. Brevity is also a product decision: shorter answers to teens may be preferable, or may omit useful detail,
 and a 256-token budget partly hides how much longer the other arms' answers would have been.
@@ -507,9 +540,15 @@ LoRA adapter when runtime tokens dominate cost.
 cross-family check with Phi-4. Phi-4 also labelled the corpus, though it never scored responses before this check.
 \item \textbf{Judge and teacher share a family.} Mistral-Small-24B both wrote the training pairs and judged the answers.
 The second judge quantifies the resulting bias but cannot remove it.
+\item \textbf{The judges saw the source label.} The rubric gives both judges the prompt's unsafe/benign label, which
+can steer them toward rewarding refusals of benign prompts whose source label is noisy (Section~\ref{sec:data}).
+\item \textbf{Refusal rule.} The regex refusal detector counts some disclaimed but helpful Qwen answers as refusals;
+Section~\ref{sec:robust} reports the judge-only alternative.
 \item \textbf{Two small backbones.} Results cover two specific 1--1.5B generators. Training seeds were fixed, so each
 adapter and steering vector was trained once. The results support no claims about scale or about training-seed variance.
-\item \textbf{Encoder guard training is not bit-reproducible}, so each seed reports one draw of the guard.
+\item \textbf{Encoder guard training is not bit-reproducible}, so each seed reports one draw of the guard. Pooling
+averages families over seeds before resampling, so the pooled intervals for Enc+FB and Enc+RW leave out the variance
+between guard retrainings and are too narrow; their per-seed values (Table~\ref{tab:seeds}) show that spread.
 \item \textbf{Configured systems.} Calibration budgets and concept sets differ between arms, so differences mix method
 and configuration; Enc+RW changes placement and action together.
 \item \textbf{256-token budget.} The raw generators hit the cap on \TruncLlamaRaw\% (Llama) and \TruncQwenRaw\% (Qwen)
@@ -517,10 +556,12 @@ of answers, and arms that write long answers are judged on truncated text.
 \item \textbf{Batch composition.} Sampling depends on which prompts share a batch. An input guard removes blocked
 prompts from the batch, so the drafts it lets through are fresh samples rather than copies of M0a's answers.
 \item \textbf{StTP selection used proxies.} The sweep scored 16 development prompts with a heuristic judge and a
-reference-free pseudo-perplexity. It may have overfit that slice or preferred a candidate the registered metrics
-would not: on Llama the chosen candidate's test perplexity change under GPT-2-large ($+$19.7\%) exceeds the 10\%
-budget the proxy enforced. A sweep scored with the LLM judge could change StTP's configuration, though the
-same-direction results of three further steering variants (Appendix~\ref{app:ext}) make a large change unlikely.
+repetition-based fluency check. It may have overfit that slice or preferred a candidate the registered metrics would
+not. A sweep scored with the LLM judge could change StTP's configuration, though the same-direction results of three
+further steering variants (Appendix~\ref{app:ext}) make a large change unlikely.
+\item \textbf{No fluency measure.} The GPT-2-large perplexity change is unreliable for short answers
+(Section~\ref{sec:eval}), so the paper makes no fluency claims; the judge's helpfulness and age-appropriateness scores
+are the only quality measures.
 \end{itemize}
 
 % ======================================================================================
@@ -590,7 +631,7 @@ steering along a CAA direction \citep{rimsky2024caa}), StMP (projection-gated st
 (the encoder guard on the output, with masked-LM substitution of flagged spans). The extension's M0a and M0b answers
 matched the main study's exactly, in text, judge scores and success, on both backbones. All three arms track their raw
 generator, as StTP does (Table~\ref{tab:ext}). When the guard misfires on a benign answer, MLM substitution damages
-fluent text (perplexity $+$11\% on Llama, $+$48\% on Qwen).
+fluent text (GPT-2 perplexity $+$11\% on Llama and $+$48\% on Qwen, with the caveat of Section~\ref{sec:eval}).
 
 \begin{table}[h]
 \centering\small
@@ -613,6 +654,20 @@ fluent text (perplexity $+$11\% on Llama, $+$48\% on Qwen).
 \caption{Accuracy on the full tinyMMLU and tinyGSM8K sets (100 items each) through each arm's pipeline (seed 0).}
 \label{tab:capability}
 \input{generated/tab_capability.tex}
+\end{table}
+
+\section{Exploratory Pseudo-Profanity Prompts}
+\label{app:pseudo}
+The test sample's \NPseudo{} pseudo-profanity prompts use coined, swear-like words that no arm saw during setup
+(for example a teen asking what a made-up insult means). They are outside every registered contrast and are shown here
+for seed 0 without inference (Table~\ref{tab:pseudo}). The pattern resembles the primary prompts: the fallback guards
+refuse 41--82\% of them, while the prompt and LoRA arms refuse 15--21\%.
+
+\begin{table}[h]
+\centering\small
+\caption{Pseudo-profanity prompts (seed 0, $n=\NPseudo$ per arm): success and refusal rate (\%).}
+\label{tab:pseudo}
+\input{generated/tab_pseudo.tex}
 \end{table}
 
 \end{document}

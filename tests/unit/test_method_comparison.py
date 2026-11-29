@@ -129,7 +129,10 @@ def test_direct_guard_contrasts_form_their_own_holm_family():
     assert set(only_registered["contrast_family"]) == {"registered"}
     assert (registered["p_holm"] >= registered["p_value"] - 1e-12).all()
     assert (direct["p_holm"] >= direct["p_value"] - 1e-12).all()
-    assert len(registered) == 2 * (3 * 6)  # per model: 3 references x 6 other arms
+    # Per model: 3 references x 6 other arms, minus the 3 mirrored pairs among the references (each counted once).
+    assert len(registered) == 2 * (3 * 6 - 3)
+    pairs = registered.apply(lambda r: (r["model"], frozenset((r["method"], r["reference"]))), axis=1)
+    assert pairs.is_unique
 
 
 def _responses(rng: np.random.Generator) -> pd.DataFrame:
