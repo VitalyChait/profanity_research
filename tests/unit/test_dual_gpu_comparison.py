@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -117,7 +118,11 @@ from minorsafe.hardware import acquire_gpu_run_lock, visible_gpu_indices
 with acquire_gpu_run_lock(visible_gpu_indices(), phase="worker", repo_root=Path.cwd()):
     pass
 '
-if [[ "${FAIL_WORKER}" == "${CUDA_VISIBLE_DEVICES}" ]]; then exit 17; fi
+if [[ "${FAIL_WORKER}" == "${CUDA_VISIBLE_DEVICES}" ]]; then
+    bash -c 'trap "" TERM; printf "%s\n" "$$" > "${SYNC_DIR}/straggler-pid"; exec sleep 30' >/dev/null 2>&1 &
+    while [[ ! -s "${SYNC_DIR}/straggler-pid" ]]; do sleep .03; done
+    exit 17
+fi
 if [[ "${HOLD_SECOND:-0}" == 1 && "${CUDA_VISIBLE_DEVICES}" == GPU-a1 ]]; then
   while [[ ! -e "${SYNC_DIR}/finish" ]]; do sleep .03; done
 fi
@@ -172,6 +177,20 @@ fi
 
     failed = launch(fail_worker="GPU-a1")
     assert failed.returncode == 1 and "llama32_1b failed with exit 17" in failed.stderr, failed.stderr
+    straggler_pid = int((tmp_path / "straggler-pid").read_text())
+    status_file = Path(f"/proc/{straggler_pid}/status")
+    deadline = time.monotonic() + 2
+    while status_file.exists() and time.monotonic() < deadline:
+        try:
+            if "State:\tZ" in status_file.read_text():
+                break
+        except FileNotFoundError:
+            break
+        time.sleep(0.02)
+    else:
+        if status_file.exists():
+            os.kill(straggler_pid, signal.SIGKILL)
+            pytest.fail("A failed GPU phase left a live child after releasing its reservation")
     assert not (root / "runs").exists()
     assert all((root / "workers" / model / "logs" / "started").exists() for model in MODELS)
 

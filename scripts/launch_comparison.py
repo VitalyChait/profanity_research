@@ -164,8 +164,17 @@ def _verify_gpus(workers: list[Worker], profile: str) -> None:
 
 
 def _signal_group(process: subprocess.Popen, sig: int) -> None:
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(process.pid, sig)
+    if process.returncode is None:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, sig)
+
+
+def _phase_exited(process: subprocess.Popen) -> bool:
+    # Keep the leader's PID reserved until after we signal the group. Popen.poll() reaps it.
+    return (
+        process.returncode is not None
+        or os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    )
 
 
 def _run_workers(args, workers, leases, digest: str) -> bool:
@@ -194,10 +203,11 @@ def _run_workers(args, workers, leases, digest: str) -> bool:
 
         while running:
             for index, (worker, process, lease) in list(running.items()):
-                status = process.poll()
-                if status is None:
+                if not _phase_exited(process):
                     continue
-                _signal_group(process, signal.SIGTERM)
+                # The phase has exited. Any remaining processes are stragglers in its private group.
+                _signal_group(process, signal.SIGKILL)
+                status = process.wait()
                 lease.close()
                 del running[index]
                 if status:
@@ -213,9 +223,11 @@ def _run_workers(args, workers, leases, digest: str) -> bool:
         for _, process, _ in running.values():
             _signal_group(process, signal.SIGTERM)
         deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and any(
+            not _phase_exited(process) for _, process, _ in running.values()
+        ):
+            time.sleep(0.1)
         for _, process, lease in running.values():
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=max(0, deadline - time.monotonic()))
             _signal_group(process, signal.SIGKILL)
             process.wait()
             lease.close()
