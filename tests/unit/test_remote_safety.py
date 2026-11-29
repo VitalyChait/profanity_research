@@ -148,9 +148,15 @@ def test_duplicate_detached_launch_is_refused_not_killed(tmp_path: Path):
         stranger.wait(timeout=5)
 
 
-def _remote_sh(tmp_path: Path, *args: str, remote_dir: str | None = None) -> subprocess.CompletedProcess[str]:
+def _remote_sh(
+    tmp_path: Path,
+    *args: str,
+    remote_dir: str | None = None,
+    file_lines: tuple[str, ...] = (),
+    extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     env_file = tmp_path / "fake.remote.env"
-    lines = ["REMOTE_HOST=host.invalid", "REMOTE_USER=tester", "REMOTE_HOME=/home/tester"]
+    lines = ["REMOTE_HOST=host.invalid", "REMOTE_USER=tester", "REMOTE_HOME=/home/tester", *file_lines]
     if remote_dir is not None:
         lines.append(f"REMOTE_DIR={remote_dir}")
     env_file.write_text("\n".join(lines) + "\n")
@@ -159,6 +165,7 @@ def _remote_sh(tmp_path: Path, *args: str, remote_dir: str | None = None) -> sub
         "HOME": str(tmp_path),
         "REMOTE_ENV_FILE": str(env_file),
         "DRY_RUN": "1",
+        **(extra_env or {}),
     }
     return subprocess.run(
         ["bash", str(REMOTE_SH), *args], capture_output=True, text=True, env=env, cwd=REPO, timeout=60
@@ -175,6 +182,31 @@ def test_remote_sh_sync_guards_the_folder_and_keeps_the_marker(tmp_path: Path):
     for bad in ("/", "/home/tester", "/home"):
         r = _remote_sh(tmp_path, "sync", remote_dir=bad)
         assert r.returncode == 1 and "REMOTE_DIR" in r.stderr and "rsync" not in r.stdout
+
+
+def test_command_line_run_settings_override_the_env_file(tmp_path: Path):
+    """`REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run ...` must reach the remote even when .remote.env says 1."""
+    pinned = ('REQUIRE_EXCLUSIVE="1"',)
+    r = _remote_sh(tmp_path, "run", "data", "gpu_lab1", "--detach", file_lines=pinned)
+    assert r.returncode == 0, r.stderr
+    assert "MINORSAFE_ALLOW_BUSY=1" not in r.stdout
+
+    r = _remote_sh(
+        tmp_path,
+        "run",
+        "data",
+        "gpu_lab1",
+        "--detach",
+        file_lines=pinned,
+        extra_env={"REQUIRE_EXCLUSIVE": "0"},
+    )
+    assert r.returncode == 0, r.stderr
+    assert "MINORSAFE_ALLOW_BUSY=1" in r.stdout
+    assert "REQUIRE_EXCLUSIVE=0 from the command line" in r.stderr
+
+    # Host and credentials are never taken from the caller's environment.
+    r = _remote_sh(tmp_path, "sync", extra_env={"REMOTE_HOST": "elsewhere.invalid"})
+    assert "tester@host.invalid" in r.stdout and "elsewhere.invalid" not in r.stdout
 
 
 def test_remote_commands_never_match_their_own_process_pattern(tmp_path: Path):

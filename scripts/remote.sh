@@ -58,12 +58,24 @@ if command -v git >/dev/null 2>&1 && [[ -d "${REPO_ROOT}/.git" ]]; then
 fi
 
 if [[ -f "${ENV_FILE}" ]]; then
+    # Run settings given on the command line (e.g. `REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run ...`) win over
+    # .remote.env. Sourcing the file used to overwrite them silently. Host and credentials always come from the file.
+    CLI_OVERRIDES=()
+    for _var in REQUIRE_EXCLUSIVE MAX_IDLE_GPU_MEM_MB MAX_IDLE_GPU_UTIL_PCT REMOTE_PROFILE VPN_CHECK_TIMEOUT; do
+        if [[ -n "${!_var+set}" ]]; then
+            CLI_OVERRIDES+=("${_var}=${!_var}")
+        fi
+    done
     # Enforce owner-only permissions on credential file
     chmod 600 "${ENV_FILE}" 2>/dev/null || true
     set -a
     # shellcheck disable=SC1090
     source "${ENV_FILE}"
     set +a
+    for _kv in ${CLI_OVERRIDES[@]+"${CLI_OVERRIDES[@]}"}; do
+        export "${_kv?}"
+        echo "[remote] Using ${_kv} from the command line (overrides ${ENV_FILE##*/})." >&2
+    done
 elif [[ "${DRY_RUN:-0}" != "1" ]] && [[ -z "${REMOTE_HOST:-}" ]]; then
     echo "[remote] ERROR: Missing ${ENV_FILE}. Run: cp .remote.env.example .remote.env && chmod 600 .remote.env" >&2
     exit 1
