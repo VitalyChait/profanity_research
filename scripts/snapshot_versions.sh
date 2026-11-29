@@ -78,5 +78,5 @@ SNAP_FILE="${LOG_DIR}/versions_snapshot_${LABEL}_$(date +%Y%m%d_%H%M%S).txt"
     fi
 } > "${SNAP_FILE}"
 
-ln -sfn "${SNAP_FILE}" "${LOG_DIR}/versions_snapshot_latest.txt"
+ln -sfn "$(basename "${SNAP_FILE}")" "${LOG_DIR}/versions_snapshot_latest.txt"
 echo "[snapshot] Saved pre-setup version snapshot to ${SNAP_FILE}"

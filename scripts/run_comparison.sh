@@ -88,7 +88,7 @@ if [[ "${STAGE}" == "crosscheck" ]]; then
     fi
     mkdir -p "${REPO_ROOT}/results/logs"
     LOG="${REPO_ROOT}/results/logs/comparison_crosscheck_$(date +%Y%m%d_%H%M%S).log"
-    ln -sfn "${LOG}" "${REPO_ROOT}/results/logs/latest.log"
+    ln -sfn "$(basename "${LOG}")" "${REPO_ROOT}/results/logs/latest.log"
     echo "[run_comparison] START crosscheck runs=${TEST}/runs/main_grid" | tee -a "${LOG}"
     set +e
     # The CLI seeds CUDA lazily before vLLM starts, which vLLM's fork check misses ("Cannot re-initialize CUDA in

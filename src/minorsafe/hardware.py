@@ -186,7 +186,12 @@ def choose_profile(gpus: list[GPUInfo] | list[GPUStatus]) -> str:
 def resolve_profile_name(name: str | None) -> str:
     if name and name != "auto":
         return name
+    # O8: choose from the GPUs this process may use, not the host's physical inventory (two 80 GB cards with
+    # one allocated must not select a tensor-parallel-2 profile).
     gpus = detect_gpus()
+    allowed = visible_gpu_indices()
+    if allowed is not None:
+        gpus = [g for g in gpus if g.index in allowed]
     prof = choose_profile(gpus)
     log.info("Auto-selected hardware profile %r for GPUs: %s", prof, [g.name for g in gpus] or "none")
     return prof
@@ -221,15 +226,43 @@ _DESKTOP_GPU_PROCS = {
 }
 
 
-def visible_gpu_indices(cuda_visible: str | None = None) -> set[int] | None:
-    """Return integer physical GPU indices from ``CUDA_VISIBLE_DEVICES`` (or None if unset/unrestricted)."""
+def visible_gpu_indices(
+    cuda_visible: str | None = None, uuid_map: dict[str, int] | None = None
+) -> set[int] | None:
+    """Physical GPU indices named by a ``CUDA_VISIBLE_DEVICES`` value (the environment's when not given).
+
+    None means unrestricted (unset or empty). Integer lists map directly. UUID lists (``GPU-…``, as SLURM and
+    some launchers write them) are resolved through nvidia-smi (O8); a mask that cannot be fully resolved is
+    reported as unrestricted with a warning rather than guessed.
+    """
     raw = cuda_visible if cuda_visible is not None else os.environ.get("CUDA_VISIBLE_DEVICES")
     if not raw or not str(raw).strip():
         return None
     parts = [p.strip() for p in str(raw).split(",") if p.strip()]
-    if not parts or any(not p.isdigit() for p in parts):
+    if not parts:
         return None
-    return {int(p) for p in parts}
+    if all(p.isdigit() for p in parts):
+        return {int(p) for p in parts}
+    umap = uuid_map if uuid_map is not None else _gpu_uuid_map()
+    resolved = {umap[p] for p in parts if p in umap}
+    if len(resolved) == len(parts):
+        return resolved
+    log.warning(
+        "CUDA_VISIBLE_DEVICES=%r names devices nvidia-smi cannot map; treating it as unrestricted.", raw
+    )
+    return None
+
+
+def effective_gpu_indices(profile_pin: str | None) -> set[int] | None:
+    """The GPUs a run actually uses: the environment's allocation first, then the profile's pin (O8).
+
+    run_phase.sh exports the profile pin only when CUDA_VISIBLE_DEVICES is unset, so a scheduler's or user's
+    allocation always wins; checks must look at the same devices the run will use.
+    """
+    env = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if env is not None and env.strip():
+        return visible_gpu_indices(env)
+    return visible_gpu_indices(profile_pin) if profile_pin else None
 
 
 def _gpu_uuid_map() -> dict[str, int]:
@@ -760,7 +793,7 @@ def run_preflight_checks(
     models = load_models()
 
     gpus = detect_gpu_status()
-    target_indices = visible_gpu_indices(hw.cuda_visible_devices)
+    target_indices = effective_gpu_indices(hw.cuda_visible_devices)
     if target_indices is not None:
         gpus = [g for g in gpus if g.index in target_indices]
     cuda_available = bool(torch.cuda.is_available())

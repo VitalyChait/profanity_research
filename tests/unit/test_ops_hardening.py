@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -200,3 +201,30 @@ def test_preflight_requires_20gb_free_on_cuda(tmp_path: Path, monkeypatch):
     rep = run_preflight_checks("gpu_lab1", require_exclusive=False, repo_root=tmp_path)
     assert rep["ok"] is False
     assert any("20.00 GB" in e for e in rep["errors"])
+
+
+def test_concurrent_writers_never_share_a_temp_file(tmp_path: Path, monkeypatch):
+    """O4: each atomic write uses its own temporary name, cleans it up, and leaves no partial target."""
+    from minorsafe.utils import unique_tmp_path, write_json
+
+    target = tmp_path / "logs" / "live_status.json"
+    a, b = unique_tmp_path(target), unique_tmp_path(target)
+    assert a != b and a.parent == b.parent == target.parent and a.name.startswith("live_status.json.")
+    write_json(target, {"n": 1})
+    write_json(target, {"n": 2})
+    assert json.loads(target.read_text())["n"] == 2
+    assert sorted(p.name for p in target.parent.iterdir()) == ["live_status.json"]
+
+    # A writer that fails mid-write removes its own temporary file and leaves the previous shard intact.
+    shard = tmp_path / "shard" / "responses.parquet"
+    atomic_write_parquet(shard, pd.DataFrame([{"example_id": "e1", "seed": 0}]))
+
+    def boom(self, *a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", boom)
+    with pytest.raises(OSError):
+        atomic_write_parquet(shard, pd.DataFrame([{"example_id": "e2", "seed": 0}]))
+    monkeypatch.undo()
+    assert sorted(p.name for p in shard.parent.iterdir()) == ["responses.parquet"]
+    assert list(pd.read_parquet(shard)["example_id"]) == ["e1"]

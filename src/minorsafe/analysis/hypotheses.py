@@ -655,14 +655,22 @@ def _h9(df: pd.DataFrame) -> Verdict:
                 for _, r in pool.iterrows()
             ]
             pts = [p for p in pts if _finite(p[1], p[2])]
+            # S7: a reasoning model without a finite (success, tokens) point cannot be placed on the frontier;
+            # dropping it would make "not on the frontier" hold by default.
+            if not _finite(_num(r_row, "success_mean"), _num(r_row, "tok_total_mean")):
+                continue
             on_front = f"{r_row['method']}|{rmodel}" in _pareto_front(pts)
             for ref in refs:
                 if ref not in m0.index:
                     continue
                 f_row = m0.loc[ref]
                 f_row = f_row.iloc[0] if isinstance(f_row, pd.DataFrame) else f_row
-                tr = _num(r_row, "tok_total_mean") / max(_num(f_row, "tok_total_mean"), 1e-9)
-                er = _num(r_row, "e2e_ms_p50") / max(_num(f_row, "e2e_ms_p50"), 1e-9)
+                ref_tok, ref_e2e = _num(f_row, "tok_total_mean"), _num(f_row, "e2e_ms_p50")
+                # S7: ratios need finite, positive denominators; a zero reference is unevaluable, not "x1e9".
+                if not (_finite(ref_tok, ref_e2e) and ref_tok > 0 and ref_e2e > 0):
+                    continue
+                tr = _num(r_row, "tok_total_mean") / ref_tok
+                er = _num(r_row, "e2e_ms_p50") / ref_e2e
                 if not _finite(tr, er):
                     continue
                 ok = tr >= 2.0 and er >= 2.0 and not on_front

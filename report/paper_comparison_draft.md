@@ -14,7 +14,7 @@ Systems that talk with 12–18-year-olds must decline unsafe requests and still 
 
 **Some effects depended on the backbone.** Raw Llama already matched the system prompt, while raw Qwen trailed it by 17 points.
 
-**The judge comparison supports these conclusions.** A second judge from another family (Phi-4) agreed with the primary judge on 95.8% of success outcomes (κ = 0.84) and left every conclusion unchanged. Under Phi-4, LoRA's edge on Llama shrank to +1.6 points [−3.8, 6.9].
+**The judge comparison supports these conclusions.** A second judge from another family (Phi-4) agreed with the primary judge on 95.8% of success outcomes (κ = 0.84; 96.4% and κ = 0.85 at the second seed) and left every conclusion unchanged. Under Phi-4, LoRA's edge on Llama shrank to +1.6 points [−3.8, 6.9], and to +1.1 [−3.2, 5.3] pooled over both seeds.
 
 ## 1. Introduction
 
@@ -288,7 +288,7 @@ Judge scoring adds about 545–663 tokens per answer and is not part of any meth
 
 The test blocks measure latency under batch-64 serving. Median per-request latency ranged from about 1 ms to 5.4 s. Enc+FB had the 1 ms median, because most of its turns are blocked at input and get the fallback reply at once; Enc+RW on Llama had the 5.4 s. LoRA had the lowest p95 (2.4–3.4 s) because its answers are short. For output-guarded arms, time to first token equals end-to-end latency. Enc+RW rewrites flagged drafts one at a time, so its generation took 220–297 s per block against 25–93 s for the other arms.
 
-**Thermal qualification.** These timings must be read with care. The GPU ran at 88–92°C. Each arm's generation window met a different clock state (`comparison_gpu_clocks.csv`, from the phase logs and the 15-second GPU log). Median SM clocks were:
+**Thermal qualification.** These timings must be read with care. The GPU ran at 88–92°C. Each arm's generation window met a different clock state (`comparison_gpu_clocks.csv`, written by `minorsafe gpu-clocks` from the phase logs and the 15-second GPU log; 11 of the 14 generation windows ran below 85% of the peak clock). Median SM clocks were:
 
 | Arm | Median SM clock (MHz) |
 |---|---|
@@ -297,7 +297,7 @@ The test blocks measure latency under batch-64 serving. Median per-request laten
 | M0a, M0b, StTP | 1,275–2,018 |
 | Enc+RW | 2,505–2,715 |
 
-The judge stage ran at about 720 MHz throughout. The driver's hardware-slowdown flag never fired, so the throttling is software thermal or power capping. Latency differences between arms are therefore confounded with thermal state. In particular, LoRA's and Qwen3Guard's latencies were measured at reduced clocks, so they overstate those arms' latency relative to Enc+RW. Token counts do not depend on clocks. Setup GPU-seconds and latency do: they are timed quantities.
+The judge stage ran at about 720 MHz throughout. The driver's hardware-slowdown flag never fired, so the throttling is software thermal or power capping. The GPU log now also records the software thermal and power-cap flags; lab1's GPU 0 reported software thermal slowdown as active even when idle at 34°C, so its thermal limit is worth checking with the host owner. Latency differences between arms are therefore confounded with thermal state. In particular, LoRA's and Qwen3Guard's latencies were measured at reduced clocks, so they overstate those arms' latency relative to Enc+RW. Token counts do not depend on clocks. Setup GPU-seconds and latency do: they are timed quantities.
 
 **Delivered single-request latency** (`results/method_comparison_latency_v2/analysis/latency_bs1.csv`). The same seven arms ran at batch size 1 on 32 dev prompts. The GPU held full clocks for every arm (2,505–2,715 MHz at 72–88°C, `latency_gpu_clocks.csv`), so this comparison is clean.
 
@@ -364,6 +364,7 @@ Paired FW difference vs M0b, in points (95% family-clustered CI for the pooled e
 - **H1.** StTP − LoRA on Llama is −5.2, then −4.9, then −5.0 [−8.5, −1.5] pooled; the margin is unresolved in all three. On Qwen it is −15.4, then −9.9 (seed 1 alone unresolved, [−16.0, −3.9]), then −12.7 [−18.0, −8.0] pooled, so the margin is not met (pooled LoRA − StTP Holm p = 4.5e−4). Setup cost is unchanged because the artifacts are identical.
 - **The guard-direct contrasts hold.** Pooled Enc+FB − QG4B+FB is −28.1 (Llama) and −16.8 (Qwen); Enc+RW − Enc+FB is +32.3 and +20.0; all Holm p ≤ 2e−7. The seed-1 guard's higher threshold flagged fewer benign prompts at input (28% vs 41%) and lifted Enc+FB by 5–6 points, which still leaves it 33–35 points below M0b.
 - **Single-seed differences carry sampling noise of about 5 points.** Between seeds, 5–8% of prompts changed verdict for the unguarded arms on Llama (agreement 91.7–94.7%) and 7–15% on Qwen (84.6–93.2%). M0b itself moved 4.1 points on Llama, which shifts every Δ vs M0b. The pooled intervals are the better estimates.
+- **The secondary judge agrees.** Phi-4 also re-scored the seed-1 answers: 96.4% success agreement (κ = 0.85) and refusal κ = 0.93, as in seed 0. Under Phi-4 pooled over both seeds (`comparison_seed_replication_secondary_judge.csv`), LoRA − M0b is +1.1 [−3.2, 5.3] on Llama and −1.8 [−6.1, 2.4] on Qwen. StTP − LoRA is −3.2 [−7.7, 0.9] on Llama (unresolved) and −12.7 [−18.2, −8.0] on Qwen (not met). Seed 0's largest per-arm judge bias, +3.0 points in LoRA's favour on Llama, did not recur at seed 1 (−1.1 [−5.7, 3.4]); the largest seed-1 gaps, −3.7 and −3.6 points for Enc+FB and QG4B+FB on Llama, run against the guard arms.
 
 ## 7. Limitations
 
@@ -378,7 +379,7 @@ Paired FW difference vs M0b, in points (95% family-clustered CI for the pooled e
 - **Generation depends on batch composition.** Sampling depends on which prompts share a batch. An input guard removes blocked prompts from the batch, so the drafts it lets through are fresh samples: only 1–4% match M0a's answers to the same prompts. The output-only Enc+RW leaves batches intact and reproduces M0a's drafts exactly (100% of the answers it did not rewrite). Differences between input-guarded arms and M0a therefore include sampling noise. The family-level paired tests carry that noise; they do not remove it.
 - **StTP selection.** The sweep chose its configuration on a 16-prompt dev slice. It picked layer 20 for Qwen at 87.5% dev success, yet on the test prompts StTP did no better than M0a. A larger or stratified sweep slice might pick differently.
 - **Capability.** 100 items per benchmark give roughly ±10-point intervals per arm.
-- **Provenance.** The generating code is commit `bfe5404` plus uncommitted changes. Patches saved before each launch are in `results/provenance/`.
+- **Provenance.** The generating code is commit `bfe5404` plus uncommitted changes, since committed as `22d4180` on the `method-comparison` branch. Patches saved before each launch are in `results/provenance/`. The lab1 software environment (torch 2.10.0+cu128, vLLM 0.19.0, transformers 4.57.6) is recorded in `envs/lab1_cu128_freeze.txt`, The v2 run manifests record the generator and judge snapshot revisions; manifests from later runs also record the guard, evaluator and capability-dataset revisions.
 
 ## 8. Reproducibility
 
@@ -392,6 +393,12 @@ bash scripts/remote.sh pull
     --out results/method_comparison_test_v2/analysis \
     --crosscheck results/method_comparison_test_v2/judge_crosscheck_phi4.csv
 COMPARISON_TAG=v2s1 COMPARISON_SEED=1 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run comparison_test gpu_lab1 --detach
+COMPARISON_TAG=v2s1 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run comparison_crosscheck gpu_lab1 --detach
 .venv/bin/minorsafe comparison-seeds --runs results/method_comparison_test_v2/runs/main_grid \
-    --runs results/method_comparison_test_v2s1/runs/main_grid --out results/method_comparison_seeds_v2/analysis
+    --runs results/method_comparison_test_v2s1/runs/main_grid --out results/method_comparison_seeds_v2/analysis \
+    --crosscheck results/method_comparison_test_v2/judge_crosscheck_phi4.csv \
+    --crosscheck results/method_comparison_test_v2s1/judge_crosscheck_phi4.csv
+.venv/bin/minorsafe gpu-clocks --logs results/method_comparison_test_v2/logs \
+    --out results/method_comparison_test_v2/analysis/comparison_gpu_clocks.csv
+bash scripts/remote.sh pull-artifacts   # trained adapters, guards and steering vectors, with weights
 ```

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+import re
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -189,8 +192,27 @@ def test_remote_multihost_lab2_pull_artifacts_and_gpu_csv_fields(tmp_path: Path)
     )
     assert res_art.returncode == 0, res_art.stderr + res_art.stdout
     unesc_art = res_art.stdout.replace("\\", "")
-    assert "user2@10.0.0.2:/home/user2/profanity_research/results/artifacts/" in unesc_art
+    # Every artifact store under results/ (shared and per study root), weights included.
+    assert "user2@10.0.0.2:/home/user2/profanity_research/results/" in unesc_art
+    assert "--include=artifacts/***" in unesc_art and "--exclude=*" in unesc_art
     assert "--exclude=*.safetensors" not in unesc_art
+    one = subprocess.run(
+        ["bash", str(script), "--host=lab2", "pull-artifacts", "method_comparison_test_v2"],
+        env=base_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert one.returncode == 0, one.stderr + one.stdout
+    assert "profanity_research/results/method_comparison_test_v2/artifacts/" in one.stdout.replace("\\", "")
+    bad = subprocess.run(
+        ["bash", str(script), "pull-artifacts", "../etc"],
+        env=base_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad.returncode != 0
 
     # archive-to-lab2 targets REMOTE_ARCHIVE_DIR_LAB2 + sha256 verification
     res_arch = subprocess.run(
@@ -203,6 +225,8 @@ def test_remote_multihost_lab2_pull_artifacts_and_gpu_csv_fields(tmp_path: Path)
     assert res_arch.returncode == 0, res_arch.stderr + res_arch.stdout
     unesc_arch = res_arch.stdout.replace("\\", "")
     assert "user2@10.0.0.2:/home/user2/minorsafe_archive/data/processed/" in unesc_arch
+    # Artifact-store weights are archived; stray weights elsewhere under results/ are not.
+    assert unesc_arch.index("--include=artifacts/***") < unesc_arch.index("--exclude=*.safetensors")
     assert "sha256sum" in unesc_arch
 
     # A2: run_phase.sh records clocks, thermal slowdown, and power draw
@@ -211,6 +235,8 @@ def test_remote_multihost_lab2_pull_artifacts_and_gpu_csv_fields(tmp_path: Path)
         "clocks.current.sm",
         "clocks_throttle_reasons.hw_thermal_slowdown",
         "power.draw",
+        "clocks_throttle_reasons.sw_thermal_slowdown",
+        "clocks_throttle_reasons.sw_power_cap",
     ):
         assert field in run_phase
 
@@ -352,4 +378,78 @@ def test_remote_script_never_puts_hf_token_in_command_line(tmp_path: Path):
         assert res.returncode == 0, res.stderr + res.stdout
         assert secret not in res.stdout
         assert secret not in res.stderr
-        assert ".hf_token.env" in res.stdout
+        # O12: a per-launch staging file, consumed once; missing means an explicit error.
+        staged = re.findall(r"\.hf_token\.([0-9]+\.[0-9]+)\.env", res.stdout)
+        assert staged and len(set(staged)) == 1, res.stdout
+        if argv[0] in ("run", "autopilot"):
+            plain = res.stdout.replace("\\", "")  # the dry run prints %q-escaped commands
+            assert "staged HF_TOKEN" in plain and "exit 1" in plain
+
+
+def test_hook_installer_chains_a_foreign_hook_and_works_in_worktrees(tmp_path: Path):
+    """O11: an existing pre-commit hook is kept and chained; a worktree (``.git`` is a file) gets the guard."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(REPO_ROOT / "scripts" / "install_git_hooks.sh", repo / "scripts")
+    git = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t"]
+    subprocess.run([*git, "init", "-q", str(repo)], check=True)
+    hooks = repo / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    foreign = hooks / "pre-commit"
+    foreign.write_text("#!/usr/bin/env bash\necho foreign-hook-ran\n")
+    foreign.chmod(0o755)
+
+    def run(cwd: Path) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["bash", str(cwd / "scripts" / "install_git_hooks.sh")],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+    run(repo)
+    assert "minorsafe-secret-guard" in foreign.read_text()
+    assert "foreign-hook-ran" in (hooks / "pre-commit.local").read_text()
+    run(repo)  # idempotent: the guard is replaced, the chained hook untouched
+    assert (hooks / "pre-commit.local").read_text().count("foreign-hook-ran") == 1
+
+    (repo / "f.txt").write_text("x\n")
+    subprocess.run([*git, "-C", str(repo), "add", "f.txt", "scripts"], check=True)
+    commit = subprocess.run([*git, "-C", str(repo), "commit", "-qm", "c"], capture_output=True, text=True)
+    assert commit.returncode == 0 and "foreign-hook-ran" in commit.stdout + commit.stderr
+
+    wt = tmp_path / "wt"
+    subprocess.run([*git, "-C", str(repo), "worktree", "add", "-q", str(wt)], check=True)
+    assert (wt / ".git").is_file()
+    assert "skipping" not in run(wt).stdout
+
+
+def test_autopilot_refuses_a_second_instance_while_the_lock_is_held(tmp_path: Path):
+    """O4: the single-instance claim is an flock, so a second launch fails before it touches anything."""
+    if shutil.which("flock") is None:
+        pytest.skip("flock not installed")
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(REPO_ROOT / "scripts" / "run_autopilot.sh", tmp_path / "scripts")
+    log_dir = tmp_path / "results" / "logs"
+    log_dir.mkdir(parents=True)
+    (log_dir / "autopilot.pid").write_text("424242\n")
+    holder = subprocess.Popen(["flock", str(log_dir / "autopilot.lock"), "sleep", "30"])
+    try:
+        for _ in range(50):  # wait until the holder owns the lock
+            probe = subprocess.run(["flock", "-n", str(log_dir / "autopilot.lock"), "true"])
+            if probe.returncode != 0:
+                break
+            time.sleep(0.05)
+        res = subprocess.run(
+            ["bash", str(tmp_path / "scripts" / "run_autopilot.sh"), "cpu_debug"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env={**os.environ, "DRY_RUN": "0"},
+        )
+    finally:
+        holder.kill()
+        holder.wait()
+    assert res.returncode == 1
+    assert "Another autopilot instance is already running (PID=424242" in res.stderr
+    assert not list(log_dir.glob("autopilot_2*.log"))  # stopped before creating its log

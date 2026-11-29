@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.10,<3.13"
 license = { text = "MIT" }
 dependencies = [
-    "transformers>=4.45",
+    "transformers>=4.56",  # O7: the `dtype=` loading keyword the code uses needs 4.56
     "accelerate>=0.34",
     "peft>=0.13",
     "trl>=0.11",
@@ -82,6 +82,10 @@ filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning", "ignore
 [tool.ruff]
 line-length = 110
 target-version = "py310"
+
+[tool.ruff.format]
+# O11: prose documents (plan.md's illustrative snippets) are not formatted as code.
+exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

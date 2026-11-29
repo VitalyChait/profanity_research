@@ -268,3 +268,48 @@ def test_o3_trust_remote_code_requires_explicit_opt_in_and_pinned_revision():
         revision="abc123",
     )
     assert _hub_load_kwargs(pinned) == {"trust_remote_code": True, "revision": "abc123"}
+
+
+def test_a_second_job_cannot_write_a_shard_another_job_holds(data_dir: Path, tmp_path: Path):
+    """O4: a live writer's shard lock stops a second job; the lock is gone once a run ends."""
+    import subprocess
+    import sys
+
+    from minorsafe.runner.run import SHARD_LOCK_NAME
+
+    runs = tmp_path / "runs"
+    (rd,) = _run(data_dir, runs)
+    assert not (rd / SHARD_LOCK_NAME).exists()  # released after a normal run
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        write_json(rd / SHARD_LOCK_NAME, {"pid": proc.pid, "phase": f"shard:{rd.name}"})
+        with pytest.raises(RuntimeError, match="Another MinorSafe process holds"):
+            _run(data_dir, runs)
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
+    # The holder has exited: its lock is stale and the shard is usable again.
+    (rd2,) = _run(data_dir, runs)
+    assert rd2 == rd and not (rd / SHARD_LOCK_NAME).exists()
+
+
+def test_manifest_records_revisions_of_every_checkpoint_it_can_resolve(
+    data_dir: Path, tmp_path: Path, monkeypatch
+):
+    """D9 run side: datasets resolve through the cache's refs/main; manifests carry the capability sets."""
+    from huggingface_hub import constants
+
+    from minorsafe.registry import resolved_local_revision
+
+    hub = tmp_path / "hub"
+    ref = hub / "datasets--tinyBenchmarks--tinyMMLU" / "refs" / "main"
+    ref.parent.mkdir(parents=True)
+    ref.write_text("abc123\n")
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(hub))
+    assert resolved_local_revision("tinyBenchmarks/tinyMMLU", repo_type="dataset") == "abc123"
+    assert resolved_local_revision("tinyBenchmarks/tinyGSM8K", repo_type="dataset") is None
+
+    (rd,) = _run(data_dir, tmp_path / "runs", "capability_eval=true")
+    revs = read_json(rd / "manifest.json")["resolved_revisions"]
+    assert revs["capability_datasets"]["tinyBenchmarks/tinyMMLU"] == "abc123"
+    assert "tinyBenchmarks/tinyGSM8K" in revs["capability_datasets"]

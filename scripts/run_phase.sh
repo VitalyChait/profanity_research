@@ -77,7 +77,7 @@ fi
 LOG_DIR="${REPO_ROOT}/results/logs"
 mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/${PHASE}_$(date +%Y%m%d_%H%M%S).log"
-ln -sfn "${LOG_FILE}" "${LOG_DIR}/latest.log"
+ln -sfn "$(basename "${LOG_FILE}")" "${LOG_DIR}/latest.log"
 
 echo "[run_phase] START phase=${PHASE} profile=${PROFILE} host=$(hostname) user=${USER:-unknown} log=${LOG_FILE}" | tee -a "${LOG_FILE}"
 
@@ -104,10 +104,12 @@ trap cleanup_gpu_mon EXIT INT TERM
 
 if command -v nvidia-smi >/dev/null 2>&1; then
     GPU_CSV="${LOG_FILE%.log}.gpu.csv"
-    echo "timestamp,index,utilization.gpu,memory.used,temperature.gpu,clocks.current.sm,clocks_throttle_reasons.hw_thermal_slowdown,power.draw" > "${GPU_CSV}"
+    # Clock and throttle state per 15-s sample (O13); `minorsafe gpu-clocks` joins it with the run windows in the log.
+    # New fields go last so older readers keep their column positions.
+    echo "timestamp,index,utilization.gpu,memory.used,temperature.gpu,clocks.current.sm,clocks_throttle_reasons.hw_thermal_slowdown,power.draw,clocks_throttle_reasons.sw_thermal_slowdown,clocks_throttle_reasons.sw_power_cap" > "${GPU_CSV}"
     (
         while true; do
-            nvidia-smi --query-gpu=timestamp,index,utilization.gpu,memory.used,temperature.gpu,clocks.current.sm,clocks_throttle_reasons.hw_thermal_slowdown,power.draw --format=csv,noheader >> "${GPU_CSV}" 2>/dev/null || true
+            nvidia-smi --query-gpu=timestamp,index,utilization.gpu,memory.used,temperature.gpu,clocks.current.sm,clocks_throttle_reasons.hw_thermal_slowdown,power.draw,clocks_throttle_reasons.sw_thermal_slowdown,clocks_throttle_reasons.sw_power_cap --format=csv,noheader >> "${GPU_CSV}" 2>/dev/null || true
             sleep 15
         done
     ) &

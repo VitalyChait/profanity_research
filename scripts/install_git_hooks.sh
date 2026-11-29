@@ -3,18 +3,31 @@ set -euo pipefail
 
 # Install a pre-commit hook preventing accidental leakage of credentials into this public repository.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HOOKS_DIR="${REPO_ROOT}/.git/hooks"
 
-if [ ! -d "${REPO_ROOT}/.git" ]; then
-    echo "[install_git_hooks] No .git directory found at ${REPO_ROOT}; skipping hook installation."
+# O11: ask Git where hooks live, so worktrees (whose .git is a file) and core.hooksPath both work.
+if ! HOOKS_DIR="$(git -C "${REPO_ROOT}" rev-parse --git-path hooks 2>/dev/null)"; then
+    echo "[install_git_hooks] ${REPO_ROOT} is not a Git checkout; skipping hook installation."
     exit 0
 fi
+[[ "${HOOKS_DIR}" = /* ]] || HOOKS_DIR="${REPO_ROOT}/${HOOKS_DIR}"
 
 mkdir -p "${HOOKS_DIR}"
 HOOK_FILE="${HOOKS_DIR}/pre-commit"
+MARKER="# minorsafe-secret-guard"
+# A pre-commit hook that is not ours is kept as pre-commit.local and run after the guard, not overwritten.
+# (Hooks from before the marker are recognised by their header line and replaced.)
+if [[ -f "${HOOK_FILE}" ]] && ! grep -qF -e "${MARKER}" -e "Prevent committing remote server credentials" "${HOOK_FILE}"; then
+    if [[ -e "${HOOK_FILE}.local" ]]; then
+        echo "[install_git_hooks] ERROR: ${HOOK_FILE} and ${HOOK_FILE}.local both exist; merge them by hand." >&2
+        exit 1
+    fi
+    mv "${HOOK_FILE}" "${HOOK_FILE}.local"
+    echo "[install_git_hooks] Kept the existing hook as ${HOOK_FILE}.local (chained after the guard)."
+fi
 
 cat > "${HOOK_FILE}" <<'EOF'
 #!/usr/bin/env bash
+# minorsafe-secret-guard
 set -euo pipefail
 
 # Prevent committing remote server credentials, SSH keys, or hardcoded tokens.
@@ -45,6 +58,12 @@ if [ -n "${added_lines}" ]; then
         echo "[pre-commit] ERROR: Detected hardcoded HF_TOKEN in staged diff." >&2
         exit 1
     fi
+fi
+
+# Chain the hook that was installed before this guard, if any.
+local_hook="$(dirname "$0")/pre-commit.local"
+if [ -x "${local_hook}" ]; then
+    exec "${local_hook}" "$@"
 fi
 EOF
 

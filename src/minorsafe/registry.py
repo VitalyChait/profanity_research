@@ -112,19 +112,31 @@ def checkpoint_id(spec: ModelSpec, quant: str) -> str:
     return spec.hf_id
 
 
-def resolved_local_revision(repo_id: str) -> str | None:
-    """Return cached HF snapshot directory SHA if ``repo_id`` exists in local cache (D9, no network)."""
+def resolved_local_revision(repo_id: str, repo_type: str = "model") -> str | None:
+    """Return cached HF snapshot directory SHA if ``repo_id`` exists in local cache (D9, no network).
+
+    Models resolve through their cached ``config.json``; datasets (``repo_type="dataset"``, e.g. the capability
+    sets) and models without one fall back to the cache's ``refs/main`` pointer.
+    """
+    from pathlib import Path
+
+    if repo_type == "model":
+        try:
+            from huggingface_hub import try_to_load_from_cache
+
+            path = try_to_load_from_cache(repo_id, "config.json")
+            if isinstance(path, str):
+                return Path(path).parent.name
+        except Exception:
+            pass
     try:
-        from pathlib import Path
+        from huggingface_hub import constants
 
-        from huggingface_hub import try_to_load_from_cache
-
-        path = try_to_load_from_cache(repo_id, "config.json")
-        if isinstance(path, str):
-            return Path(path).parent.name
+        ref = Path(constants.HF_HUB_CACHE) / f"{repo_type}s--{repo_id.replace('/', '--')}" / "refs" / "main"
+        sha = ref.read_text(encoding="utf-8").strip() if ref.is_file() else ""
+        return sha or None
     except Exception:
-        pass
-    return None
+        return None
 
 
 def _hub_load_kwargs(spec_or_path: ModelSpec | str, *, trust_remote_code: bool = False) -> dict:
@@ -167,7 +179,11 @@ def load_decoder(spec: ModelSpec, quant: str = "bf16", device: str | None = None
         **_hub_load_kwargs(spec),
     )
     if device == "cuda":
-        kwargs["device_map"] = "auto" if quant in ("int8", "nf4") else {"": 0}
+        # O8: on one visible GPU, pin quantized weights to it too. "auto" would silently offload layers to CPU
+        # when VRAM runs short, which changes latency without any error. Several visible GPUs keep "auto" so a
+        # model too large for one card can still shard across the allocation.
+        multi = quant in ("int8", "nf4") and torch.cuda.device_count() > 1
+        kwargs["device_map"] = "auto" if multi else {"": 0}
     model = AutoModelForCausalLM.from_pretrained(checkpoint_id(spec, quant), **kwargs)
     if device == "cpu":
         model.to("cpu")

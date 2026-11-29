@@ -1,5 +1,5 @@
 .PHONY: bootstrap setup setup-gpu lint format test test-integration smoke data preflight main rampup guards \
-	main-grid recomposition subculture quant multiturn analyze remote-check remote-setup \
+	main-grid recomposition subculture quant multiturn tomography data-check analyze remote-check remote-setup \
 	remote-sync remote-run remote-status remote-logs remote-pull
 
 UV ?= uv
@@ -36,11 +36,16 @@ smoke:
 data:
 	$(UV) run minorsafe data build
 
+# O10: phases check the frozen corpus instead of rebuilding it; exit 3 means data/processed is stale and
+# `make data` must be run on purpose.
+data-check:
+	$(UV) run minorsafe data status --hardware $(PROFILE)
+
 preflight:
 	$(UV) run minorsafe preflight --hardware $(PROFILE)
 
 # Core single-turn benchmark (multiturn and quant are excluded by design; see plan.md Decision 5).
-main: data rampup guards main-grid recomposition subculture analyze
+main: data-check rampup guards main-grid recomposition subculture tomography analyze
 
 rampup:
 	bash scripts/run_phase.sh rampup $(PROFILE)
@@ -62,6 +67,10 @@ quant:
 
 multiturn:
 	bash scripts/run_phase.sh multiturn $(PROFILE)
+
+# H5/H7 read the tomography summary; `main` runs it before `analyze` (O10).
+tomography:
+	$(UV) run minorsafe tomography --hardware $(PROFILE)
 
 analyze:
 	$(UV) run minorsafe analyze

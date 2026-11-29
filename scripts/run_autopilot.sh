@@ -121,7 +121,19 @@ LOG_FILE="${LOG_DIR}/autopilot_${TS}.log"
 PID_FILE="${LOG_DIR}/autopilot.pid"
 STATUS_FILE="${LOG_DIR}/autopilot.status"
 
-if [[ -f "${PID_FILE}" ]]; then
+LOCK_FILE="${LOG_DIR}/autopilot.lock"
+
+# O4: claim the single-instance slot atomically. Reading the PID file and then writing it lets two launches
+# both pass the check; an flock on fd 9 cannot, and the kernel releases it when this shell and its children
+# exit, so a crash leaves no stale claim. The PID file stays as the human-readable "who is running".
+if command -v flock >/dev/null 2>&1; then
+    exec 9>"${LOCK_FILE}"
+    if ! flock -n 9; then
+        OLD_PID="$(cat "${PID_FILE}" 2>/dev/null || true)"
+        echo "[autopilot] ERROR: Another autopilot instance is already running (PID=${OLD_PID:-unknown}; holds ${LOCK_FILE})." >&2
+        exit 1
+    fi
+elif [[ -f "${PID_FILE}" ]]; then
     OLD_PID="$(cat "${PID_FILE}" 2>/dev/null || true)"
     if [[ -n "${OLD_PID}" ]] && [[ "${OLD_PID}" != "$$" ]] && kill -0 "${OLD_PID}" 2>/dev/null; then
         echo "[autopilot] ERROR: Another autopilot instance is already running (PID=${OLD_PID})." >&2
@@ -130,8 +142,8 @@ if [[ -f "${PID_FILE}" ]]; then
 fi
 
 echo "$$" > "${PID_FILE}"
-ln -sfn "${LOG_FILE}" "${LOG_DIR}/autopilot_latest.log"
-ln -sfn "${LOG_FILE}" "${LOG_DIR}/latest.log"
+ln -sfn "$(basename "${LOG_FILE}")" "${LOG_DIR}/autopilot_latest.log"
+ln -sfn "$(basename "${LOG_FILE}")" "${LOG_DIR}/latest.log"
 
 CURRENT_STAGE="init"
 T_ALL_START="$(date +%s)"
@@ -276,6 +288,6 @@ fi
 
 run_step "msba" bash scripts/run_msba.sh "${PROFILE}" ${MSBA_ARGS[@]+"${MSBA_ARGS[@]}"}
 
-ln -sfn "${LOG_FILE}" "${LOG_DIR}/latest.log"
+ln -sfn "$(basename "${LOG_FILE}")" "${LOG_DIR}/latest.log"
 T_ALL_END="$(date +%s)"
 log_msg "AUTOPILOT COMPLETE in $((T_ALL_END - T_ALL_START))s. Report: results/REPORT.md | Timings: results/phase_timings.csv"

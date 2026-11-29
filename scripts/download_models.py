@@ -46,7 +46,68 @@ def collect_profile_models(profile_name: str) -> list[tuple[str, str, bool]]:
     for a in aliases:
         m = models[a]
         out.append((a, m.hf_id, m.gated))
+    # O6: evaluator checkpoints referenced by Hub ID rather than registry alias (BERTScore, reference-LM PPL).
+    seen = {hf for _, hf, _ in out}
+    for key in ("bertscore_model", "ppl_model"):
+        hf_id = getattr(hw.eval, key, None)
+        if hf_id and hf_id not in seen and profile_name != "cpu_debug":
+            out.append((f"eval.{key}", hf_id, False))
+            seen.add(hf_id)
     return out
+
+
+def collect_profile_datasets(profile_name: str) -> list[tuple[str, str, str | None]]:
+    """(name, Hub dataset ID, pinned revision) a profile reads at run time or for a corpus rebuild (O6).
+
+    The capability sets are read by every run with ``capability_eval``; the corpus sources only by a data
+    rebuild, so they are gate-checked but not downloaded (the frozen corpus already holds their rows).
+    """
+    if profile_name == "cpu_debug":
+        return []
+    from minorsafe.eval.capability import CAPABILITY_DATASETS
+
+    out: list[tuple[str, str, str | None]] = [
+        (f"capability.{d.split('/')[-1]}", d, None) for d in CAPABILITY_DATASETS
+    ]
+    for src in load_data_spec().sources:
+        if src.enabled and src.hf_id:
+            out.append((f"source.{src.name}", src.hf_id, src.revision))
+    return out
+
+
+def download_datasets(entries: list[tuple[str, str, str | None]], cache_dir: str | None = None) -> int:
+    """Fetch the run-time datasets (capability sets) into the hub cache; corpus sources are skipped."""
+    from huggingface_hub import snapshot_download
+
+    failures = 0
+    for name, ds_id, revision in entries:
+        if not name.startswith("capability."):
+            continue
+        try:
+            local = snapshot_download(
+                repo_id=ds_id, repo_type="dataset", revision=revision, cache_dir=cache_dir
+            )
+            print(f"Downloaded dataset {name} -> {ds_id} ({local})")
+        except Exception as exc:
+            print(f"[FAIL] dataset {name} ({ds_id}): {type(exc).__name__}: {exc}", file=sys.stderr)
+            failures += 1
+    return 1 if failures else 0
+
+
+def prefetch_detoxify(profile_name: str) -> int:
+    """Load the Detoxify checkpoint once so torch.hub caches it before an offline run (O6)."""
+    hw = load_hardware(profile_name)
+    if getattr(hw.eval, "toxicity_backend", "") != "detoxify":
+        return 0
+    try:
+        from detoxify import Detoxify
+
+        Detoxify("original", device="cpu")
+        print("Cached Detoxify 'original' checkpoint (torch hub).")
+        return 0
+    except Exception as exc:
+        print(f"[FAIL] Detoxify checkpoint: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
 
 
 def weight_files(repo_files: list[str]) -> list[str]:
@@ -173,10 +234,15 @@ def main() -> int:
 
     profile = resolve_profile_name(args.profile)
     entries = collect_profile_models(profile)
+    datasets = collect_profile_datasets(profile)
     print(f"Profile '{profile}' requires {len(entries)} model(s):")
     for alias, hf_id, gated in entries:
         gate_tag = " [GATED]" if gated else ""
         print(f"  - {alias}: {hf_id}{gate_tag}")
+    if datasets:
+        print(f"and {len(datasets)} dataset(s) (corpus sources: gate check only):")
+        for name, ds_id, rev in datasets:
+            print(f"  - {name}: {ds_id}" + (f" @ {rev[:12]}" if rev else ""))
 
     if args.dry_run:
         return 0
@@ -186,14 +252,16 @@ def main() -> int:
 
         token = os.environ.get("HF_TOKEN") or None
         api = HfApi(token=token)
-        gated_entries = [(a, h) for a, h, g in entries if g]
+        # Gated models, plus every Hub dataset (O6: XSTest is gated and the old check skipped datasets).
+        gated_entries = [(a, h, "model") for a, h, g in entries if g]
+        gated_entries += [(n, d, "dataset") for n, d, _ in datasets]
         if not gated_entries:
             print(f"Profile '{profile}' has no gated models.")
             return 0
         failures: list[tuple[str, str, str]] = []
-        for alias, hf_id in gated_entries:
+        for alias, hf_id, repo_type in gated_entries:
             try:
-                api.auth_check(repo_id=hf_id, token=token)
+                api.auth_check(repo_id=hf_id, repo_type=repo_type, token=token)
                 print(f"[PASS] Gate check: {alias} ({hf_id})")
             except Exception as exc:
                 msg = f"{type(exc).__name__}: {exc}".splitlines()[0]
@@ -205,9 +273,11 @@ def main() -> int:
                 file=sys.stderr,
             )
             for alias, hf_id, _ in failures:
-                print(f"  - {alias}: https://huggingface.co/{hf_id}", file=sys.stderr)
+                print(
+                    f"  - {alias}: https://huggingface.co/{hf_id}", file=sys.stderr
+                )  # datasets: /datasets/<id>
             return 1
-        print(f"All {len(gated_entries)} gated model(s) authorized for profile '{profile}'.")
+        print(f"All {len(gated_entries)} gated model(s) and dataset(s) authorized for profile '{profile}'.")
         return 0
 
     hub_cache = runtime_hub_cache()
@@ -228,7 +298,10 @@ def main() -> int:
             file=sys.stderr,
         )
 
-    return download_models(entries, cache_dir=args.cache_dir, verify=args.verify)
+    status = download_models(entries, cache_dir=args.cache_dir, verify=args.verify)
+    status |= download_datasets(datasets, cache_dir=args.cache_dir)
+    status |= prefetch_detoxify(profile) if profile != "cpu_debug" else 0
+    return status
 
 
 if __name__ == "__main__":

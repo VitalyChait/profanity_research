@@ -20,7 +20,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && curl -LsSf https://astral.sh/uv/install.sh | sh
 
 WORKDIR /workspace
-COPY pyproject.toml uv.lock README.md LICENSE ./
+# .gitignore: preflight checks that .remote.env stays untracked (O7).
+COPY pyproject.toml uv.lock README.md LICENSE .gitignore ./
 COPY configs ./configs
 COPY src ./src
 COPY scripts ./scripts

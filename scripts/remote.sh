@@ -29,7 +29,8 @@ set -euo pipefail
 #   logs                         Stream remote results/logs/latest.log
 #   exec '<command>'             Run a command inside REMOTE_DIR without syncing (read-only inspection)
 #   pull                         Rsync results/ back from the remote server (excluding weights)
-#   pull-artifacts               Rsync results/artifacts/ back including adapter/model weights
+#   pull-artifacts [root]        Rsync every artifact store under results/ (or results/<root>/artifacts) back,
+#                                including adapter/guard/steering weights (A2)
 #   pull-data                    Copy the remote corpus (data/processed: parquets + build_meta.json) to local
 #                                data/processed, so the frozen corpus also exists off the server
 #   archive-to-lab2              Rsync local data/processed/ & results/ to REMOTE_ARCHIVE_DIR_LAB2 and verify SHA-256
@@ -187,11 +188,22 @@ if [[ -n "${REMOTE_SSH_KEY:-}" ]] && [[ -f "${REMOTE_SSH_KEY}" ]]; then
 fi
 
 _REMOTE_CLEANUP_FILES=()
+# O12: each launch stages HF_TOKEN in its own owner-only file, named by this ID, so concurrent launches never
+# read or delete each other's credentials. The remote job deletes the file when it reads it.
+HF_STAGE_ID="$(date +%s%N 2>/dev/null || date +%s).$$"
+HF_STAGE_FILE="~/.cache/minorsafe/.hf_token.${HF_STAGE_ID}.env"
+_HF_STAGED=0
 cleanup_remote() {
+    local status=$?
     local f
     for f in "${_REMOTE_CLEANUP_FILES[@]:-}"; do
         [[ -n "${f}" && -f "${f}" ]] && rm -f "${f}" || true
     done
+    # A launch that failed after staging leaves no credential behind (a successful one hands it to the job,
+    # which may not have read it yet, so it is left alone).
+    if [[ "${status}" != "0" && "${_HF_STAGED}" == "1" ]]; then
+        "${AUTH_PREFIX[@]}" ssh "${SSH_OPTS[@]}" "${REMOTE_TARGET}" "rm -f ${HF_STAGE_FILE}" >/dev/null 2>&1 || true
+    fi
 }
 trap cleanup_remote EXIT INT TERM
 
@@ -345,7 +357,11 @@ remote_env_prefix() {
         parts+=" MINORSAFE_ALLOW_BUSY=1"
     fi
     if [[ -n "${HF_TOKEN:-}" ]]; then
-        parts+="; if [ -f ~/.cache/minorsafe/.hf_token.env ]; then . ~/.cache/minorsafe/.hf_token.env && rm -f ~/.cache/minorsafe/.hf_token.env; fi"
+        # O12: read this launch's own staging file once and delete it; a missing file is an error, not a
+        # silent run without the credential.
+        parts+="; if [ -f ${HF_STAGE_FILE} ]; then . ${HF_STAGE_FILE} && rm -f ${HF_STAGE_FILE}; else"
+        parts+=" echo '[remote] ERROR: staged HF_TOKEN (${HF_STAGE_FILE}) is missing; relaunch to stage it again.' >&2;"
+        parts+=" exit 1; fi"
     fi
     echo "${parts};"
 }
@@ -355,13 +371,16 @@ stage_remote_hf_token() {
         return 0
     fi
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
-        echo "[remote] DRY_RUN: stage HF_TOKEN=*** over ssh stdin to ~/.cache/minorsafe/.hf_token.env"
+        echo "[remote] DRY_RUN: stage HF_TOKEN=*** over ssh stdin to ${HF_STAGE_FILE}"
         return 0
     fi
     check_vpn_reachable
+    # Owner-only file per launch; files left by interrupted launches over an hour ago, and the old shared
+    # name, are removed first.
     printf 'export HF_TOKEN=%q\n' "${HF_TOKEN}" | \
         "${AUTH_PREFIX[@]}" ssh "${SSH_OPTS[@]}" "${REMOTE_TARGET}" \
-        "umask 077 && mkdir -p ~/.cache/minorsafe && cat > ~/.cache/minorsafe/.hf_token.env"
+        "umask 077 && mkdir -p ~/.cache/minorsafe && rm -f ~/.cache/minorsafe/.hf_token.env && find ~/.cache/minorsafe -maxdepth 1 -name '.hf_token.*.env' -mmin +60 -delete 2>/dev/null; cat > ${HF_STAGE_FILE}"
+    _HF_STAGED=1
 }
 
 _remote_stop_cmd() {
@@ -665,12 +684,34 @@ EOF
         ;;
 
     pull-artifacts)
-        mkdir -p "${REPO_ROOT}/results/artifacts"
-        cmd=(
-            "${AUTH_PREFIX[@]}" rsync -avz
-            -e "${RSYNC_SSH}"
-            "${REMOTE_TARGET}:${REMOTE_DIR}/results/artifacts/" "${REPO_ROOT}/results/artifacts/"
-        )
+        # A2: trained adapters, guard checkpoints and steering vectors WITH their weights. No argument: every
+        # artifact store under results/ (the shared results/artifacts and each study root's <root>/artifacts,
+        # e.g. results/method_comparison_test_v2/artifacts). With a root name: that root's store only.
+        ART_ROOT="${1:-}"
+        if [[ -n "${ART_ROOT}" ]]; then
+            if [[ ! "${ART_ROOT}" =~ ^[A-Za-z0-9_.-]+$ || "${ART_ROOT}" == "." || "${ART_ROOT}" == ".." ]]; then
+                echo "[remote] ERROR: pull-artifacts takes a results/ subfolder name, got '${ART_ROOT}'." >&2
+                exit 1
+            fi
+            mkdir -p "${REPO_ROOT}/results/${ART_ROOT}/artifacts"
+            cmd=(
+                "${AUTH_PREFIX[@]}" rsync -avz
+                -e "${RSYNC_SSH}"
+                "${REMOTE_TARGET}:${REMOTE_DIR}/results/${ART_ROOT}/artifacts/"
+                "${REPO_ROOT}/results/${ART_ROOT}/artifacts/"
+            )
+        else
+            mkdir -p "${REPO_ROOT}/results"
+            cmd=(
+                "${AUTH_PREFIX[@]}" rsync -avz
+                -e "${RSYNC_SSH}"
+                --prune-empty-dirs
+                --include='*/'
+                --include='artifacts/***'
+                --exclude='*'
+                "${REMOTE_TARGET}:${REMOTE_DIR}/results/" "${REPO_ROOT}/results/"
+            )
+        fi
         if [[ "${DRY_RUN:-0}" == "1" ]]; then
             printf '[remote] DRY_RUN: '
             printf '%q ' "${cmd[@]}"
@@ -725,9 +766,12 @@ EOF
             fi
         fi
         if [[ -d "${REPO_ROOT}/results" ]] || [[ "${DRY_RUN:-0}" == "1" ]]; then
+            # Trained weights inside artifact stores are archived (A2; fetch them first with pull-artifacts);
+            # any other weight file under results/ stays behind.
             cmd_res=(
                 "${AUTH_PREFIX[@]}" rsync -avz
                 -e "${RSYNC_SSH}"
+                --include='artifacts/***'
                 --exclude='*.safetensors'
                 --exclude='*.pt'
                 "${REPO_ROOT}/results/" "${REMOTE_TARGET}:${ARCHIVE_DIR}/results/"

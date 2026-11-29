@@ -7,14 +7,23 @@ from typing import Any
 
 import pandas as pd
 
+from minorsafe.utils import unique_tmp_path
+
 
 def atomic_write_parquet(path: Path, df: pd.DataFrame) -> None:
-    """Atomically write a Parquet DataFrame via a temporary file rename."""
+    """Atomically write a Parquet DataFrame via a temporary file rename.
+
+    The temporary name is unique to this writer (O4): generation and both scoring paths write the same
+    ``responses.parquet``, and a shared ``.tmp`` name would let one writer rename another's half-written file.
+    """
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target.with_suffix(".parquet.tmp")
-    df.to_parquet(tmp_path, index=False)
-    tmp_path.replace(target)
+    tmp_path = unique_tmp_path(target)
+    try:
+        df.to_parquet(tmp_path, index=False)
+        tmp_path.replace(target)
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 class RunStore:

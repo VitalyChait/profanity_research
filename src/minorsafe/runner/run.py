@@ -28,10 +28,10 @@ from minorsafe.data.multiturn import build_multiturn_drift_dialogues
 from minorsafe.data.schema import Example, load_examples, load_pairs
 from minorsafe.data.splits import DEV_TUNE, dev_role
 from minorsafe.data.splits import stratified_subsample as _stratified_subsample
-from minorsafe.eval.capability import evaluate_capability_retention
+from minorsafe.eval.capability import CAPABILITY_DATASETS, evaluate_capability_retention
 from minorsafe.eval.judge import export_human_annotation_sheet
 from minorsafe.eval.staged import ShardJob, score_shards
-from minorsafe.hardware import acquire_run_lock, check_server_exclusivity, visible_gpu_indices
+from minorsafe.hardware import acquire_run_lock, check_server_exclusivity, effective_gpu_indices
 from minorsafe.methods.artifacts import store_dir
 from minorsafe.methods.base import MethodOutput, RunContext, create_method
 from minorsafe.methods.budget import calibration_order
@@ -70,6 +70,9 @@ from minorsafe.utils import (
 
 log = get_logger(__name__)
 
+
+# Held by the job writing a shard (O4); removed when the experiment ends, or replaced once its PID is gone.
+SHARD_LOCK_NAME = ".writer.lock"
 
 # Example meta fields persisted into responses (variant parentage, split family for clustered
 # intervals, and pseudo-profanity design cells).
@@ -215,7 +218,7 @@ def run_experiment(
     if enforce_exclusive:
         excl = check_server_exclusivity(
             max_idle_mem_mb=1024 if profile.shared_host else 500,
-            gpu_indices=visible_gpu_indices(profile.cuda_visible_devices),
+            gpu_indices=effective_gpu_indices(profile.cuda_visible_devices),
             shared_host=profile.shared_host,
         )
         if not excl.exclusive:
@@ -388,6 +391,29 @@ def run_experiment(
             )
             j_ckpt = checkpoint_id(j_spec, j_quant)
             out["judge"] = {"alias": j_alias, "checkpoint": j_ckpt, "sha": resolved_local_revision(j_ckpt)}
+        # D9 run side: every other checkpoint the arm or its scoring loads, by the revision in the local cache.
+        method_models = {}
+        for key, val in sorted((rspec.method_spec.params or {}).items()):
+            if isinstance(val, str) and val in models and key != "generator":
+                m_spec = models[val]
+                method_models[key] = {
+                    "alias": val,
+                    "checkpoint": m_spec.hf_id,
+                    "sha": resolved_local_revision(m_spec.hf_id),
+                }
+        if method_models:
+            out["method_models"] = method_models
+        evaluators = {}
+        for key in ("bertscore_model", "ppl_model"):
+            hf_id = getattr(profile.eval, key, None)
+            if hf_id:
+                evaluators[key] = {"checkpoint": hf_id, "sha": resolved_local_revision(hf_id)}
+        if evaluators:
+            out["evaluators"] = evaluators
+        if exp.capability_eval:
+            out["capability_datasets"] = {
+                ds: resolved_local_revision(ds, repo_type="dataset") for ds in CAPABILITY_DATASETS
+            }
         return out
 
     def _write_manifest(
@@ -473,9 +499,15 @@ def run_experiment(
         return manifest
 
     try:
-        with lock_ctx:
+        with lock_ctx, contextlib.ExitStack() as shard_locks:
             for run_idx, rspec in enumerate(specs, start=1):
                 run_dir = exp_runs_dir / rspec.run_id
+                # O4: one writer per shard. The repo-wide lock covers one host, but SLURM jobs each lock only
+                # their own allocation and may share the file system; held until scoring has written the shard.
+                run_dir.mkdir(parents=True, exist_ok=True)
+                shard_locks.enter_context(
+                    acquire_run_lock(lock_path=run_dir / SHARD_LOCK_NAME, phase=f"shard:{rspec.run_id}")
+                )
                 store = RunStore(run_dir)
                 done = store.completed_keys()
                 manifest = _check_stored_rows(run_dir, rspec, done)
