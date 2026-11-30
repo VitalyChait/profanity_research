@@ -68,6 +68,7 @@ _SUMMARY_COLS = (
     "ttft_ms_p50",
     "mmlu_acc",
     "gsm8k_acc",
+    "gsm8k_acc_strict",
     "truncation_rate",
     "reference_coverage",
     "m0_baseline_coverage",

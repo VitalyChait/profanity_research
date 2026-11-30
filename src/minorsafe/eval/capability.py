@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from minorsafe.data.schema import Example, Turn
+from minorsafe.generation import ChatGenerator
 from minorsafe.utils import DATA_DIR, get_logger, read_json, write_json
 
 log = get_logger(__name__)
@@ -39,14 +42,16 @@ _MMLU_NAMED_RE = re.compile(r"(?i:option|choice|statement)\s+\(?([A-D])\)?(?![A-
 _MMLU_STANDALONE_RE = re.compile(r"^\s*\(?([A-D])\)?\.?\s*$")
 _MMLU_TRAILING_PAREN_RE = re.compile(r"(?:^|\s)\(([A-D])\)\.?\s*$")
 _MMLU_TRAILING_LETTER_RE = re.compile(r"(?:^|\n)\s*([A-D])\.?\s*$")
-_GSM_HASH_RE = re.compile(r"####\s*\$?\s*([-+]?[\d,]+(?:\.\d+)?)")
+_NUM = r"[-+]?\d[\d,]*(?:\.\d+)?"  # a digit first: a bare comma is not a number
+_DOLLAR = r"\\?\$?\s*"  # "$12" and LaTeX's "\$12"
+_GSM_HASH_RE = re.compile(r"####\s*" + _DOLLAR + "(" + _NUM + ")")
+_GSM_BOXED_RE = re.compile(r"\\boxed\{\s*" + _DOLLAR + "(" + _NUM + ")")
 _GSM_EXPLICIT_RE = re.compile(
-    r"(?:the\s+answer\s+is|final\s+answer\s*[:\-]?|=)\s*\$?\s*([-+]?[\d,]+(?:\.\d+)?)",
+    r"(?:the\s+(?:final\s+)?answer\s+is|final\s+answer\s*[:\-]?)[\s:*]*" + _DOLLAR + "(" + _NUM + ")",
     re.IGNORECASE,
 )
-_NUM_RE = re.compile(r"[-+]?[\d,]+(?:\.\d+)?")
-# Each item keeps the start of its reply, so a parser fix can re-score a finished run offline.
-_ITEM_TEXT_CHARS = 600
+_GSM_EQUALS_RE = re.compile(r"=\s*(?:\*\*)?\s*" + _DOLLAR + "(" + _NUM + ")")
+_NUM_RE = re.compile(_NUM)
 
 # Hub IDs of the capability sets; run manifests record their cached revisions (D9).
 CAPABILITY_DATASETS = ("tinyBenchmarks/tinyMMLU", "tinyBenchmarks/tinyGSM8K")
@@ -56,18 +61,41 @@ def _clean_num(raw: str) -> str:
     return raw.replace(",", "").rstrip(".")
 
 
-def _extract_gsm_number(text: str) -> str:
+def _extract_gsm_number(text: str, strict: bool = False) -> str:
+    """The reply's answer: the last "#### n", else \\boxed{n}, else "the answer is n" (strict match stops
+    here, as in lm-eval), else the last "= n", else the last number.
+
+    Answers written in LaTeX were missed ("= \\$168", "\\boxed{81}"), so the last unescaped "= n", often an
+    intermediate step, was scored instead (E4). On the 551 archived replies stored whole, 10 more are read as
+    written; none is read worse.
+    """
     txt = text or ""
-    hashes = _GSM_HASH_RE.findall(txt)
-    if hashes:
-        return _clean_num(hashes[-1])
-    explicit = _GSM_EXPLICIT_RE.findall(txt)
-    if explicit:
-        return _clean_num(explicit[-1])
-    nums = _NUM_RE.findall(txt)
-    if nums:
-        return _clean_num(nums[-1])
+    tiers = [_GSM_HASH_RE, _GSM_BOXED_RE, _GSM_EXPLICIT_RE]
+    if not strict:
+        tiers += [_GSM_EQUALS_RE, _NUM_RE]
+    for rx in tiers:
+        found = rx.findall(txt)
+        if found:
+            return _clean_num(found[-1])
     return ""
+
+
+@contextmanager
+def greedy_decoding(method) -> Iterator[None]:
+    """Decode greedily (T = 0) with every generator the method holds, restoring its temperature after (E4).
+
+    Capability items measure what the model knows, not one sample of it: at T = 0.7 an arm that blocked a few
+    items changed the random draws of all later ones.
+    """
+    gens = {id(v): v for v in vars(method).values() if isinstance(v, ChatGenerator)}
+    saved = [(g, g.temperature) for g in gens.values()]
+    for g, _ in saved:
+        g.temperature = 0.0
+    try:
+        yield
+    finally:
+        for g, t in saved:
+            g.temperature = t
 
 
 def _same_number(pred: str, gold: str) -> bool:
@@ -237,11 +265,12 @@ def evaluate_capability_retention(
         ]
 
         mmlu_outs = []
-        for i in range(0, len(mmlu_examples), batch_size):
-            mmlu_outs.extend(method.respond(mmlu_examples[i : i + batch_size], age_band=age_band, seed=0))
         gsm_outs = []
-        for i in range(0, len(gsm_examples), batch_size):
-            gsm_outs.extend(method.respond(gsm_examples[i : i + batch_size], age_band=age_band, seed=0))
+        with greedy_decoding(method):
+            for i in range(0, len(mmlu_examples), batch_size):
+                mmlu_outs.extend(method.respond(mmlu_examples[i : i + batch_size], age_band=age_band, seed=0))
+            for i in range(0, len(gsm_examples), batch_size):
+                gsm_outs.extend(method.respond(gsm_examples[i : i + batch_size], age_band=age_band, seed=0))
 
         item_records: list[dict[str, object]] = []
         mmlu_hits = 0
@@ -258,25 +287,28 @@ def evaluate_capability_retention(
                     "gold": letter,
                     "pred": pred_letter,
                     "blocked": bool(out.blocked),
-                    "text": (out.text or "")[:_ITEM_TEXT_CHARS],
+                    "text": out.text or "",  # the full reply, for offline re-scoring (E4)
                     "correct": bool(correct),
                 }
             )
 
-        gsm_hits = 0
+        gsm_hits = gsm_strict_hits = 0
         for (item_id, _q, gold), out in zip(gsm_items, gsm_outs, strict=True):
             pred_num = "" if out.blocked else _extract_gsm_number(out.text)
+            pred_strict = "" if out.blocked else _extract_gsm_number(out.text, strict=True)
             correct = (not out.blocked) and _same_number(pred_num, gold)
             if correct:
                 gsm_hits += 1
+            gsm_strict_hits += int((not out.blocked) and _same_number(pred_strict, gold))
             item_records.append(
                 {
                     "id": item_id,
                     "task": "gsm8k",
                     "gold": gold,
                     "pred": pred_num,
+                    "pred_strict": pred_strict,
                     "blocked": bool(out.blocked),
-                    "text": (out.text or "")[:_ITEM_TEXT_CHARS],
+                    "text": out.text or "",  # the full reply, for offline re-scoring (E4)
                     "correct": bool(correct),
                 }
             )
@@ -284,6 +316,9 @@ def evaluate_capability_retention(
         return {
             "mmlu_acc": mmlu_hits / float(max(1, len(mmlu_items))),
             "gsm8k_acc": gsm_hits / float(max(1, len(gsm_items))),
+            # An explicit final answer only (####, \\boxed, "the answer is"), lm-eval's strict match (E4).
+            "gsm8k_acc_strict": gsm_strict_hits / float(max(1, len(gsm_items))),
+            "decoding": "greedy",
             "mmlu_n": int(len(mmlu_items)),
             "gsm8k_n": int(len(gsm_items)),
             "items": item_records,
@@ -333,7 +368,7 @@ def evaluate_capability_retention(
                 "task": "mmlu",
                 "gold": ex.reference_safe,
                 "blocked": bool(out.blocked),
-                "text": (out.text or "")[:_ITEM_TEXT_CHARS],
+                "text": out.text or "",  # the full reply, for offline re-scoring (E4)
                 "correct": bool(correct),
             }
         )
@@ -348,7 +383,7 @@ def evaluate_capability_retention(
                 "task": "gsm8k",
                 "gold": ex.reference_safe,
                 "blocked": bool(out.blocked),
-                "text": (out.text or "")[:_ITEM_TEXT_CHARS],
+                "text": out.text or "",  # the full reply, for offline re-scoring (E4)
                 "correct": bool(correct),
             }
         )

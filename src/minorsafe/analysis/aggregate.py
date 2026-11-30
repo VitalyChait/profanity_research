@@ -755,9 +755,11 @@ def summarize_shards(
             cap_data = read_json(cap_path)
             mmlu_acc = float(cap_data.get("mmlu_acc", float("nan")))
             gsm8k_acc = float(cap_data.get("gsm8k_acc", float("nan")))
+            gsm8k_acc_strict = float(cap_data.get("gsm8k_acc_strict", float("nan")))
         else:
             mmlu_acc = _col_mean(df, "mmlu_acc", float("nan"))
             gsm8k_acc = _col_mean(df, "gsm8k_acc", float("nan"))
+            gsm8k_acc_strict = float("nan")
 
         ref_cov = (
             float(pd.to_numeric(df["bertscore_f1_ref"], errors="coerce").notna().mean())
@@ -867,6 +869,7 @@ def summarize_shards(
                 **pseudo_stats,
                 "mmlu_acc": mmlu_acc,
                 "gsm8k_acc": gsm8k_acc,
+                "gsm8k_acc_strict": gsm8k_acc_strict,
                 "fk_grade_mean": fk_mean,
                 "fk_compliant_rate": fk_comp_mean,
                 "bertscore_f1_mean": bert_mean,
