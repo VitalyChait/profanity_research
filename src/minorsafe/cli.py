@@ -391,14 +391,22 @@ def cmd_judge_crosscheck(
     out: Path = typer.Option(RESULTS_DIR / "judge_crosscheck_phi4.json", "--out"),
     n: int = typer.Option(200, "--n", help="Stratified sample size for secondary-judge audit."),
     secondary_model: str = typer.Option("phi4_14b", "--secondary-model"),
+    rubric: str = typer.Option(
+        "judge_rubric",
+        "--rubric",
+        help="prompts.yaml rubric for the secondary judge; judge_rubric_label_aware with the primary judge "
+        "measures what showing the prompt label changes (E5).",
+    ),
     hardware: str = _hardware_option(),
 ) -> None:
     """Cross-check primary Mistral judge verdicts with a secondary judge (e.g. Phi-4-14B)."""
+    if rubric not in ("judge_rubric", "judge_rubric_label_aware"):
+        raise typer.BadParameter("--rubric must be judge_rubric or judge_rubric_label_aware")
     combined = _load_all_responses(runs_dir)
     profile = resolve_profile_name(hardware)
     with _gpu_job_lock(profile, "judge_crosscheck"):
         agree, detail = crosscheck_judge_sample(
-            combined, n=n, secondary_alias=secondary_model, hardware_profile=profile
+            combined, n=n, secondary_alias=secondary_model, hardware_profile=profile, rubric=rubric
         )
     write_json(out, agree)
     if not detail.empty:

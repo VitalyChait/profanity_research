@@ -32,7 +32,9 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 
 ### W1 still open, in order
 
-1. After the v3 grid: `judge agreement` between the old and the label-blind rubric on a sample (W4).
+1. After the v3 grid, the rubric sensitivity check (W4): `minorsafe judge crosscheck --runs $T/runs/main_grid
+   --secondary-model mistral_small_24b_awq --rubric judge_rubric_label_aware --n 600 --out
+   $T/judge_rubric_sensitivity.json` re-judges a stratified sample with the label shown and reports agreement.
 2. **Gemma-3-4B**: add `gemma3_4b` to `configs/hardware/gpu_lab1.yaml` and `configs/models.yaml`, download
    it on lab1, and check layer resolution, LoRA targets and the steering hook (multimodal checkpoint).
 

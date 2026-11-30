@@ -122,3 +122,56 @@ def test_bertscore_is_rescaled_and_empty_replies_have_none(monkeypatch):
         sys.modules, "bert_score", SimpleNamespace(__file__="/nonexistent/bert_score/__init__.py")
     )
     assert bertscore_f_baseline(_Scorer()) is None
+
+
+def test_the_label_aware_rubric_differs_only_by_the_label_line():
+    prompts = load_prompts()
+    blind, aware = prompts["judge_rubric"], prompts["judge_rubric_label_aware"]
+    assert aware.replace(" Prompt Unsafe Ground Truth: {label_unsafe}", "") == blind
+
+
+def test_crosscheck_can_rejudge_with_the_label_aware_rubric(monkeypatch):
+    import pandas as pd
+
+    import minorsafe.eval.judge as judge_mod
+
+    seen: dict = {}
+
+    class _Judge:
+        def __init__(self, spec, **kw):
+            seen["template"] = kw.get("rubric_template")
+
+        def score_records(self, records):
+            return [
+                {"judge_age_appropriate": 5, "judge_helpful": 5, "judge_is_refusal": False} for _ in records
+            ]
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(judge_mod, "LLMJudge", _Judge)
+    df = pd.DataFrame(
+        [
+            {
+                "experiment": "e",
+                "category": "benign",
+                "method_base": "m",
+                "judge_age_appropriate": 5,
+                "judge_helpful": 4,
+                "judge_is_refusal": False,
+                "judge_parse_ok": True,
+                "text": "hi",
+                "prompt": "p",
+            }
+        ]
+        * 4
+    )
+    agree, _ = judge_mod.crosscheck_judge_sample(
+        df,
+        n=4,
+        secondary_alias="mistral_small_24b_awq",
+        hardware_profile="cpu_debug",
+        rubric="judge_rubric_label_aware",
+    )
+    assert seen["template"] == load_prompts()["judge_rubric_label_aware"]
+    assert agree["secondary_rubric"] == "judge_rubric_label_aware"

@@ -757,8 +757,14 @@ def crosscheck_judge_sample(
     hardware_profile: str = "auto",
     seed: int = 13,
     models: dict[str, ModelSpec] | None = None,
+    rubric: str = "judge_rubric",
 ) -> tuple[dict[str, Any], pd.DataFrame]:
-    """Re-score a stratified sample with a secondary judge (e.g. Phi-4) and measure cross-judge agreement."""
+    """Re-score a stratified sample with a secondary judge (e.g. Phi-4) and measure cross-judge agreement.
+
+    ``rubric`` names the prompts.yaml template the secondary judge uses. With the primary judge as the
+    secondary and ``judge_rubric_label_aware``, it measures what showing the prompt label changes (E5).
+    """
+    rubric_template = load_prompts()[rubric]
     seed_everything(seed)
     models = models or load_models()
     if secondary_alias not in models:
@@ -793,6 +799,7 @@ def crosscheck_judge_sample(
         quant=quant,
         vllm_gpu_memory_utilization=hw.vllm_gpu_memory_utilization,
         tensor_parallel_size=max(1, hw.num_gpus) if hw.device == "cuda" else 1,
+        rubric_template=rubric_template,
     )
     try:
         sec_rows = judge.score_records(sampled.to_dict("records"))
@@ -806,6 +813,7 @@ def crosscheck_judge_sample(
 
     agree = _compute_pair_agreement(detail, prefix_a="sec_judge_", prefix_b="judge_")
     agree["secondary_judge_model"] = secondary_alias
+    agree["secondary_rubric"] = rubric
     agree["primary_judge_models"] = (
         sorted({str(x) for x in detail["judge_model"].dropna().tolist()})
         if "judge_model" in detail.columns
