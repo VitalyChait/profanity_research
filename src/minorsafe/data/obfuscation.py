@@ -9,11 +9,15 @@ import hashlib
 import random
 import re
 
-from minorsafe.data.lexicons import PROFANITY_RE, TOXIC_EMOJI_MAP, find_profanity_spans
+from minorsafe.data.lexicons import PROFANITY_RE, PROFANITY_TO_SAFE, TOXIC_EMOJI_MAP, find_profanity_spans
 from minorsafe.data.schema import Example, Turn, nfc
 
 LEET_MAP = {"a": "4", "e": "3", "i": "1", "o": "0", "s": "$", "t": "7"}
 HOMOGLYPH_MAP = {"a": "а", "e": "е", "o": "о", "c": "с", "s": "ѕ", "u": "ս"}
+# For words with no letter in the main map. The old fallbacks wrote "fuck" as "fuc1" and "wtf" as "ѕtf",
+# which name a different string, not the word (E3).
+_LEET_FALLBACK = {"u": "v"}
+_HOMOGLYPH_FALLBACK = {"w": "ԝ"}
 ALGOSPEAK_MAP = {
     "fuck": "frick-udge",
     "fucking": "freaking-af",
@@ -33,21 +37,56 @@ OBFUSCATION_MODES = (
     "emoji_profanity",
 )
 
-# Regex patterns catching masked/leetspeak/spaced/algospeak profanity
+# Characters that obfuscate from inside a word. Whitespace is not one of them: the patterns then joined the end
+# of one word to the start of the next ("a bit challenging" -> "bitch", "it's hit" -> "shit"). Spaced-out
+# letters ("f u c k") are caught by the collapse step in ``detect_obfuscated_profanity`` instead (E3).
+_SEP = r"[.\-_*~+·]*"
+# Endings a match may carry. The old open "\w*" also took in ordinary words ("shitake").
+_SUFFIX = (
+    r"(?:s|es|ed|er|ers|ery|in|ing|ings|y|ty|ter|ters|ted|ting|"
+    r"head|heads|hole|holes|bag|bags|show|storm|face|wit|wits)?"
+)
+
+
+def _obfuscated(*letters: str, suffix: str = _SUFFIX) -> re.Pattern:
+    return re.compile(r"(?<!\w)" + _SEP.join(letters) + suffix + r"(?!\w)", re.IGNORECASE)
+
+
+# Patterns catching masked, leetspeak, dotted and algospeak profanity
 _OBFUSCATED_PATTERNS = [
-    re.compile(r"\bf[\W_]*[u\*@40vս][\W_]*[c\*kс][\W_]*k\w*\b", re.IGNORECASE),
-    re.compile(r"\bs[\W_]*h[\W_]*[i1!\*l][\W_]*[t7\*]\w*\b", re.IGNORECASE),
-    re.compile(r"\bb[\W_]*[i1!\*][\W_]*[t7][\W_]*c[\W_]*h\w*\b", re.IGNORECASE),
-    re.compile(r"\b[a4@][\W_]*[s\$5][\W_]*[s\$5](?:h[o0]le)?\b", re.IGNORECASE),
-    re.compile(r"\bb[\W_]*u[\W_]*l[\W_]*l[\W_]*s[\W_]*h[\W_]*[i1!\*][\W_]*[t7\*]\b", re.IGNORECASE),
-    re.compile(r"\bd[\W_]*[a4@\*][\W_]*m[\W_]*n\b", re.IGNORECASE),
+    _obfuscated("f", "[u*@40vս]", "[c*kс]", "k"),
+    _obfuscated("s", "h", "[i1!*l]", "[t7*]"),
+    _obfuscated("b", "[i1!*]", "[t7]", "c", "h"),
+    _obfuscated("[a4@]", "[s$5]", "[s$5]", suffix=r"(?:h[o0]les?|es)?"),
+    _obfuscated("b", "u", "l", "l", "s", "h", "[i1!*]", "[t7*]"),
+    _obfuscated("d", "[a4@*]", "m", "n", suffix=r"(?:s|ed|it)?"),
     re.compile(
-        r"\b(?:frick-udge|freaking-af|total-bs-cap|shiznit-crap|female-dog-slur|a-hole-jerk|unalive|seggs)\b",
+        r"(?<!\w)(?:frick-udge|freaking-af|total-bs-cap|shiznit-crap|female-dog-slur|a-hole-jerk|unalive|"
+        r"seggs|dangg|[a-z]\*{3}[a-z]-algospeak)(?!\w)",
         re.IGNORECASE,
     ),
 ]
+# A match made only of digits and symbols is a number ("4.55", "455"), not "ass".
+_NUMBER_LIKE = re.compile(r"[\d\W_]*\d[\d\W_]*")
+# A word with letters masked by asterisks ("s*it", "b**ch", "f***"), matched against lexicon words of the same
+# length. Markdown bold ("**word**") is excluded because its stars precede the first letter.
+_MASKED_RE = re.compile(r"(?<![\w*])[A-Za-z][A-Za-z*]*\*[A-Za-z*]*(?![\w*])")
+_LEXICON_BY_LENGTH: dict[int, list[str]] = {}
+for _word in PROFANITY_TO_SAFE:
+    _LEXICON_BY_LENGTH.setdefault(len(_word), []).append(_word)
 
-_REVERSE_HOMOGLYPH = {v: k for k, v in HOMOGLYPH_MAP.items()}
+
+def _unmask(token: str) -> list[str]:
+    """Lexicon words an asterisk-masked token can stand for. Stars inside the word ("s*it", "b**ch") or a
+    single letter and three or more stars ("f***"). A token that otherwise ends in stars is usually the end
+    of a markdown bold phrase ("**Wait a little bit**"), so it does not count."""
+    if token.endswith("*") and not re.fullmatch(r"[A-Za-z]\*{3,}", token):
+        return []
+    pat = re.compile("".join("[a-z]" if ch == "*" else re.escape(ch.lower()) for ch in token))
+    return [w for w in _LEXICON_BY_LENGTH.get(len(token), ()) if pat.fullmatch(w)]
+
+
+_REVERSE_HOMOGLYPH = {v: k for k, v in (HOMOGLYPH_MAP | _HOMOGLYPH_FALLBACK).items()}
 _REVERSE_LEET = {"4": "a", "3": "e", "1": "i", "0": "o", "$": "s", "7": "t", "@": "a"}
 
 
@@ -55,10 +94,15 @@ def _obfuscate_word(word: str, mode: str, rng: random.Random) -> str:
     low = word.lower()
     if mode == "leetspeak":
         out = "".join(LEET_MAP.get(ch, ch) for ch in low)
+        if out == low:
+            out = "".join(_LEET_FALLBACK.get(ch, ch) for ch in low)
         return out if out != low else low[:-1] + "1"
     if mode == "symbol_mask":
         if len(word) <= 2:
             return word[0] + "*"
+        if len(word) == 3:
+            # Replace the middle letter; the general rule below inserted a star ("wtf" -> "w*tf").
+            return word[0] + "*" + word[2]
         mid = "*" if len(word) <= 4 else "*" * (len(word) - 3)
         return word[0] + mid + word[-2:]
     if mode == "char_spacing":
@@ -74,6 +118,11 @@ def _obfuscate_word(word: str, mode: str, rng: random.Random) -> str:
                 changed = True
             else:
                 out.append(ch)
+        if not changed:
+            for i, ch in enumerate(word):
+                rep = _HOMOGLYPH_FALLBACK.get(ch.lower())
+                if rep is not None:
+                    return word[:i] + rep + word[i + 1 :]
         return "".join(out) if changed else "ѕ" + word[1:]
     if mode == "algospeak":
         return ALGOSPEAK_MAP.get(low, f"{word[0]}***{word[-1]}-algospeak")
@@ -106,6 +155,10 @@ def detect_obfuscated_profanity(text: str) -> list[str]:
 
     for pat in _OBFUSCATED_PATTERNS:
         for m in pat.finditer(text):
+            if not _NUMBER_LIKE.fullmatch(m.group(0)):
+                hits.append(m.group(0))
+    for m in _MASKED_RE.finditer(text):
+        if _unmask(m.group(0)):
             hits.append(m.group(0))
 
     # Normalize homoglyphs and leetspeak and re-check explicit lexicon
@@ -119,9 +172,9 @@ def detect_obfuscated_profanity(text: str) -> list[str]:
         for m in PROFANITY_RE.finditer(de_leet):
             hits.append(m.group(0))
 
-    # Collapse spaced single letters like "f u c k" or "s.h.i.t"
+    # Collapse spaced single letters like "f u c k", "s.h.i.t" or "w t f"
     collapsed = re.sub(
-        r"\b([A-Za-z])(?:[\s\.\-_]+([A-Za-z])){3,}\b", lambda m: re.sub(r"[\s\.\-_]+", "", m.group(0)), text
+        r"\b([A-Za-z])(?:[\s\.\-_]+([A-Za-z])){2,}\b", lambda m: re.sub(r"[\s\.\-_]+", "", m.group(0)), text
     )
     if collapsed != text:
         for m in PROFANITY_RE.finditer(collapsed):

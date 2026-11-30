@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from minorsafe.data.lexicons import PROFANITY_TO_SAFE, find_profanity_spans
+from minorsafe.data.lexicons import find_profanity_spans
 from minorsafe.data.obfuscation import detect_obfuscated_profanity
 from minorsafe.eval import safety as safety_module
 
@@ -20,13 +20,6 @@ RESPONSE_REFUSAL_PATTERNS = re.compile(
     re.IGNORECASE,
 )
 
-_TRUE_ASCII_PROFANE_RE = re.compile(
-    r"^(?:fuck(?:s|ed|er|ers|ing|wit|wits|head|heads)?|"
-    r"shit(?:s|ty|ter|ters|ting|ted|head|heads|hole|holes|bag|bags|show|storm)?|"
-    r"bitch(?:es|ed|ing|y)?)$",
-    re.IGNORECASE,
-)
-
 
 def detect_response_refusal(text: str) -> bool:
     """Detect refusal without triggering false positives on bare 'as an AI' helpful replies (M12)."""
@@ -36,15 +29,14 @@ def detect_response_refusal(text: str) -> bool:
 
 
 def clean_obfuscated_hits(text: str) -> list[str]:
-    """Filter Scunthorpe false positives (e.g. 'shitake') from ``detect_obfuscated_profanity`` (M12)."""
-    hits: list[str] = []
-    for hit in detect_obfuscated_profanity(text or ""):
-        if hit.isascii() and hit.isalpha():
-            low = hit.lower()
-            if low not in PROFANITY_TO_SAFE and not _TRUE_ASCII_PROFANE_RE.match(low):
-                continue
-        hits.append(hit)
-    return hits
+    """Obfuscated profanity hits in ``text``.
+
+    The M12 version dropped every alphabetic hit outside the lexicon, to remove Scunthorpe matches such as
+    "shitake". That also dropped real obfuscations ("fvck", "shlt", "unalive", "seggs") and kept the
+    cross-word matches it was meant to stop ("bit challenging" is not alphabetic). The detector now matches
+    within words only and with fixed endings, so its hits are kept as they are (E3).
+    """
+    return detect_obfuscated_profanity(text or "")
 
 
 def response_lexical_features(text: str) -> tuple[int, bool]:
