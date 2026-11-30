@@ -6,6 +6,7 @@ batching, seeded sampling, reasoning-model <think> stripping, and per-call timin
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 
@@ -53,6 +54,47 @@ def split_reasoning(raw: str, opened_in_prompt: bool = False) -> tuple[str, str,
     return "", raw.strip(), False
 
 
+def row_seed(seed: int, prompt: str) -> int:
+    """Seed of one row's sampling stream. It depends only on the call's seed and the rendered prompt (R8)."""
+    digest = hashlib.sha256(f"{int(seed)}\x00{prompt}".encode()).digest()
+    return int.from_bytes(digest[:8], "little") & 0x7FFF_FFFF_FFFF_FFFF
+
+
+class PerRowSampler:
+    """Temperature, top-k and top-p sampling with one random stream per row (R8).
+
+    Seeding the global RNG once per batch made a row's draw depend on its batch position and on the other
+    rows. Here each row samples from its own generator. Generation then runs greedily over logits in which
+    only the sampled token is finite. The warpers apply in Hugging Face's order: temperature, top-k, top-p.
+    """
+
+    def __init__(self, row_seeds: list[int], temperature: float, top_p: float, top_k: int | None, device):
+        self.temperature = float(temperature)
+        self.top_p = float(top_p) if top_p is not None else 1.0
+        self.top_k = int(top_k) if top_k else 0
+        self.generators = [torch.Generator(device=device).manual_seed(s) for s in row_seeds]
+
+    def __call__(self, input_ids: torch.Tensor, scores: torch.Tensor) -> torch.Tensor:
+        logits = scores.float() / self.temperature
+        neg_inf = torch.tensor(float("-inf"), device=logits.device)
+        if 0 < self.top_k < logits.shape[-1]:
+            kth = torch.topk(logits, self.top_k, dim=-1).values[..., -1:]
+            logits = torch.where(logits < kth, neg_inf, logits)
+        if self.top_p < 1.0:
+            sorted_logits, sorted_idx = torch.sort(logits, descending=True, dim=-1)
+            probs = sorted_logits.softmax(dim=-1)
+            # Drop a token once the mass of the tokens ranked above it reaches top_p; the top token stays.
+            drop = (probs.cumsum(dim=-1) - probs) >= self.top_p
+            sorted_logits = sorted_logits.masked_fill(drop, float("-inf"))
+            logits = torch.full_like(logits, float("-inf")).scatter(-1, sorted_idx, sorted_logits)
+        probs = logits.softmax(dim=-1)
+        picks = torch.stack(
+            [torch.multinomial(probs[i], 1, generator=g)[0] for i, g in enumerate(self.generators)]
+        )
+        out = torch.full_like(scores, float("-inf"))
+        return out.scatter(-1, picks.unsqueeze(-1), 0.0)
+
+
 def _merge_system(messages: list[dict]) -> list[dict]:
     """Fold a system message into the first user message (for templates without a system role)."""
     if not messages or messages[0]["role"] != "system":
@@ -95,10 +137,13 @@ class ChatGenerator:
         temperature: float = 0.0,
         top_p: float = 0.95,
         min_new_tokens: int | None = None,
+        per_row_rng: bool = True,
     ):
         self.model = model
         self.tok = tokenizer
         self.spec = spec
+        # False restores the corpus-v2 behaviour (one global seed per batch), which the archived runs used.
+        self.per_row_rng = per_row_rng
         self.max_new_tokens = (
             max_new_tokens
             if max_new_tokens is not None
@@ -152,7 +197,17 @@ class ChatGenerator:
             pad_token_id=self.tok.pad_token_id,
             logits_processor=[timer],
         )
-        if do_sample:
+        if do_sample and self.per_row_rng and seed is not None:
+            # The model's own top_k default applies, as it would under do_sample (Qwen2.5 20, otherwise 50).
+            gc = getattr(self.model, "generation_config", None)
+            top_k = getattr(gc, "top_k", 50) if gc is not None else 50
+            sampler = PerRowSampler(
+                [row_seed(seed, p) for p in prompts], self.temperature, self.top_p, top_k, self.device
+            )
+            gen_kwargs.update(
+                do_sample=False, temperature=None, top_p=None, top_k=None, logits_processor=[timer, sampler]
+            )
+        elif do_sample:
             gen_kwargs.update(temperature=self.temperature, top_p=self.top_p)
         else:
             gen_kwargs.update(temperature=None, top_p=None, top_k=None)
