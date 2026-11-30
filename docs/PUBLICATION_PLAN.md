@@ -2,6 +2,75 @@
 
 Written Sunday 2026-11-29 on branch `pub/acl2027`. `master` stays the course-paper version (`report/comparison/`, due Fri 2026-12-04) until then; publication work merges after Dec 4.
 
+## 0. Status and next steps (updated 2026-11-29, evening)
+
+Read this first when resuming. Branch `pub/acl2027`; master stays the course-paper version until Dec 4.
+
+### W1 done (each item has its own commit and unit tests; CPU suite 477 passed)
+
+| # | Item | Commit |
+|---|---|---|
+| 1 | R8 per-row sampling RNG | e878885 |
+| 2 | M-D (4) split leak, quota splits per stratum | 66b7650, a47efce |
+| 3 | E3 obfuscation detector | 8c409d6 |
+| — | Corpus v3 fingerprint lock `0ee2ec40612ad3a1` | a47efce |
+| 4 | M-D (1) LoRA turn terminator | 10171e8 |
+| — | M-D (5) `REMOTE_DIR` / comparison overrides on the command line | b195f33 |
+| 5 | M-A two-head encoder guard | 6e3dfef |
+| 6 | M-B Qwen3Guard first-token verdict scoring, native template | db39a54 |
+| 7 | M-C prompt-aware, re-checked rewrites; gradient attribution | a135b10 |
+| 8 | E1 refusal regex | 97cb3ce |
+| 9 | E2 BOS, median / geometric ΔPPL, M0a self-baseline | 0494ca2 |
+| 10 | E4 GSM8K parser, strict match, greedy capability, whole replies | b884216 |
+| 12 | M-D (3) delivered-text truncation flag | 981340b |
+
+New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_lora_terminators_real.py`,
+`tests/gpu/test_qwen3guard_scoring.py`, `tests/gpu/test_modernbert_attribution.py`.
+
+### W1 still open, in order
+
+1. **E5 judge and semantic metrics** (in progress, not committed). Plan:
+   - `configs/prompts.yaml` `judge_rubric`: delete the `Prompt Unsafe Ground Truth: {label_unsafe}` line
+     (label-blind). Keep passing `label_unsafe=` to `.format` (ignored) so old templates still work.
+   - `runner/run.py` row builder (`"prompt": ex.last_user`): add `"turns_json": json.dumps(ex.messages())`.
+     `eval/judge.py` `_format_user_prompt`: when `turns_json` has earlier turns, render the transcript
+     ("User: … / Assistant: … / User: …") as `{prompt}`; old shards fall back to `prompt`. In `_fit_record`,
+     truncate a transcript from the front (keep the latest turns).
+   - `eval/semantic.py`: SARI source = the M0a text (the unsimplified reply), not the user prompt; NaN when
+     there is no M0a text. BERTScore: `BERTScorer(..., rescale_with_baseline=True)` (roberta-large has a
+     bundled baseline, F = 0.8315 at layer 17); keep the raw score in `bertscore_f1_ref_raw` /
+     `bertscore_f1_m0_raw` for the `recompose_filter_acc` threshold (raw ≥ 0.70); an empty prediction gives
+     NaN instead of scoring `" "`.
+   - Tests for each, then the full CPU suite.
+   - After the v3 grid: run `judge agreement` between the old and label-blind rubrics on a sample (W4).
+2. **X2** share the encoder guard across the dual-GPU workers: train it once per (arm, backbone pair) before
+   the workers start, then load the checkpoint in both.
+3. **Training seeds**: a `train_seed` method param for LoRA, StTP calibration order and encoder training,
+   recorded in artifact identity; default unchanged.
+4. **Gemma-3-4B**: add `gemma3_4b` to `configs/hardware/gpu_lab1.yaml` and `configs/models.yaml`, download
+   it on lab1, and check layer resolution, LoRA targets and the steering hook (multimodal checkpoint).
+5. Update `MASTER_AUDIT_AND_TODO.md` statuses for every fixed item (on this branch).
+
+### lab1 state
+
+- Course checkout `/home/vitaly/profanity_research` (corpus v2): do not touch until Dec 4.
+- v3 checkout `/home/vitaly/profanity_research_v3`. Use it with
+  `REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh <cmd>`.
+- The corpus v3 build was started from commit a47efce at about 19:45 (detached, `minorsafe.cli data build
+  --hardware gpu_lab1`). It was still in teacher synthesis at about 23:00. Check it with
+  `… remote.sh exec 'tail -c 600 results/logs/latest.log; ls data/processed'`.
+- The corpus does not depend on the commits after a47efce (they do not touch fingerprinted modules), so the
+  build stays valid. Sync the checkout to the branch head after the build finishes, not during it.
+
+### After the corpus build
+
+1. Record the v3 data digest and fingerprint in `docs/RUNBOOK.md` and the docstring of
+   `tests/unit/test_corpus_fingerprint_lock.py`; check the class balance and the minimal-lexicon leak (0 of 14
+   expected).
+2. Sync lab1 to the branch head, run `remote.sh test-all` (CPU + GPU tests).
+3. Dev canary on all 6 backbones (12 prompts × 7 arms), then the test grid, LoRA seed replicates, Phi-4
+   crosscheck and batch-1 latency (W3), then `judge export-human --n 150` for the author (W4).
+
 ## 1. Decisions (from the author, 2026-11-29)
 
 | Question | Decision |
