@@ -74,6 +74,9 @@ class LoRAResponseMethod(ResponseMethod):
         epochs = int(self.spec.params.get("epochs", 2))
         batch_size = int(self.spec.params.get("batch_size", 4))
         merge_adapter = bool(self.spec.params.get("merge_adapter", True))
+        # Training-seed replicates (init, dropout, shuffling): the seed enters the adapter's identity and the
+        # run id through the method params. The default keeps existing adapters and run ids.
+        train_seed = int(self.spec.params.get("train_seed", 13))
 
         peft_model, rep = train_lora_adapter(
             model=self.model,
@@ -92,6 +95,7 @@ class LoRAResponseMethod(ResponseMethod):
             quant=ctx.quant,
             method_name=self.name,
             data_digest=ctx.data_digest,
+            seed=train_seed,
         )
 
         # Merge adapter into base weights when unquantized so inference adds zero adapter latency.

@@ -181,6 +181,9 @@ class GuardResponseMethod(ResponseMethod):
                 method_name=self.name,
                 data_digest=ctx.data_digest,
                 dev_pairs=ctx.dev_pairs,
+                seed=int(
+                    self.spec.params.get("train_seed", 13)
+                ),  # training-seed replicates; default unchanged
             )
             self.threshold = self._enc_guard.threshold
             self.output_threshold = self._enc_guard.output_threshold

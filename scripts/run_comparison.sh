@@ -5,7 +5,7 @@ set -euo pipefail
 # run one backbone at a time through scripts/run_phase.sh (preflight, GPU log, shard validation).
 #
 # Usage:
-#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency> [profile] [model ...]
+#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed> [profile] [model ...]
 #     dev         12 dev prompts per backbone   -> results/method_comparison_dev_v1   (experiment "pilot")
 #     test        300 test prompts per backbone -> results/method_comparison_test_v1  (experiment "main_grid")
 #     ext         the plan's "if time opens up" arms (SwFC, StMP, encoder MLM substitution) with their own
@@ -13,6 +13,8 @@ set -euo pipefail
 #     crosscheck  re-score every test response with the Phi-4 judge (automated judge-agreement check)
 #     latency     the seven arms at batch size 1 on 32 dev prompts -> results/method_comparison_latency_v1
 #                 (delivered single-request latency; the test blocks measure latency under batch-64 serving)
+#     trainseed   two more LoRA adapters (train_seed 14 and 15; the test grid's adapter uses 13) on the same 300
+#                 test prompts -> results/method_comparison_trainseed_v1 (training-seed variance)
 #   profile defaults to gpu_lab1; models default to qwen25_15b then llama32_1b.
 #   COMPARISON_TAG=v2 selects new output roots (needed after any generation-affecting code change).
 #   COMPARISON_COUNT overrides the prompt count. COMPARISON_SEED (default 0) selects the sampling seed; pair a
@@ -23,11 +25,11 @@ set -euo pipefail
 STAGE="${1:-}"
 case "${STAGE}" in
     dev) PHASE=pilot; COUNT="${COMPARISON_COUNT:-12}" ;;
-    test | ext) PHASE=main; COUNT="${COMPARISON_COUNT:-300}" ;;
+    test | ext | trainseed) PHASE=main; COUNT="${COMPARISON_COUNT:-300}" ;;
     latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     crosscheck) PHASE="" ; COUNT=0 ;;
     *)
-        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency> [profile] [model ...]" >&2
+        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed> [profile] [model ...]" >&2
         exit 1
         ;;
 esac
@@ -52,6 +54,11 @@ comparison_arms() {
       {method: m3_steer_swfc, generators: [${model}], params: {n_calib: 100}},
       {method: m3_steer_stmp, generators: [${model}], params: {n_calib: 100}},
       {method: m1_encoder_guard, generators: [${model}], label: enc_mlm_sub, params: {guard_model: modernbert_base, train_mode: finetuned, placement: output, action: mlm_substitute}}
+    ]"
+    elif [[ "${STAGE}" == "trainseed" ]]; then
+        arms="[
+      {method: m2_lora, generators: [${model}], label: m2_lora_ts14, params: {n_calib: 125, train_seed: 14}},
+      {method: m2_lora, generators: [${model}], label: m2_lora_ts15, params: {n_calib: 125, train_seed: 15}}
     ]"
     else
         arms="[
