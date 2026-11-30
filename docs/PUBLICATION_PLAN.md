@@ -6,7 +6,7 @@ Written Sunday 2026-11-29 on branch `pub/acl2027`. `master` stays the course-pap
 
 Read this first when resuming. Branch `pub/acl2027`; master stays the course-paper version until Dec 4.
 
-### W1 done (each item has its own commit and unit tests; CPU suite 482 passed)
+### W1 done (each item has its own commit and unit tests; CPU suite 487 passed)
 
 | # | Item | Commit |
 |---|---|---|
@@ -24,6 +24,8 @@ Read this first when resuming. Branch `pub/acl2027`; master stays the course-pap
 | 10 | E4 GSM8K parser, strict match, greedy capability, whole replies | b884216 |
 | 11 | E5 label-blind rubric, dialogue for the judge, SARI from M0a, rescaled BERTScore | 0f35dfd |
 | 12 | M-D (3) delivered-text truncation flag | 981340b |
+| 13 | X2 shared artifact store for dual-GPU workers; encoder guard trained once | a6a24c5 |
+| 14 | Training seeds: `train_seed` for LoRA and encoder; `run_comparison.sh trainseed` | 97f8bef |
 
 New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_lora_terminators_real.py`,
 `tests/gpu/test_qwen3guard_scoring.py`, `tests/gpu/test_modernbert_attribution.py`.
@@ -31,13 +33,9 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 ### W1 still open, in order
 
 1. After the v3 grid: `judge agreement` between the old and the label-blind rubric on a sample (W4).
-2. **X2** share the encoder guard across the dual-GPU workers: train it once per (arm, backbone pair) before
-   the workers start, then load the checkpoint in both.
-3. **Training seeds**: a `train_seed` method param for LoRA, StTP calibration order and encoder training,
-   recorded in artifact identity; default unchanged.
-4. **Gemma-3-4B**: add `gemma3_4b` to `configs/hardware/gpu_lab1.yaml` and `configs/models.yaml`, download
+2. **Gemma-3-4B**: add `gemma3_4b` to `configs/hardware/gpu_lab1.yaml` and `configs/models.yaml`, download
    it on lab1, and check layer resolution, LoRA targets and the steering hook (multimodal checkpoint).
-5. Update `MASTER_AUDIT_AND_TODO.md` statuses for every fixed item (on this branch).
+3. Update `MASTER_AUDIT_AND_TODO.md` statuses for every fixed item (on this branch).
 
 ### lab1 state
 
@@ -57,8 +55,9 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
    `tests/unit/test_corpus_fingerprint_lock.py`; check the class balance and the minimal-lexicon leak (0 of 14
    expected).
 2. Sync lab1 to the branch head, run `remote.sh test-all` (CPU + GPU tests).
-3. Dev canary on all 6 backbones (12 prompts × 7 arms), then the test grid, LoRA seed replicates, Phi-4
-   crosscheck and batch-1 latency (W3), then `judge export-human --n 150` for the author (W4).
+3. Dev canary on all 6 backbones (12 prompts × 7 arms), then the test grid, LoRA seed replicates
+   (`run_comparison.sh trainseed`), Phi-4 crosscheck and batch-1 latency (W3), then
+   `judge export-human --n 150` for the author (W4). Use a new `COMPARISON_TAG` (e.g. `v3`) for every v3 root.
 
 ## 1. Decisions (from the author, 2026-11-29)
 
