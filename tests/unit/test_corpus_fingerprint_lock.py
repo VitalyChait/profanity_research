@@ -3,8 +3,9 @@
 Any AST change to the 16 units in ``minorsafe.data.provenance.code_hashes()`` marks the accepted corpus as
 stale. Corpus v2 (the course paper: fingerprint ``dccaea02461ce5b2``, data ``5cce63082590e98d``, code
 ``54179dcdb806b1d0``) was replaced on branch ``pub/acl2027`` by corpus v3, whose code adds per-row sampling
-(R8), stratified family splits (M-D 4) and the within-word obfuscation detector (E3). Its fingerprint and
-data digest are recorded in ``docs/RUNBOOK.md`` once lab1 rebuilds it.
+(R8), stratified family splits (M-D 4) and the within-word obfuscation detector (E3). Corpus v3 was frozen on
+2026-11-29: fingerprint ``db2f806876c296bf``, data ``4cc883e01802a7ad``, code ``0ee2ec40612ad3a1``
+(``docs/RUNBOOK.md``).
 """
 
 from __future__ import annotations

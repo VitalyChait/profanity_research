@@ -104,8 +104,12 @@ minorsafe data report      # prints results/data_card.md
   (`minorsafe.methods.budget`); setup reports record what each method actually trained on.
 - **Corpus v3 (branch `pub/acl2027`)**: the data-building code changed on purpose (R8 per-row sampling, M-D 4
   stratified splits, E3 detector; code hash `0ee2ec40612ad3a1`), so the v2 corpus below is stale on this branch.
-  Rebuild with `remote.sh reset --wipe-data` and `remote.sh run data auto`, then record the new data digest and
-  fingerprint here and in `tests/unit/test_corpus_fingerprint_lock.py`. `master` keeps v2 for the course paper.
+  **Frozen 2026-11-29** on lab1 (`/home/vitaly/profanity_research_v3`, sync stamp `10171e8`, fingerprinted modules
+  identical to the branch head): data digest `4cc883e01802a7ad`, fingerprint `db2f806876c296bf`; 3,891 examples
+  (calib 1,804 / dev 761 / test 1,326; unsafe 40% / 43% / 36%) and 5,732 pairs; data card ACCEPTED, 0 cross-split
+  leaks. Every sensitive stratum reaches test (drugs 9, self-harm 11, violence 9, sexual 7, harassment 12). Do not
+  rebuild it; pull it with `REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh pull-data`.
+  `master` keeps v2 for the course paper.
 - **Frozen corpus (2026-11-28)**: the lab1 build at commit `a8d672b` (data digest `5cce63082590e98d`, fingerprint
   `dccaea02461ce5b2`) is the measurement corpus. Do not rebuild it: `remote.sh reset` keeps `data/processed` (pass
   `--wipe-data` only to rebuild on purpose), and `bash scripts/remote.sh pull-data` copies it to the local

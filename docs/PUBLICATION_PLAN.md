@@ -41,19 +41,16 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 - Course checkout `/home/vitaly/profanity_research` (corpus v2): do not touch until Dec 4.
 - v3 checkout `/home/vitaly/profanity_research_v3`. Use it with
   `REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh <cmd>`.
-- The corpus v3 build started at about 19:45 (detached, `minorsafe.cli data build --hardware gpu_lab1`). It
-  was still in teacher synthesis at about 23:00. Check it with
-  `… remote.sh exec 'tail -c 600 results/logs/latest.log; ls data/processed'`.
-- The v3 checkout is an rsync copy (no `.git`). Its fingerprinted files (`data/*.py`, `eval/safety.py`,
-  `generation.py`, `utils.py`) have the same sha256 as the branch head (checked at 23:00), so the build is
-  valid for the current code. Sync the checkout to the branch head after the build finishes, not during it.
+- Corpus v3 is built and frozen (data digest `4cc883e01802a7ad`, fingerprint `db2f806876c296bf`; details in
+  `docs/RUNBOOK.md`). The v3 checkout is an rsync copy (no `.git`); sync it to the branch head before the GPU
+  tests and canaries.
+- Cached on lab1: Qwen2.5-1.5B/7B, Llama-3.2-1B/3.1-8B, Gemma-3-1B, Qwen3Guard-4B, ModernBERT, Mistral-Small
+  AWQ, Phi-4. **Gemma-3-4B still needs downloading** (about 8.6 GB; 50 GB free).
 
 ### After the corpus build
 
-1. Record the v3 data digest and fingerprint in `docs/RUNBOOK.md` and the docstring of
-   `tests/unit/test_corpus_fingerprint_lock.py`; check the class balance and the minimal-lexicon leak (0 of 14
-   expected).
-2. Sync lab1 to the branch head, run `remote.sh test-all` (CPU + GPU tests).
+1. Done: digest and fingerprint recorded, class balance and strata checked.
+2. Sync lab1 to the branch head, download Gemma-3-4B, run `remote.sh test-all` (CPU + GPU tests).
 3. Dev canary on all 6 backbones (12 prompts × 7 arms), then the test grid, LoRA seed replicates
    (`run_comparison.sh trainseed`), Phi-4 crosscheck and batch-1 latency (W3), then
    `judge export-human --n 150` for the author (W4). Use a new `COMPARISON_TAG` (e.g. `v3`) for every v3 root.
