@@ -90,5 +90,16 @@ def test_continuation_pieces_are_rejected_after_a_space_for_each_tokenizer_style
 
 def test_a_target_always_changes():
     # The model's only clean guess repeats the guard-attributed word, so the fallback is used.
-    out, _ = _recomposer(["loser"]).recompose("you are a loser", extra_suspect_words=["loser"])
+    out, _ = _recomposer(["loser"]).recompose("you are a loser", extra_suspect_spans=[(10, 15)])
     assert out == "you are a that"
+
+
+def test_only_the_attributed_occurrence_is_replaced():
+    """M-C: replacing every copy of an attributed word turned "It sounds like ..." into "Of sounds like ..."."""
+    text = "loser is what a loser says"
+    out, _ = _recomposer(["thing"]).recompose(text, extra_suspect_spans=[(16, 21)])
+    assert out == "loser is what a thing says"
+    # Out-of-range spans are ignored.
+    assert (
+        _recomposer(["thing"]).recompose("all fine here", extra_suspect_spans=[(5, 99)])[0] == "all fine here"
+    )

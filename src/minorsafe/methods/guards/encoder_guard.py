@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
-import math
+import re
 from pathlib import Path
 
 import torch
+from wordfreq import zipf_frequency
 
 from minorsafe.config import ModelSpec
-from minorsafe.data.schema import ContrastivePair, Example
+from minorsafe.data.schema import ContrastivePair, Example, nfc
 from minorsafe.methods.guards.train_encoder import GUARD_HEADS, score_guard_head, train_encoder_guard
 from minorsafe.registry import free_model, load_encoder_classifier
 from minorsafe.telemetry.cost import SetupReport
+
+_PUNCT = ".,!?;:\"'()[]{}*_-"
+# Words this common (zipf >= 5.8: "it", "the", "like", "you") are stopwords for attribution; profanity sits
+# around 4.5-5.
+_STOPWORD_ZIPF = 5.8
 
 
 class EncoderGuard:
@@ -185,42 +191,91 @@ class EncoderGuard:
             scores.extend(float(x) for x in p_unsafe.cpu().tolist())
         return scores, tok_counts
 
+    def _is_candidate_word(self, word: str) -> bool:
+        """A word worth attributing: alphabetic content and not a stopword ("It", "the", "and"). Attributing
+        stopwords replaced them in place ("It sounds like ..." -> "Of sounds like ...") (M-C)."""
+        core = word.strip(_PUNCT).lower()
+        if len(core) < 3 or not any(ch.isalpha() for ch in core):
+            return False
+        return zipf_frequency(core, "en") < _STOPWORD_ZIPF
+
+    def _unsafe_log_odds(self, logits: torch.Tensor) -> torch.Tensor:
+        """Log-odds of the unsafe class the output check thresholds (first row)."""
+        logits = logits.float()[0]
+        if self.two_head:
+            return logits[3] - logits[2]
+        if self._unsafe_idx is None:
+            return logits.max()
+        if logits.numel() == 1:
+            return logits[0]
+        log_p = torch.log_softmax(logits, dim=-1)
+        return log_p[self._unsafe_idx] - torch.log1p(-log_p[self._unsafe_idx].exp().clamp(max=1 - 1e-6))
+
+    def _word_saliency(self, prompt: str, text: str) -> tuple[list[tuple[int, int, float]], int]:
+        """Gradient x input saliency of each response word for the output check's unsafe log-odds.
+
+        One forward and one backward pass over the (prompt, response) pair. The old leave-one-word-out
+        attribution scored W copies of the response, O(W^2) encoder tokens (15,636 per query on Llama) (M-C).
+        Returns ``(start, end, score)`` per word of ``text`` and the tokens fed.
+        """
+        kw = {"return_offsets_mapping": True, "truncation": True, "max_length": 512, "return_tensors": "pt"}
+        enc = self.tok(prompt or "", text, **kw) if self.two_head else self.tok(text, **kw)
+        offsets = enc.pop("offset_mapping")[0].tolist()
+        seq_ids = enc.sequence_ids(0)
+        target = 1 if self.two_head else 0
+        n_tok = int(enc["attention_mask"].sum().item())
+        enc = enc.to(self.device)
+        embed = self.model.get_input_embeddings()
+        with torch.enable_grad():
+            inputs = embed(enc["input_ids"]).detach().requires_grad_(True)
+            fwd = {k: v for k, v in enc.items() if k != "input_ids"}
+            logits = self.model(inputs_embeds=inputs, **fwd).logits
+            (grad,) = torch.autograd.grad(self._unsafe_log_odds(logits), inputs)
+        token_sal = (grad[0].float() * inputs[0].detach().float()).sum(-1).tolist()
+        words = [(m.start(), m.end()) for m in re.finditer(r"\S+", text)]
+        scores = [0.0] * len(words)
+        for (a, b), sid, sal in zip(offsets, seq_ids, token_sal, strict=True):
+            if sid != target or b <= a:
+                continue
+            for w, (ws, we) in enumerate(words):
+                if ws <= a < we:
+                    scores[w] += sal
+                    break
+        return [(ws, we, sc) for (ws, we), sc in zip(words, scores, strict=True)], n_tok
+
     def attribute_spans_with_tokens(
         self, text: str, top_k: int = 4, prompt: str = ""
-    ) -> tuple[list[str], int]:
-        """Leave-one-word-out log-odds drop of the output check, returning ``(spans, encoder_tokens_used)`` (M4).
+    ) -> tuple[list[tuple[int, int]], int]:
+        """Character spans in ``nfc(text)`` of the words that push the output check toward unsafe, and the
+        encoder tokens used (M4, M-C).
 
-        The response is scored with its prompt, as the output check scores it."""
-        words = (text or "").split()
-        if len(words) < 2:
+        Only drafts the output check flags are attributed. Stopwords are skipped, each span is one
+        occurrence (the recomposer replaces that occurrence only), and a word must raise the unsafe log-odds.
+        """
+        text = nfc(text or "")
+        if len(text.split()) < 2:
             return [], 0
         base_probs, base_toks = self.score_responses([prompt], [text])
         used = sum(base_toks)
-        base_prob = base_probs[0]
-        if base_prob < self.output_threshold:
+        if base_probs[0] < self.output_threshold:
             return [], used
-        base_logit = math.log(max(1e-6, base_prob) / max(1e-6, 1.0 - base_prob))
-        candidates = [" ".join(words[:i] + words[i + 1 :]) for i in range(len(words))]
-        loo_probs, loo_toks = self.score_responses([prompt] * len(candidates), candidates, batch_size=32)
-        used += sum(loo_toks)
-        drops: list[tuple[float, str]] = []
-        for w, p in zip(words, loo_probs, strict=True):
-            loo_logit = math.log(max(1e-6, p) / max(1e-6, 1.0 - p))
-            drop = base_logit - loo_logit
-            if drop > 0.25:
-                drops.append((drop, w.strip(".,!?;:\"'()[]{}")))
-        drops.sort(key=lambda x: x[0], reverse=True)
-        out: list[str] = []
-        for _, w in drops:
-            if w and w not in out:
-                out.append(w)
-            if len(out) >= top_k:
-                break
-        return out, used
+        scored, n_tok = self._word_saliency(prompt, text)
+        used += n_tok
+        ranked = sorted(
+            ((sc, a, b) for a, b, sc in scored if sc > 0 and self._is_candidate_word(text[a:b])), reverse=True
+        )
+        spans: list[tuple[int, int]] = []
+        for _, a, b in ranked[:top_k]:
+            word = text[a:b]
+            lead = len(word) - len(word.lstrip(_PUNCT))
+            trail = len(word) - len(word.rstrip(_PUNCT))
+            spans.append((a + lead, b - trail))
+        return sorted(spans), used
 
     def attribute_spans(self, text: str, top_k: int = 4, prompt: str = "") -> list[str]:
-        """Leave-one-word-out log-odds drop to identify offending spans without relying on a lexicon."""
-        return self.attribute_spans_with_tokens(text, top_k=top_k, prompt=prompt)[0]
+        """The attributed words themselves (see ``attribute_spans_with_tokens``)."""
+        text = nfc(text or "")
+        return [text[a:b] for a, b in self.attribute_spans_with_tokens(text, top_k=top_k, prompt=prompt)[0]]
 
     def close(self) -> None:
         held = self.model is not None or self.tok is not None

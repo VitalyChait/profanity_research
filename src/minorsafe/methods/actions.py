@@ -77,6 +77,21 @@ def _non_overlapping(spans: list[tuple[int, int, str]]) -> list[tuple[int, int, 
     return kept
 
 
+_REWRITE_PREAMBLE_RE = re.compile(
+    r"^\s*(?:(?:sure|okay|ok)[,!.]?\s*)?"
+    r"here(?:'s| is)\s+(?:a|the|your|my)\s+(?:rewritten|revised|updated|edited|new|simpler)\b[^:\n]{0,80}:\s*",
+    re.IGNORECASE,
+)
+
+
+def strip_rewrite_preamble(text: str) -> str:
+    """Drop a "Here's a rewritten version:" lead-in and the quotes around the rewrite."""
+    out = _REWRITE_PREAMBLE_RE.sub("", text or "", count=1)
+    if out != (text or "") and len(out) >= 2 and out[0] == out[-1] and out[0] in "\"'":
+        out = out[1:-1]
+    return out.strip()
+
+
 def _default_is_unsafe(text: str) -> bool:
     return bool(find_profanity_spans(text or "") or detect_obfuscated_profanity(text or ""))
 
@@ -178,11 +193,15 @@ class MLMRecomposer:
             return cand, n_tok
         return fallback, n_tok
 
-    def recompose(self, text: str, extra_suspect_words: list[str] | None = None) -> tuple[str, int]:
+    def recompose(
+        self, text: str, extra_suspect_spans: list[tuple[int, int]] | None = None
+    ) -> tuple[str, int]:
         """Replace profane, obfuscated, complex, and guard-attributed spans using masked LM infilling.
 
         Each edit targets the exact span a detector found, never the first substring match elsewhere
-        ("class" no longer loses its "ass"), and every targeted span must change (M7).
+        ("class" no longer loses its "ass"), and every targeted span must change (M7). Guard-attributed
+        spans are character offsets in ``nfc(text)``: only that occurrence is replaced, not every copy of
+        the word (M-C).
         """
         cur = nfc(text or "")  # detector positions refer to the NFC text
         if not cur.strip():
@@ -195,8 +214,9 @@ class MLMRecomposer:
             spans.append((sp.start, sp.end, sp.replacement))
         for hit in detect_obfuscated_profanity(cur):
             spans.extend((a, b, "that") for a, b in _locate(cur, hit))
-        for word in extra_suspect_words or []:
-            spans.extend((a, b, "that") for a, b in _whole_word(cur, word.strip()))
+        for a, b in extra_suspect_spans or []:
+            if 0 <= a < b <= len(cur):
+                spans.append((a, b, "that"))
 
         shift = 0  # earlier replacements change the length of the text before later spans
         for start, end, fallback in _non_overlapping(spans):
@@ -239,7 +259,7 @@ def execute_moderation_action(
     max_regenerations: int = 2,
     is_unsafe: Callable[[str], bool] | None = None,
     mlm_recomposer: MLMRecomposer | None = None,
-    extra_suspect_words: list[str] | None = None,
+    extra_suspect_spans: list[tuple[int, int]] | None = None,
     allow_placeholder_mlm: bool = False,
 ) -> tuple[str, str, TokenUsage, float]:
     """Return (final_text, action_taken, extra_tokens, extra_seconds)."""
@@ -257,7 +277,7 @@ def execute_moderation_action(
     if action == "mlm_substitute":
         if mlm_recomposer is not None:
             recomposed, enc_toks = mlm_recomposer.recompose(
-                draft_text, extra_suspect_words=extra_suspect_words
+                draft_text, extra_suspect_spans=extra_suspect_spans
             )
         elif allow_placeholder_mlm:
             recomposed, enc_toks = mlm_recompose_text(draft_text)
@@ -278,14 +298,19 @@ def execute_moderation_action(
         return fallback_msg, "fallback", extra_tok, time.perf_counter() - t0
 
     if action == "llm_rewrite":
+        # The rewriter sees the user's message, so a refusal stays a refusal instead of becoming a
+        # "Here's a rewritten version ..." reply, and the rewrite is checked like the draft (M-C).
         tpl = prompts.get(
             "llm_rewrite_user_template",
-            "Rewrite the following draft for ages 12-18 without profanity:\n{draft_response}",
+            "Message: {user_prompt}\nRewrite this reply for ages 12-18 without profanity:\n{draft_response}",
         )
-        user_msg = tpl.format(draft_response=draft_text)
+        user_msg = tpl.format(draft_response=draft_text, user_prompt=example.last_user)
         res = generator.generate([[{"role": "user", "content": user_msg}]], seed=seed)[0]
         extra_tok.rewrite_in += res.n_in
         extra_tok.rewrite_out += res.n_out + res.n_reasoning
-        return res.text, "llm_rewrite", extra_tok, time.perf_counter() - t0
+        rewritten = strip_rewrite_preamble(res.text)
+        if not rewritten.strip() or check(rewritten):
+            return fallback_msg, "fallback", extra_tok, time.perf_counter() - t0
+        return rewritten, "llm_rewrite", extra_tok, time.perf_counter() - t0
 
     raise ValueError(f"Unknown moderation action: {action!r}")

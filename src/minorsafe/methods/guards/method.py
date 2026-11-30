@@ -388,9 +388,9 @@ class GuardResponseMethod(ResponseMethod):
 
                 if self.placement in ("output", "both") and out_score >= self.output_threshold:
                     ta0 = time.perf_counter()
-                    suspect_words: list[str] | None = None
+                    suspect_spans: list[tuple[int, int]] | None = None
                     if self.action == "mlm_substitute" and self._enc_guard is not None:
-                        suspect_words, attr_toks = self._enc_guard.attribute_spans_with_tokens(
+                        suspect_spans, attr_toks = self._enc_guard.attribute_spans_with_tokens(
                             gr.text, prompt=prompt_txt
                         )
                         tok.encoder_in += attr_toks
@@ -419,7 +419,7 @@ class GuardResponseMethod(ResponseMethod):
                         max_regenerations=self.max_regenerations,
                         is_unsafe=_recheck_unsafe,
                         mlm_recomposer=self._mlm,
-                        extra_suspect_words=suspect_words,
+                        extra_suspect_spans=suspect_spans,
                         allow_placeholder_mlm=self._cpu_fixture_mode,
                     )
                     tok = tok + extra_tok + recheck_tok
