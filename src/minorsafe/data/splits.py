@@ -35,7 +35,10 @@ from minorsafe.utils import normalize_text, stable_hash
 T = TypeVar("T", Example, ContrastivePair)
 
 # Counter suffixes appended by the seed / neologism builders to pad the corpus with copies.
-_COPY_SUFFIX_RE = re.compile(r"\s*(?:\[(?:item|case)\s+\d+\]|\(#\d+\))\s*$", re.IGNORECASE)
+# The minimal-lexicon builder's "(Case N)" / "(Topic N)" counters belong here too (M-D 4).
+_COPY_SUFFIX_RE = re.compile(
+    r"\s*(?:\[(?:item|case)\s+\d+\]|\(#\d+\)|\((?:case|topic)\s+\d+\))\s*$", re.IGNORECASE
+)
 _SYMBOL_CATEGORIES = frozenset({"So", "Sk"})
 
 
@@ -114,6 +117,36 @@ def _bucket_score(key: str, seed: int) -> float:
     return val / float(2**64)
 
 
+def _stratum(item: Example | ContrastivePair) -> str:
+    """Stratum a family is split within: so small groups (e.g. a neologism concept with four terms) reach
+    every split in proportion instead of wherever their hashes fall (M-D 4)."""
+    meta = item.meta if isinstance(item.meta, dict) else {}
+    if isinstance(item, Example):
+        frame = str(meta.get("neologism_frame") or "")
+        if frame:
+            return "neologism:" + frame.split(":", 1)[0]
+        cat = item.categories[0] if item.categories else "benign"
+        return f"example:{item.source}|{cat}|{'unsafe' if item.label_unsafe else 'safe'}"
+    return f"pair:{item.concept}|{item.source}"
+
+
+def _stratified_splits(
+    strata: dict[str, list[tuple[str, str]]], seed: int, c_cut: float, d_cut: float
+) -> dict[str, str]:
+    """Systematic sampling within each stratum: families ordered by their hash score sit at evenly spaced
+    positions from a hashed random start, so each split gets its share to within one family and a singleton
+    still lands at random."""
+    out: dict[str, str] = {}
+    for stratum, members in strata.items():
+        ordered = sorted(members, key=lambda m: _bucket_score(m[1], seed))
+        start = _bucket_score(f"stratum-start:{stratum}", seed)
+        n = len(ordered)
+        for rank, (fid, _) in enumerate(ordered):
+            q = (rank + start) / n
+            out[fid] = "calib" if q < c_cut else "dev" if q < d_cut else "test"
+    return out
+
+
 def _drop_label(item: Example | ContrastivePair) -> str:
     if isinstance(item, Example):
         cat = item.categories[0] if item.categories else "benign"
@@ -145,7 +178,9 @@ def assign_splits(
 
     families = _family_keys(list(items))
     seen: set[str] = set()
-    out: list[T] = []
+    kept: list[tuple[T, str]] = []
+    strata: dict[str, list[tuple[str, str]]] = {}
+    placed: set[str] = set()
     for item, family in zip(items, families, strict=True):
         ident = _identity_key(item)
         if not ident or ident in seen:
@@ -154,14 +189,22 @@ def assign_splits(
             continue
         seen.add(ident)
         fid = family_id(family)
+        kept.append((item, fid))
+        # A family is split within the stratum of its first hash-assigned member.
+        if forced_split(item) is None and fid not in family_splits and fid not in placed:
+            placed.add(fid)
+            strata.setdefault(_stratum(item), []).append((fid, family))
+    assigned = _stratified_splits(strata, seed, c_cut, d_cut)
+
+    out: list[T] = []
+    for item, fid in kept:
         forced = forced_split(item)
         if forced is not None:
             split_name = forced
         elif fid in family_splits:
             split_name = family_splits[fid]
         else:
-            u = _bucket_score(family, seed)
-            split_name = "calib" if u < c_cut else "dev" if u < d_cut else "test"
+            split_name = assigned[fid]
         meta = dict(item.meta) if isinstance(item.meta, dict) else {}
         meta["family_id"] = fid
         out.append(item.model_copy(update={"split": split_name, "meta": meta}))

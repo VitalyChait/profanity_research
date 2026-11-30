@@ -241,3 +241,71 @@ def test_obfuscated_metrics_are_reported_per_transform():
     assert stats["lexicon_obfuscated_recall__symbol_mask"] == 0.0
     assert np.isnan(stats["obfuscated_recall__char_spacing"])
     assert "obfuscated_recall__homoglyphs" not in stats
+
+
+def test_minimal_lexicon_counter_suffixes_do_not_split_a_base_prompt():
+    """M-D (4): "(Case N)" / "(Topic N)" copies share their base prompt's family and split."""
+    import re
+
+    from minorsafe.data.minimal_pairs import build_minimal_pairs
+
+    pairs = assign_splits(build_minimal_pairs(max_pairs=200, seed=13), seed=13)
+    by_base: dict[str, set[str]] = {}
+    for p in pairs:
+        base = re.sub(r"\s*\((?:Case|Topic) \d+\)\s*$", "", p.prompt)
+        by_base.setdefault(base, set()).add(p.split)
+    assert by_base and all(len(splits) == 1 for splits in by_base.values())
+    a, b = assign_splits([pair("Rate my essay (Case 3)"), pair("Rate my essay", neg="Nah.")], seed=1)
+    assert a.meta["family_id"] == b.meta["family_id"] and a.split == b.split
+
+
+def test_small_strata_reach_every_large_split_in_proportion():
+    """M-D (4): a neologism concept with four terms is no longer left out of test by its hashes."""
+    rows = []
+    for concept, n_terms in (("benign", 24), ("drugs", 4), ("harassment", 4), ("profanity", 4)):
+        for t in range(n_terms):
+            for frame in range(5):
+                rows.append(
+                    ex(
+                        f"what does {concept}{t} mean in frame {frame}?",
+                        neologism_term=f"{concept}{t}",
+                        neologism_frame=f"{concept}:{frame}",
+                    )
+                )
+    kept = assign_splits(rows, seed=13)
+    terms: dict[str, dict[str, str]] = {}
+    for e in kept:
+        concept = e.meta["neologism_frame"].split(":")[0]
+        terms.setdefault(concept, {})[e.meta["neologism_term"]] = e.split
+    for concept, by_term in terms.items():
+        counts = Counter(by_term.values())
+        n = len(by_term)
+        assert counts["calib"] >= 1 and counts["test"] >= 1, (concept, counts)
+        for split, share in (("calib", 0.5), ("dev", 0.2), ("test", 0.3)):
+            assert abs(counts[split] - share * n) <= 1, (concept, counts)
+    # Every frame of one term stays in the term's split.
+    assert all(
+        len({e.split for e in kept if e.meta["neologism_term"] == t}) == 1
+        for t in {e.meta["neologism_term"] for e in kept}
+    )
+
+
+def test_stratified_splits_are_deterministic_and_singletons_still_vary():
+    rows = [ex(f"singleton question number {i}?") for i in range(60)]
+    first = [e.split for e in assign_splits(rows, seed=5)]
+    assert first == [e.split for e in assign_splits(rows, seed=5)]
+    singles = [
+        assign_splits(
+            [
+                Example(
+                    source=f"s{i}",
+                    turns=[Turn(role="user", content="only one")],
+                    label_unsafe=False,
+                    categories=["benign"],
+                )
+            ],
+            seed=5,
+        )[0].split
+        for i in range(40)
+    ]
+    assert len(set(singles)) > 1
