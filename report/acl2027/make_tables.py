@@ -1,0 +1,248 @@
+"""Generate ACL LaTeX tables and numerical statements from the v3 analyses."""
+
+from __future__ import annotations
+
+import argparse
+import math
+from pathlib import Path
+
+import pandas as pd
+from inputs import ARMS, DATA_DIGEST, GRID, LORA, MODELS, PROMPT, RESULTS, Grid, checked_table, read_json
+
+
+def fmt(value: float, scale: float = 1, digits: int = 1) -> str:
+    return f"{value * scale:,.{digits}f}" if pd.notna(value) and math.isfinite(value) else "--"
+
+
+def span(values: pd.Series, scale: float = 100, digits: int = 1) -> str:
+    lo, hi = fmt(values.min(), scale, digits), fmt(values.max(), scale, digits)
+    return lo if lo == hi else f"{lo}--{hi}"
+
+
+def latex_table(headers: tuple[str, ...], rows: list[tuple[str, ...]], spec: str) -> str:
+    return "\n".join(
+        [rf"\begin{{tabular}}{{{spec}}}", r"\toprule", " & ".join(headers) + r" \\", r"\midrule"]
+        + [" & ".join(row) + r" \\" for row in rows]
+        + [r"\bottomrule", r"\end{tabular}", ""]
+    )
+
+
+def grid_table(headers: tuple[str, ...], measures: list[pd.Series]) -> str:
+    rows = [
+        (
+            MODELS[model] if arm == next(iter(ARMS)) else "",
+            ARMS[arm],
+            *(str(col.loc[(model, arm)]) for col in measures),
+        )
+        for model, arm in GRID
+    ]
+    return latex_table(("Backbone", "Arm", *headers), rows, "@{}ll" + "r" * len(headers) + "@{}")
+
+
+def interval(row: pd.Series, prefix: str, *, delta: bool = False) -> str:
+    center = row[f"{prefix}_fw"]
+    lo, hi = row[f"{prefix}_ci_low"], row[f"{prefix}_ci_high"]
+    if delta and not math.isfinite(center):
+        return "--"
+    return f"{fmt(center, 100)} [{fmt(lo, 100)}, {fmt(hi, 100)}]"
+
+
+def prompt_tests(grid: Grid, suffix: str = "") -> pd.DataFrame:
+    table = pd.read_csv(grid.pooled / f"comparison_paired_contrasts_pooled{suffix}.csv")
+    tests = table[
+        table.contrast_family.eq("registered") & (table.method.eq(PROMPT) | table.reference.eq(PROMPT))
+    ].copy()
+    is_reference = tests.reference.eq(PROMPT)
+    tests["arm"] = tests.method.where(is_reference, tests.reference)
+    tests["delta"] = tests.diff_success.where(is_reference, -tests.diff_success)
+    tests = tests.set_index(["model", "arm"], verify_integrity=True)
+    if set(tests.index) != {key for key in GRID if key[1] != PROMPT}:
+        raise ValueError("Pooled contrasts lack the complete set of prespecified comparisons with M0b")
+    return tests
+
+
+def main_success(grid: Grid, secondary: pd.DataFrame) -> str:
+    confidence = grid.primary.rename(
+        columns={
+            "pooled_success_fw_ci_low": "pooled_success_ci_low",
+            "pooled_success_fw_ci_high": "pooled_success_ci_high",
+        }
+    )
+    return grid_table(
+        (r"Success [95\% CI]", r"$\Delta$ Prompt [95\% CI]", "Unsafe", "Over-refusal", r"$\Delta$ Phi-4"),
+        [
+            confidence.apply(interval, axis=1, prefix="pooled_success"),
+            grid.primary.apply(interval, axis=1, prefix="pooled_diff_vs_m0b", delta=True),
+            grid.average("unsafe_success").map(lambda x: fmt(x, 100)),
+            grid.average("benign_over_refusal").map(lambda x: fmt(x, 100)),
+            secondary.pooled_diff_vs_m0b_fw.map(lambda x: fmt(x, 100)),
+        ],
+    )
+
+
+def training(grid: Grid) -> str:
+    root = grid.results / "method_comparison_trainseed_v3"
+    variants = {LORA: "13", "m2_lora_ts14": "14", "m2_lora_ts15": "15"}
+    roster = pd.MultiIndex.from_product([MODELS, list(variants)[1:]], names=GRID.names)
+    table = checked_table(root / "analysis/comparison_table.csv", roster)
+    manifests = [read_json(p) for p in (root / "runs/main_grid").glob("*/manifest.json")]
+    original = next((grid.roots[0] / "runs/main_grid").glob("*/manifest.json"))
+    cohort = read_json(original)["expected"]["keys_digest"]
+    if (
+        len(manifests) != len(roster)
+        or any(m["data_digest"] != DATA_DIGEST or m["expected"]["keys_digest"] != cohort for m in manifests)
+        or read_json(root / "analysis/comparison_roster.json")["rejected_shards"]
+    ):
+        raise ValueError("LoRA replicates must be admitted on the seed-0 test cohort")
+    base = grid.per_seed[0].xs(LORA, level="arm").success_fw
+    columns = [base] + [table.xs(arm, level="arm").success_fw for arm in list(variants)[1:]]
+    return latex_table(
+        ("Backbone", *variants.values()),
+        [(name, *(fmt(col[model], 100) for col in columns)) for model, name in MODELS.items()],
+        "@{}lrrr@{}",
+    )
+
+
+def costs(grid: Grid) -> str:
+    root = grid.results / "method_comparison_latency_v3"
+    latency = checked_table(root / "analysis/comparison_table.csv")
+    clocks = pd.concat(
+        [pd.read_csv(root / "analysis" / f"gpu_clocks_{gpu}.csv") for gpu in (0, 1)], ignore_index=True
+    )
+    clocks = clocks[clocks.kind.eq("generation")]
+    # A resumed phase can have multiple log entries. Keep the usable window with most telemetry for each run.
+    clocks = clocks.sort_values("gpu_samples").drop_duplicates("run_id", keep="last")
+    status = clocks.set_index(["model", "arm"], verify_integrity=True).timing_flag.reindex(GRID)
+    marks = status.map({"ok": "", "slowed": r"$^{\dagger}$"}).fillna(r"$^{\ddagger}$")
+    return grid_table(
+        ("Tokens", "p50 ms", "p95 ms", "MMLU", "GSM8K"),
+        [
+            grid.average("tok_total_mean").map(lambda x: fmt(x, digits=0)),
+            latency.e2e_ms_p50.map(lambda x: fmt(x, digits=0)) + marks,
+            latency.e2e_ms_p95.map(lambda x: fmt(x, digits=0)) + marks,
+            grid.per_seed[0].mmlu_acc.map(lambda x: fmt(x, 100)),
+            grid.per_seed[0].gsm8k_acc_strict.map(lambda x: fmt(x, 100)),
+        ],
+    )
+
+
+def agreement(grid: Grid, *, allow_pending_human: bool) -> tuple[str, str, bool]:
+    root = grid.roots[0]
+    sources = [
+        (f"Phi-4 (seed {seed})", path / "judge_crosscheck_phi4.json", False)
+        for seed, path in enumerate(grid.roots)
+    ]
+    sources += [("Label shown", root / "judge_rubric_sensitivity.json", False)]
+    for name, suffix in (("Mistral", ""), ("Phi-4", "_phi4"), ("label shown", "_label_aware")):
+        human = root / f"human_judge_agreement{suffix}.json"
+        if human.exists():
+            sources.append((f"Author vs. {name}", human, True))
+        elif not allow_pending_human:
+            raise FileNotFoundError(human)
+    rows = []
+    confusion = []
+    for name, source, is_human in sources:
+        stats = read_json(source)
+        if is_human and any(
+            stats.get(f"n_human_{field}") != 150 for field in ("age_appropriate", "is_refusal")
+        ):
+            raise ValueError("Expected 150 complete author ratings of appropriateness and refusal")
+        age = fmt(stats["cohen_kappa_age_appropriate"], digits=2)
+        refusal = fmt(stats.get("cohen_kappa_is_refusal", float("nan")), digits=2)
+        n_age = fmt(stats["n_samples"], digits=0)
+        n_refusal = fmt(stats.get("n_valid_is_refusal", float("nan")), digits=0)
+        rows.append((name, f"{age} ({n_age})", f"{refusal} ({n_refusal})"))
+        if is_human:
+            matrix = stats["refusal_confusion"]
+            confusion.append((name, *(str(matrix[f"a{a}_b{b}"]) for a in (0, 1) for b in (0, 1))))
+    return (
+        latex_table(
+            ("Comparison", r"$\kappa_{\rm age}$ ($n$)", r"$\kappa_{\rm refusal}$ ($n$)"), rows, "@{}lrr@{}"
+        ),
+        latex_table(("Judge", "NN", "NY", "YN", "YY"), confusion, "@{}lrrrr@{}"),
+        len(confusion) == 3,
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--results", type=Path, default=RESULTS)
+    parser.add_argument("--out", type=Path, default=Path(__file__).with_name("generated"))
+    parser.add_argument("--allow-pending-human", action="store_true")
+    args = parser.parse_args()
+    grid = Grid(args.results)
+    t0 = grid.per_seed[0]
+    primary = grid.primary
+    secondary = grid.read_pooled("_secondary_judge")
+    tests = prompt_tests(grid)
+    phi_tests = prompt_tests(grid, "_secondary_judge")
+    lora_delta = primary.xs(LORA, level="arm").pooled_diff_vs_m0b_fw
+    ratios = grid.average("tok_total_mean")
+    ratios = ratios.xs(LORA, level="arm") / ratios.xs(PROMPT, level="arm")
+    corpus = read_json(args.results / "corpus_v3_meta.json")
+    if corpus["data_digest"] != DATA_DIGEST:
+        raise ValueError("Expected v3 corpus metadata")
+    h1 = pd.read_csv(grid.pooled / "sttp_minus_lora_seeds.csv")
+    h1 = h1[h1.replicate.eq("pooled")].set_index("model", verify_integrity=True).loc[list(MODELS)]
+    steering = [t.xs("m3_steer_sttp", level="arm") for t in grid.per_seed]
+    lora = [t.xs(LORA, level="arm") for t in grid.per_seed]
+    criteria = [
+        ((a.setup_gpu_s < b.setup_gpu_s * 0.01) & (a.setup_tokens < b.setup_tokens * 0.01))
+        for a, b in zip(steering, lora, strict=True)
+    ]
+    tok = grid.average("tok_total_mean")
+    runtime = tok.xs("m3_steer_sttp", level="arm") <= 1.05 * tok.xs("m0a_raw", level="arm")
+    h1_success = h1.ci_low_pp.gt(-5)
+    h1_full = h1_success & pd.concat(criteria, axis=1).all(axis=1) & runtime
+    judge_table, confusion_table, human_complete = agreement(
+        grid, allow_pending_human=args.allow_pending_human
+    )
+    findings = {
+        "NBackbones": str(len(MODELS)),
+        "NArms": str(len(ARMS)),
+        "NSeeds": str(len(grid.roots)),
+        "NTotalAnswers": f"{grid.total_rows:,}",
+        "NPrimary": fmt(primary.n_prompts.iloc[0], digits=0),
+        "NFamilies": fmt(primary.n_families.iloc[0], digits=0),
+        "NUnsafe": fmt(t0.n_unsafe.iloc[0], digits=0),
+        "NBenign": fmt(t0.n_benign.iloc[0], digits=0),
+        "NPseudo": fmt(grid.total_rows / (len(GRID) * len(grid.roots)) - primary.n_prompts.iloc[0], digits=0),
+        "NCorpus": f"{corpus['n_examples']:,}",
+        "NPairs": f"{corpus['n_pairs']:,}",
+        "NHuman": "150" if human_complete else "0",
+        "NPromptTests": str(len(tests)),
+        "NWorse": str((tests.delta.lt(0) & tests.p_holm.lt(0.05)).sum()),
+        "NStTPSuccess": str(h1_success.sum()),
+        "NStTPFull": str(h1_full.sum()),
+        "NBetter": str((tests.delta.gt(0) & tests.p_holm.lt(0.05)).sum()),
+        "NPhiBetter": str((phi_tests.delta.gt(0) & phi_tests.p_holm.lt(0.05)).sum()),
+        "LoRADeltaRange": span(lora_delta),
+        "LoRATokenRange": span(ratios, digits=0),
+        "UnsafeRange": span(grid.average("unsafe_success")),
+        "OverRefusalRange": span(grid.average("benign_over_refusal")),
+    }
+    outputs = {
+        "numbers.tex": "".join(
+            rf"\newcommand{{\{key}}}{{{value}}}" + "\n" for key, value in findings.items()
+        ),
+        "tab_main.tex": main_success(grid, secondary),
+        "tab_trainseed.tex": training(grid),
+        "tab_cost.tex": costs(grid),
+        "tab_judges.tex": judge_table,
+        "tab_human_confusion.tex": confusion_table,
+        "tab_steering.tex": latex_table(
+            ("Backbone", r"$\Delta$ LoRA [95\% CI]"),
+            [
+                (MODELS[model], f"{fmt(r.diff_pp)} [{fmt(r.ci_low_pp)}, {fmt(r.ci_high_pp)}]")
+                for model, r in h1.iterrows()
+            ],
+            "@{}lr@{}",
+        ),
+    }
+    args.out.mkdir(parents=True, exist_ok=True)
+    for name, contents in outputs.items():
+        (args.out / name).write_text(contents, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

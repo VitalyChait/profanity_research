@@ -60,6 +60,10 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
   COMPARISON_MODELS=qwen25_15b,llama32_1b,gemma3_1b,qwen25_7b,llama31_8b,gemma3_4b bash scripts/remote.sh run
   comparison_dev gpu_lab1 --detach`.
 
+### Publication execution log
+
+- **ACL working draft checked.** The anonymous ACL source, table and figure generators, and checklist are in `report/acl2027/`. The draft compiles without results and the report inputs require the v3 roster. The named lab1 sequence validates the canary before syncing and starting the test pairs.
+
 ### After the corpus build
 
 1. Done: digest and fingerprint recorded, class balance and strata checked.
