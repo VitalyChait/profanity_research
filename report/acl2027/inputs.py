@@ -47,7 +47,7 @@ class Grid:
         self.per_seed = []
         self.total_rows = 0
         evaluator = set()
-        key_digests = set()
+        prompt_digests = set()
         for seed, root in enumerate(self.roots):
             analysis = root / "analysis"
             roster = read_json(analysis / "comparison_roster.json")
@@ -71,15 +71,18 @@ class Grid:
                 or any(
                     m["data_digest"] != DATA_DIGEST
                     or m["identity"]["seeds"] != [seed]
-                    or len(m["identity"]["example_ids"]) != 300
+                    or m["expected"]["n"] != 300
+                    or not isinstance(m.get("eval_ids_digest"), str)
+                    or not m["eval_ids_digest"]
                     for m in manifests
                 )
             ):
                 raise ValueError(f"{root} lacks the expected {len(GRID)} seed-{seed} manifests")
-            key_digests.update(tuple(sorted(m["identity"]["example_ids"])) for m in manifests)
+            # The run identity hashes (example, seed) pairs. Compare the prompt-only digest here.
+            prompt_digests.update(m["eval_ids_digest"] for m in manifests)
             self.total_rows += sum(m["expected"]["n"] for m in manifests)
             self.per_seed.append(checked_table(analysis / "comparison_table.csv"))
-        if len(evaluator) != 1 or len(key_digests) != 1:
+        if len(evaluator) != 1 or len(prompt_digests) != 1:
             raise ValueError("The three seeds must share the evaluator and prompt roster")
         self.primary = self.read_pooled()
         if (
