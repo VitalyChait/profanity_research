@@ -102,7 +102,10 @@ if command -v git >/dev/null 2>&1 && [[ -d "${REPO_ROOT}/.git" ]]; then
 fi
 
 CLI_OVERRIDES=()
-for _var in REQUIRE_EXCLUSIVE MAX_IDLE_GPU_MEM_MB MAX_IDLE_GPU_UTIL_PCT REMOTE_PROFILE VPN_CHECK_TIMEOUT COMPARISON_GPUS MINORSAFE_GPU_LOCK_DIR; do
+# REMOTE_DIR lets a second checkout (e.g. a publication branch) live beside the main one; the path and marker
+# guards below still apply to it.
+for _var in REQUIRE_EXCLUSIVE MAX_IDLE_GPU_MEM_MB MAX_IDLE_GPU_UTIL_PCT REMOTE_PROFILE VPN_CHECK_TIMEOUT COMPARISON_GPUS \
+    COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED MINORSAFE_GPU_LOCK_DIR REMOTE_DIR; do
     if [[ -n "${!_var+set}" ]]; then
         CLI_OVERRIDES+=("${_var}=${!_var}")
     fi

@@ -204,6 +204,20 @@ def test_command_line_run_settings_override_the_env_file(tmp_path: Path):
     assert "MINORSAFE_ALLOW_BUSY=1" in r.stdout
     assert "REQUIRE_EXCLUSIVE=0 from the command line" in r.stderr
 
+    # A second checkout beside the main one (M-D 5): REMOTE_DIR and the comparison settings win over the file,
+    # and the folder guards still apply to the override.
+    r = _remote_sh(
+        tmp_path,
+        "sync",
+        remote_dir="/home/tester/profanity_research",
+        extra_env={"REMOTE_DIR": "/home/tester/profanity_research_v3", "COMPARISON_TAG": "v3"},
+    )
+    assert r.returncode == 0, r.stderr
+    assert "tester@host.invalid:/home/tester/profanity_research_v3/" in r.stdout
+    assert "COMPARISON_TAG=v3 from the command line" in r.stderr
+    r = _remote_sh(tmp_path, "sync", extra_env={"REMOTE_DIR": "/home/tester"})
+    assert r.returncode == 1 and "REMOTE_DIR" in r.stderr and "rsync" not in r.stdout
+
     # Host and credentials are never taken from the caller's environment.
     r = _remote_sh(tmp_path, "sync", extra_env={"REMOTE_HOST": "elsewhere.invalid"})
     assert "tester@host.invalid" in r.stdout and "elsewhere.invalid" not in r.stdout
