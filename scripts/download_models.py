@@ -221,6 +221,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Verify HuggingFace read authorization for all gated models without downloading weights",
     )
     parser.add_argument(
+        "--only",
+        default=None,
+        help="Comma-separated model aliases: download or check only these of the profile's models "
+        "(e.g. a newly added backbone) instead of all of them.",
+    )
+    parser.add_argument(
         "--cache-dir",
         default=None,
         help="HF *hub* cache to download into (default: $HF_HUB_CACHE, i.e. $HF_HOME/hub, which is where "
@@ -235,6 +241,14 @@ def main() -> int:
     profile = resolve_profile_name(args.profile)
     entries = collect_profile_models(profile)
     datasets = collect_profile_datasets(profile)
+    if args.only:
+        wanted = {a.strip() for a in args.only.split(",") if a.strip()}
+        unknown = wanted - {alias for alias, _, _ in entries}
+        if unknown:
+            print(f"--only names models outside profile '{profile}': {sorted(unknown)}", file=sys.stderr)
+            return 2
+        entries = [e for e in entries if e[0] in wanted]
+        datasets = []
     print(f"Profile '{profile}' requires {len(entries)} model(s):")
     for alias, hf_id, gated in entries:
         gate_tag = " [GATED]" if gated else ""

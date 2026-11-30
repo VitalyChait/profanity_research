@@ -283,3 +283,21 @@ def test_pull_data_copies_the_remote_corpus_locally(tmp_path: Path):
     assert r.returncode == 0, r.stderr
     assert "rsync" in r.stdout and "/home/tester/profanity_research/data/processed/" in r.stdout
     assert "--delete" not in r.stdout
+
+
+def test_remote_download_stages_the_token_and_rejects_unsafe_aliases():
+    import os
+    import subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    src = (root / "scripts" / "remote.sh").read_text()
+    block = src[src.index("    download)") : src.index(";;", src.index("    download)"))]
+    assert "stage_remote_hf_token" in block and "--only" in block
+    res = subprocess.run(
+        ["bash", str(root / "scripts" / "remote.sh"), "download", "gpu_lab1", "gemma3_4b;rm -rf ~"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "DRY_RUN": "1"},
+    )
+    assert res.returncode == 2 and "Usage" in res.stderr

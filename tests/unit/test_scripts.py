@@ -523,3 +523,22 @@ def test_lab1_to_lab2_copies_server_to_server_and_verifies(tmp_path: Path):
         r = run("lab1-to-lab2", bad)
         assert r.returncode == 1 and "relative path under the lab1 home" in r.stderr, bad
     assert run("--host", "lab2", "lab1-to-lab2", "x").returncode == 1
+
+
+def test_download_models_only_selects_named_aliases(capsys):
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    import download_models
+
+    argv = sys.argv
+    try:
+        sys.argv = ["download_models.py", "--profile", "gpu_lab1", "--only", "gemma3_4b", "--dry-run"]
+        assert download_models.main() == 0
+        out = capsys.readouterr().out
+        assert "requires 1 model(s)" in out and "google/gemma-3-4b-it" in out and "dataset" not in out
+        sys.argv = ["download_models.py", "--profile", "gpu_lab1", "--only", "not_a_model", "--dry-run"]
+        assert download_models.main() == 2
+    finally:
+        sys.argv = argv

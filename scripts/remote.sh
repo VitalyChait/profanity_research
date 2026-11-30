@@ -13,6 +13,7 @@ set -euo pipefail
 #                                --delete, so REMOTE_DIR must be a dedicated project folder (marker guard, O2)
 #   setup                        Sync repo, bootstrap .venv + GPU deps, and run remote preflight
 #   preflight [profile]          Run `minorsafe preflight` on the remote host
+#   download [profile] [a,b]     Download the profile's models (or only aliases a,b) with the staged HF token
 #   test-all [profile] [flags]   Sync and execute full local/GPU verification suite (`run_all_tests.sh`)
 #   autopilot [profile] [flags]  Sync, validate setup/preflight/HF gates, then launch full unattended sequence in background
 #   run <phase> [profile] [--detach] [--no-sync]
@@ -75,7 +76,7 @@ esac
 
 SUBCMD="${1:-}"
 if [[ -z "${SUBCMD}" ]]; then
-    echo "Usage: bash scripts/remote.sh [--host lab1|lab2] {check|setup-ssh-key|sync|setup|preflight|run|status|logs|pull|pull-artifacts|pull-data|archive-to-lab2|lab1-to-lab2} ..." >&2
+    echo "Usage: bash scripts/remote.sh [--host lab1|lab2] {check|setup-ssh-key|sync|setup|preflight|check-gates|download|run|status|logs|pull|pull-artifacts|pull-data|archive-to-lab2|lab1-to-lab2} ..." >&2
     exit 1
 fi
 shift
@@ -558,6 +559,21 @@ EOF
         stage_remote_hf_token
         ENV_PRE="$(remote_env_prefix "${PROF}")"
         run_ssh "${ENV_PRE} cd '${REMOTE_DIR}' && .venv/bin/python scripts/download_models.py --profile '${PROF}' --check-gates"
+        ;;
+
+    download)
+        # Download one profile's models with the staged HF token, e.g. a newly added backbone:
+        #   bash scripts/remote.sh download gpu_lab1 gemma3_4b[,other_alias]
+        PROF="${1:-${REMOTE_PROFILE}}"
+        ONLY="${2:-}"
+        if [[ -n "${ONLY}" && ! "${ONLY}" =~ ^[a-z0-9_,]+$ ]]; then
+            echo "Usage: bash scripts/remote.sh download [profile] [alias,alias]" >&2
+            exit 2
+        fi
+        run_rsync_push
+        stage_remote_hf_token
+        ENV_PRE="$(remote_env_prefix "${PROF}")"
+        run_ssh "${ENV_PRE} cd '${REMOTE_DIR}' && .venv/bin/python scripts/download_models.py --profile '${PROF}'${ONLY:+ --only '${ONLY}'}"
         ;;
 
     run)
