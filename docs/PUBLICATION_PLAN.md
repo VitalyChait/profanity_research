@@ -63,6 +63,7 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 
 ### Publication execution log
 
+- **Test seed 2 admitted.** 2026-11-30 16:30 EST. Validated 42 shards and 300 prompt responses per shard in the v3s2 root.
 - **Test seed 1 admitted.** 2026-11-30 14:16 EST. Validated 42 shards and 300 prompt responses per shard in the v3s1 root.
 - **Test seed 0 admitted.** 2026-11-30 01:25 EST. Validated 42 shards and 300 prompt responses per shard in the v3 root.
 - **Dev canary passed.** 2026-11-29 22:36 EST. 42 admitted matched shards, 12 replies per shard, one shared encoder checkpoint and no tracebacks. Maximum rates across arms were empty 0.0%, truncation 100.0%, parse_failure 0.0%.
