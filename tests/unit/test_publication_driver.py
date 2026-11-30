@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("use_deployed", [False, True])
+def test_lab1_driver_can_resume_without_syncing(tmp_path, use_deployed):
+    source = Path(__file__).resolve().parents[2] / "report/acl2027/run_lab1.sh"
+    driver = tmp_path / "report/acl2027/run_lab1.sh"
+    driver.parent.mkdir(parents=True)
+    shutil.copy2(source, driver)
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    git = bin_dir / "git"
+    git.write_text("#!/bin/sh\nprintf '%s\\n' pub/acl2027\n")
+    git.chmod(0o700)
+    remote = tmp_path / "scripts/remote.sh"
+    remote.parent.mkdir()
+    remote.write_text(
+        """#!/bin/bash
+printf '%s\\n' "$*" >> mock-remote.log
+case "$*" in
+    *ms_project_pids*) exit 0 ;;
+    *verify_stage.py*) exit 31 ;;
+    *comparison_test*) exit 32 ;;
+    *) exit 33 ;;
+esac
+"""
+    )
+    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
+    args = ["--use-deployed"] if use_deployed else []
+
+    result = subprocess.run(
+        ["bash", str(driver), *args], env=env, cwd=tmp_path, text=True, capture_output=True
+    )
+
+    calls = (tmp_path / "mock-remote.log").read_text()
+    assert "ms_project_pids" in calls
+    if use_deployed:
+        assert result.returncode == 32
+        assert "comparison_dev_detached.log" not in calls
+        assert " sync" not in calls
+        assert calls.index("verify_stage.py test v3") < calls.index(
+            "run comparison_test gpu_lab1 --detach --no-sync"
+        )
+    else:
+        assert result.returncode != 0
+        assert "comparison_dev_detached.log" in calls
+        assert "run comparison_test" not in calls

@@ -19,6 +19,8 @@ Copy the official ACL files **acl.sty** and **acl_natbib.bst** into this directo
 
 The launch sequence, frozen home directory and status ledger are in [the publication plan](../../docs/PUBLICATION_PLAN.md). **run_lab1.sh** monitors the already launched dev canary, syncs the idle v3 checkout after validating the canary, and runs the documented stages one at a time. It logs and commits milestones on **pub/acl2027**. The output files include raw model responses and a private annotation key under the ignored results directory.
 
+After the canary is validated and the intended v3 revision is deployed, `bash report/acl2027/run_lab1.sh --use-deployed` resumes the remaining stages using that checkout.
+
 The author rates **results/method_comparison_test_v3/human_eval_150.csv** using the instructions in Appendix B and saves the completed sheet as **human_eval_150_labeled.csv** beside it. Run the agreement stage from the local repository root after the read-only rating file is saved:
 
 ~~~bash

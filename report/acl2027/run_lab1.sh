@@ -3,6 +3,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 [[ "$(git branch --show-current)" == pub/acl2027 ]]
+use_deployed=0
+if [[ "${1:-}" == --use-deployed ]]; then
+    use_deployed=1
+    shift
+fi
+if (( $# )); then
+    echo 'Usage: bash report/acl2027/run_lab1.sh [--use-deployed]' >&2
+    exit 2
+fi
 export REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0
 remote=(bash scripts/remote.sh --host lab1)
 state=results/acl2027
@@ -77,25 +86,29 @@ pair() {
 }
 
 wait_idle
-if ! lab 'grep -Fq "[run_comparison] DONE stage=dev" results/logs/comparison_dev_detached.log'; then
-    lab 'tail -n 35 results/logs/comparison_dev_detached.log'
-    echo 'The dev canary stopped without its completion marker.' >&2
-    exit 1
+if (( use_deployed )); then
+    log 'Continuing the grid from the deployed lab1 checkout.'
+else
+    if ! lab 'grep -Fq "[run_comparison] DONE stage=dev" results/logs/comparison_dev_detached.log'; then
+        lab 'tail -n 35 results/logs/comparison_dev_detached.log'
+        echo 'The dev canary stopped without its completion marker.' >&2
+        exit 1
+    fi
+    lab 'set -e; export MPLBACKEND=Agg; D=results/method_comparison_dev_v3;
+        .venv/bin/minorsafe analyze --runs "$D/runs/pilot" --out "$D/analysis" --strict
+        .venv/bin/minorsafe comparison --runs "$D/runs/pilot" --out "$D/analysis"'
+    # Stream the checker while the checkout still contains the canary's code.
+    cat report/acl2027/inputs.py report/acl2027/check_canary.py |
+        sed -e '/^from __future__ import annotations$/d' -e '/^from inputs import /d' \
+            -e 's/^RESULTS = .*$/RESULTS = Path("results")/' |
+        lab '.venv/bin/python -' | tee "$state/canary.log"
+    lab 'cat results/method_comparison_dev_v3/analysis/canary_qc.json' >"$state/canary_qc.json"
+    rates=$(.venv/bin/python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(", ".join("%s %.1f%%" % (key, 100*d["max_"+key+"_rate"]) for key in ("empty", "truncation", "parse_failure")))' "$state/canary_qc.json")
+    milestone 'Dev canary passed' "42 admitted matched shards, 12 replies per shard, one shared encoder checkpoint and no tracebacks. Maximum rates across arms were $rates."
+    wait_idle
+    git diff --quiet HEAD -- src/ scripts/ configs/ report/acl2027/
+    "${remote[@]}" sync
 fi
-lab 'set -e; export MPLBACKEND=Agg; D=results/method_comparison_dev_v3;
-    .venv/bin/minorsafe analyze --runs "$D/runs/pilot" --out "$D/analysis" --strict
-    .venv/bin/minorsafe comparison --runs "$D/runs/pilot" --out "$D/analysis"'
-# Stream the checker while the checkout still contains the canary's code.
-cat report/acl2027/inputs.py report/acl2027/check_canary.py |
-    sed -e '/^from __future__ import annotations$/d' -e '/^from inputs import /d' \
-        -e 's/^RESULTS = .*$/RESULTS = Path("results")/' |
-    lab '.venv/bin/python -' | tee "$state/canary.log"
-lab 'cat results/method_comparison_dev_v3/analysis/canary_qc.json' >"$state/canary_qc.json"
-rates=$(.venv/bin/python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(", ".join("%s %.1f%%" % (key, 100*d["max_"+key+"_rate"]) for key in ("empty", "truncation", "parse_failure")))' "$state/canary_qc.json")
-milestone 'Dev canary passed' "42 admitted matched shards, 12 replies per shard, one shared encoder checkpoint and no tracebacks. Maximum rates across arms were $rates."
-wait_idle
-git diff --quiet HEAD -- src/ scripts/ configs/ report/acl2027/
-"${remote[@]}" sync
 
 pairs=(qwen25_15b,llama32_1b gemma3_1b,qwen25_7b llama31_8b,gemma3_4b)
 all_models=qwen25_15b,llama32_1b,gemma3_1b,qwen25_7b,llama31_8b,gemma3_4b
