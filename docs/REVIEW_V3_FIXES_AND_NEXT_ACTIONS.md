@@ -9,7 +9,8 @@ The live status of the experiments is kept in `docs/PUBLICATION_PLAN.md` §0. Th
 1. Read §1 (goals) and §2 (map) once.
 2. Check §3 (state) against the live state before acting. The commands are in §3.
 3. Follow §7 (rules) at all times. Several rules exist because a mistake there is expensive or irreversible.
-4. Take the next open item in §6, in order. Items marked **[author]** need the human author. Items marked **[decision]** need the author's approval first; until then, don't start them.
+4. For timing, see `docs/FEASIBILITY_ONE_WEEK_2026-11-30.md`: measured lab speed and the likelihood of each milestone within a week, as of 2026-11-30 01:05 EST.
+5. Take the next open item in §6, in order. Items marked **[author]** need the human author. Items marked **[decision]** need the author's approval first; until then, don't start them.
 
 ## 1. The project in one page
 
