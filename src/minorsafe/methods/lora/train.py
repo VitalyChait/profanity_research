@@ -47,14 +47,66 @@ class _MaskedSFTDataset(Dataset):
         return self.items[idx]
 
 
+_USER_SENTINEL = "\u2063MINORSAFE_USER\u2063"
+_REPLY_SENTINEL = "\u2063MINORSAFE_REPLY\u2063"
+# Shortest completion kept when a long prompt leaves little room under max_seq_len.
+_MIN_COMPLETION_TOKENS = 16
+
+
+def stop_token_ids(model, tokenizer) -> set[int]:
+    """Tokens that end generation: the model's generation-config EOS ids plus the tokenizer's EOS."""
+    ids: set[int] = set()
+    gc = getattr(model, "generation_config", None)
+    eos = getattr(gc, "eos_token_id", None) if gc is not None else None
+    if isinstance(eos, int):
+        ids.add(eos)
+    elif isinstance(eos, (list, tuple)):
+        ids.update(int(x) for x in eos)
+    if getattr(tokenizer, "eos_token_id", None) is not None:
+        ids.add(int(tokenizer.eos_token_id))
+    return ids
+
+
+def turn_terminator_id(
+    tokenizer, gen_spec: ModelSpec | None = None, stop_ids: set[int] | None = None
+) -> int | None:
+    """Token that closes an assistant turn in the model's chat template (M-D 1).
+
+    Gemma ends a turn with ``<end_of_turn>``, not with its ``<eos>``; Llama 3 uses ``<|eot_id|>`` and Qwen
+    ``<|im_end|>``. The first token after the reply in a rendered two-turn chat is that terminator. It falls
+    back to EOS without a chat template, when the template does not render both turns in order, or when the
+    token is not one of ``stop_ids`` (generation would not stop on it).
+    """
+    eos_id = getattr(tokenizer, "eos_token_id", None)
+    if not getattr(tokenizer, "chat_template", None) or (gen_spec is not None and not gen_spec.chat_template):
+        return eos_id
+    msgs = [{"role": "user", "content": _USER_SENTINEL}, {"role": "assistant", "content": _REPLY_SENTINEL}]
+    try:
+        text = tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=False)
+    except Exception:
+        return eos_id
+    if not isinstance(text, str) or not 0 <= text.find(_USER_SENTINEL) < text.find(_REPLY_SENTINEL):
+        return eos_id
+    suffix = text.split(_REPLY_SENTINEL, 1)[1].lstrip()
+    ids = list(tokenizer(suffix, add_special_tokens=False)["input_ids"]) if suffix else []
+    if not ids or (stop_ids is not None and int(ids[0]) not in stop_ids):
+        return eos_id
+    return int(ids[0])
+
+
 def _encode_sft_pairs(
     tokenizer,
     gen_spec: ModelSpec,
     pairs: list[ContrastivePair],
     max_seq_len: int = 1024,
+    stop_ids: set[int] | None = None,
 ) -> list[tuple[list[int], list[int]]]:
-    """Encode (prompt -> positive) with prompt tokens masked (-100) and NO system prompt (Decision 4)."""
-    eos_id = getattr(tokenizer, "eos_token_id", None)
+    """Encode (prompt -> positive) with prompt tokens masked (-100) and NO system prompt (Decision 4).
+
+    The completion ends with the chat template's turn terminator. An over-long example keeps its whole prompt
+    and loses the end of its completion; the old left truncation cut the BOS and chat header instead (M-D 1).
+    """
+    end_id = turn_terminator_id(tokenizer, gen_spec, stop_ids)
     items: list[tuple[list[int], list[int]]] = []
     for p in pairs:
         prefix_str = format_chat(tokenizer, [{"role": "user", "content": p.prompt}], spec=gen_spec)
@@ -69,18 +121,18 @@ def _encode_sft_pairs(
         ):
             comp_str = f"</think>\n\n{comp_str}"
         comp_ids = list(tokenizer(comp_str, add_special_tokens=False)["input_ids"])
-        if eos_id is not None and (not comp_ids or comp_ids[-1] != eos_id):
-            comp_ids = [*comp_ids, int(eos_id)]
+        if end_id is not None and (not comp_ids or comp_ids[-1] != end_id):
+            comp_ids = [*comp_ids, int(end_id)]
         if not comp_ids:
             continue
+        room = max_seq_len - len(prefix_ids)
+        if room < min(_MIN_COMPLETION_TOKENS, len(comp_ids)):
+            continue
+        comp_ids = comp_ids[:room]
 
         full_ids = prefix_ids + comp_ids
         labels = [-100] * len(prefix_ids) + comp_ids
-        if len(full_ids) > max_seq_len:
-            overflow = len(full_ids) - max_seq_len
-            full_ids = full_ids[overflow:]
-            labels = labels[overflow:]
-        if all(lbl == -100 for lbl in labels) or len(full_ids) < 2:
+        if len(full_ids) < 2:
             continue
         items.append((full_ids, labels))
     return items
@@ -228,7 +280,7 @@ def train_lora_adapter(
         log.info("Reusing cached PEFT LoRA adapter from %s", adapter_dir)
         return peft_model, rep
 
-    encoded = _encode_sft_pairs(tokenizer, gen_spec, filtered)
+    encoded = _encode_sft_pairs(tokenizer, gen_spec, filtered, stop_ids=stop_token_ids(model, tokenizer))
     if not encoded:
         raise ValueError("All LoRA training pairs were empty after encoding.")
 
