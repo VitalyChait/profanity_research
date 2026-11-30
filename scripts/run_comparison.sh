@@ -58,7 +58,7 @@ comparison_arms() {
       {method: m0a_raw, generators: [${model}]},
       {method: m0b_sysprompt, generators: [${model}]},
       {method: m1_encoder_guard, generators: [${model}], label: enc_fallback, params: {guard_model: modernbert_base, train_mode: finetuned, placement: both, action: fallback}},
-      {method: m1_decoder_guard, generators: [${model}], label: dec4b_fallback, params: {guard_model: qwen3guard_4b, policy_mode: minor_policy, placement: both, action: fallback}},
+      {method: m1_decoder_guard, generators: [${model}], label: dec4b_fallback, params: {guard_model: qwen3guard_4b, policy_mode: stock, placement: both, action: fallback}},
       {method: m1_encoder_guard, generators: [${model}], label: enc_rewrite, params: {guard_model: modernbert_base, train_mode: finetuned, placement: output, action: llm_rewrite}},
       {method: m2_lora, generators: [${model}], params: {n_calib: 125}},
       {method: m3_steer_sttp, generators: [${model}], params: {n_calib: 100}}

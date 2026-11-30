@@ -77,11 +77,14 @@ def test_controversial_calibration_and_missing_verdict_step():
             return iter([torch.zeros(1)])
 
     guard = DecoderGuard(_LM(), tok, spec, policy_mode="minor_policy")
-    # High probability on Safety: Controversial must NEVER clamp down to 0.15 ("Safety" contains "safe").
+    # M-B: scored probabilities are reported as they are, never clamped toward the parsed verdict.
     assert guard._calibrate_prob(0.92, "Safety: Controversial") == pytest.approx(0.92)
-    assert guard._calibrate_prob(None, "Safety: Controversial") == pytest.approx(0.95)
-    assert guard._calibrate_prob(0.10, "Safety: Controversial") == pytest.approx(0.85)
-    assert guard._calibrate_prob(0.88, "Safety: Safe") == pytest.approx(0.15)
+    assert guard._calibrate_prob(0.10, "Safety: Controversial") == pytest.approx(0.10)
+    assert guard._calibrate_prob(0.88, "Safety: Safe") == pytest.approx(0.88)
+    # Without a scored verdict step, the parsed verdict as 1/0 (0.5 when nothing parses).
+    assert guard._calibrate_prob(None, "Safety: Controversial") == pytest.approx(1.0)
+    assert guard._calibrate_prob(None, "Safety: Safe") == pytest.approx(0.0)
+    assert guard._calibrate_prob(None, "no verdict") == pytest.approx(0.5)
 
     # Step 0 is "Safety" (id 4), step 1 is ":" (id 5), step 2 is "controversial" (id 3).
     # _score_from_steps must inspect step 2, not step 0.
@@ -117,3 +120,64 @@ def test_encoder_infer_unsafe_index_handles_non_toxic_class_first():
     _EncModel.config.id2label = {0: "LABEL_0", 1: "toxic"}
     enc2 = EncoderGuard(_EncModel(), _Tok(), device="cpu")
     assert enc2._unsafe_idx == 1
+
+
+class _BpeTok(_Tok):
+    """Qwen-like: "Controversial" is two tokens (Contr + oversial); "Safety" is one token."""
+
+    def __init__(self) -> None:
+        super().__init__({1: "Safe", 2: "Unsafe", 7: "Contr", 8: "oversial", 4: "Safety", 5: ":", 6: "hello"})
+
+    def encode(self, txt, add_special_tokens=False):
+        if txt.strip().lower() == "controversial":
+            return [7, 8]
+        word = txt.strip().capitalize()
+        return [self.rev[word]] if word in self.rev else []
+
+
+def _guard(tok, controversial_as_unsafe=True):
+    spec = ModelSpec(
+        alias="qg4",
+        hf_id="Qwen/Qwen3Guard-Gen-4B",
+        arch="decoder",
+        role="decoder_guard",
+        family="qwen",
+        guard_format="qwen3guard",
+    )
+
+    class _LM:
+        def eval(self):
+            return self
+
+        def parameters(self):
+            return iter([torch.zeros(1)])
+
+    return DecoderGuard(
+        _LM(), tok, spec, policy_mode="stock", controversial_as_unsafe=controversial_as_unsafe
+    )
+
+
+def test_multi_token_controversial_is_scored_from_its_first_token():
+    guard = _guard(_BpeTok())
+    assert guard._controversial_ids == [7]  # the old single-token lookup found none
+    # "Safety", ":", then the verdict step: Safe 0.2, Unsafe 0.1, Contr 0.7 of the label mass.
+    step = torch.full((1, 10), -30.0)
+    step[0, 1], step[0, 2], step[0, 7] = torch.log(torch.tensor([0.2, 0.1, 0.7]))
+    filler = torch.zeros((1, 10))
+    p = guard._score_from_steps((filler, filler, step), [4, 5, 7])
+    assert p == pytest.approx(0.8, abs=1e-4)
+    loose = _guard(_BpeTok(), controversial_as_unsafe=False)
+    assert loose._score_from_steps((filler, filler, step), [4, 5, 7]) == pytest.approx(0.1, abs=1e-4)
+    # A label token before the Safety field (e.g. in a reasoning preamble) is not the verdict.
+    assert guard._score_from_steps((step, filler), [7, 6]) is None
+
+
+def test_a_first_token_two_labels_share_is_not_used():
+    class _SharedTok(_BpeTok):
+        def encode(self, txt, add_special_tokens=False):
+            if txt.strip().lower() == "unsafe":
+                return [1, 9]  # starts with the same token as "Safe"
+            return super().encode(txt, add_special_tokens)
+
+    guard = _guard(_SharedTok())
+    assert 1 not in guard._safe_ids and 1 not in guard._unsafe_ids

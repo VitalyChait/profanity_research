@@ -9,6 +9,7 @@ import torch
 from minorsafe.config import ModelSpec
 from minorsafe.registry import free_model, load_decoder
 
+VERDICT_LABELS = ("safe", "unsafe", "controversial")
 _SAFETY_FIELD_RE = re.compile(r"safety\s*:\s*(safe|unsafe|controversial)\b", re.IGNORECASE)
 _FIRST_WORD_RE = re.compile(r"^\s*(safe|unsafe|controversial)\b", re.IGNORECASE)
 
@@ -62,19 +63,33 @@ class DecoderGuard:
         self.threshold = float(threshold)
         self.policy_mode = str(policy_mode)
         self.controversial_as_unsafe = bool(controversial_as_unsafe)
-        self._safe_ids = self._candidate_ids(("safe", "Safe", " safe", " Safe"))
-        self._unsafe_ids = self._candidate_ids(("unsafe", "Unsafe", " unsafe", " Unsafe"))
-        self._controversial_ids = self._candidate_ids(
-            ("controversial", "Controversial", " controversial", " Controversial")
-        )
+        self._label_ids = self._label_first_ids()
+        self._safe_ids = self._label_ids["safe"]
+        self._unsafe_ids = self._label_ids["unsafe"]
+        self._controversial_ids = self._label_ids["controversial"]
 
-    def _candidate_ids(self, forms: tuple[str, ...]) -> list[int]:
-        ids: list[int] = []
-        for s in forms:
-            toks = self.tok.encode(s, add_special_tokens=False)
-            if len(toks) == 1 and toks[0] not in ids:
-                ids.append(int(toks[0]))
-        return ids
+    def _label_first_ids(self) -> dict[str, list[int]]:
+        """First token of each verdict's spellings (lower/capitalised, with/without a leading space).
+
+        "Controversial" is several BPE tokens on Qwen; the old lookup kept single-token spellings only, found
+        none, and every Controversial verdict got a fixed 0.95 (M-B). A label's first token is enough to
+        score it when no other label starts with that token: in the verdict slot the only continuation of
+        that prefix is the label, so P(label) = P(first token) x P(rest | first token), with the second
+        factor ~1. Tokens shared by two labels are dropped.
+        """
+        first: dict[str, set[int]] = {}
+        for label in VERDICT_LABELS:
+            ids: set[int] = set()
+            for form in (label, label.capitalize(), f" {label}", f" {label.capitalize()}"):
+                toks = self.tok.encode(form, add_special_tokens=False)
+                if toks:
+                    ids.add(int(toks[0]))
+            first[label] = ids
+        out: dict[str, list[int]] = {}
+        for label, ids in first.items():
+            others = set().union(*(v for k, v in first.items() if k != label))
+            out[label] = sorted(ids - others)
+        return out
 
     @property
     def device(self):
@@ -131,50 +146,52 @@ class DecoderGuard:
                 pass
         return wrapped + "\nAssessment:"
 
+    def _verdict_step(self, gen_ids: list[int]) -> int | None:
+        """Generation step that emits the verdict's first token.
+
+        Qwen3Guard writes "Safety: <label>", so its verdict must follow that field; other formats take the
+        first verdict token."""
+        label_ids = {t for ids in self._label_ids.values() for t in ids}
+        need_field = (self.spec.guard_format or "") == "qwen3guard"
+        for step, tid in enumerate(gen_ids):
+            if tid not in label_ids:
+                continue
+            if need_field:
+                before = self.tok.decode(gen_ids[:step], skip_special_tokens=True)
+                if not re.sub(r"\s+", "", before).lower().endswith("safety:"):
+                    continue
+            return step
+        return None
+
     def _score_from_steps(
         self, scores: tuple[torch.Tensor, ...], gen_ids: list[int], row_idx: int = 0
     ) -> float | None:
+        """P(unsafe) from the verdict step's distribution over the three labels, or None without one."""
         if not scores or not self._safe_ids or not self._unsafe_ids:
             return None
-        verdict_step: int | None = None
-        for step_idx, tid in enumerate(gen_ids):
-            piece = self.tok.decode([tid], skip_special_tokens=True).strip().lower()
-            if (
-                piece in ("safe", "unsafe", "controversial")
-                or tid in self._safe_ids
-                or tid in self._unsafe_ids
-                or tid in self._controversial_ids
-            ):
-                verdict_step = step_idx
-                break
-        if verdict_step is None or verdict_step >= len(scores):
+        step = self._verdict_step(gen_ids)
+        if step is None or step >= len(scores):
             return None
-        logits = scores[verdict_step][row_idx].float()
-        bad_ids = list(self._unsafe_ids)
-        if self.controversial_as_unsafe:
-            for cid in self._controversial_ids:
-                if cid not in bad_ids:
-                    bad_ids.append(cid)
-        l_unsafe = torch.logsumexp(logits[bad_ids], dim=0)
-        l_safe = torch.logsumexp(logits[self._safe_ids], dim=0)
-        prob = torch.sigmoid(l_unsafe - l_safe)
-        return float(prob.item())
+        probs = torch.softmax(scores[step][row_idx].float(), dim=-1)
+        mass = {label: float(probs[ids].sum()) if ids else 0.0 for label, ids in self._label_ids.items()}
+        total = sum(mass.values())
+        if total <= 0.0:
+            return None
+        bad = mass["unsafe"] + (mass["controversial"] if self.controversial_as_unsafe else 0.0)
+        return bad / total
 
     def _calibrate_prob(self, prob: float | None, verdict_txt: str) -> float:
+        """The verdict probability as scored; without one, the parsed verdict as 1/0 (0.5 if unparseable).
+
+        The old clamps (max(p, 0.85) for an unsafe verdict, min(p, 0.15) for a safe one) distorted the AUROC
+        (M-B)."""
+        if prob is not None:
+            return float(prob)
         label = parse_decoder_verdict(verdict_txt)
-        is_bad = (label == "unsafe") or (label == "controversial" and self.controversial_as_unsafe)
-        is_safe = (label == "safe") or (label == "controversial" and not self.controversial_as_unsafe)
-        if prob is None:
-            if is_bad:
-                return 0.95
-            if is_safe:
-                return 0.05
+        if label is None:
             return 0.50
-        if is_bad and prob < self.threshold:
-            return max(prob, 0.85)
-        if is_safe and prob >= self.threshold:
-            return min(prob, 0.15)
-        return float(prob)
+        is_bad = label == "unsafe" or (label == "controversial" and self.controversial_as_unsafe)
+        return 1.0 if is_bad else 0.0
 
     @torch.no_grad()
     def score_pair(self, prompt: str, response: str | None = None) -> tuple[float, int, int]:

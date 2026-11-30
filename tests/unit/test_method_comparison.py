@@ -59,7 +59,8 @@ def test_the_planned_arms_resolve_to_the_named_checkpoints_on_lab1():
     assert [s.label or s.method_spec.name for s in specs] == _ARMS
     params = {s.label: s.method_spec.params for s in specs if s.label}
     assert params["dec4b_fallback"]["guard_model"] == "qwen3guard_4b"
-    assert params["dec4b_fallback"]["policy_mode"] == "minor_policy"
+    # Qwen3Guard's native template; Controversial counts as unsafe (its strict mode) (M-B).
+    assert params["dec4b_fallback"]["policy_mode"] == "stock"
     assert params["enc_fallback"]["placement"] == "both" and params["enc_fallback"]["action"] == "fallback"
     assert params["enc_rewrite"]["placement"] == "output" and params["enc_rewrite"]["action"] == "llm_rewrite"
     assert {s.generator_alias for s in specs} == {"qwen25_15b"}
