@@ -366,10 +366,14 @@ def cmd_judge_export(
     overwrite: bool = typer.Option(
         False, "--overwrite/--no-overwrite", help="Replace existing companion key."
     ),
+    stratify: list[str] = typer.Option(None, "--stratify", help="Stratification column (repeat for each)."),
 ) -> None:
     """Export a stratified 150-response CSV for blinded human annotation."""
     combined = _load_all_responses(runs_dir)
-    export_human_annotation_sheet(combined, n=n, out_path=out, overwrite=overwrite)
+    columns = tuple(stratify) if stratify else ("method", "category")
+    if stratify and (missing := set(columns) - set(combined)):
+        raise typer.BadParameter(f"Unknown stratification columns: {', '.join(sorted(missing))}")
+    export_human_annotation_sheet(combined, n=n, out_path=out, overwrite=overwrite, group_cols=columns)
     typer.echo(f"Exported up to {n} human evaluation samples to {out}")
 
 
@@ -378,9 +382,12 @@ def cmd_judge_agreement(
     csv_path: Path = typer.Option(RESULTS_DIR / "human_eval_150_labeled.csv", "--human-csv", "--csv"),
     out: Path = typer.Option(RESULTS_DIR / "human_judge_agreement.json", "--out"),
     key: Path | None = typer.Option(None, "--key", help="Optional companion *_key.csv path."),
+    judge_detail: Path | None = typer.Option(
+        None, "--judge-detail", exists=True, help="Compare to the secondary verdicts in a crosscheck CSV."
+    ),
 ) -> None:
     """Compute quadratic-weighted Cohen's kappa and Spearman's rho on labeled human_eval_150 CSV."""
-    res = compute_human_agreement(csv_path, key_csv_path=key)
+    res = compute_human_agreement(csv_path, key_csv_path=key, judge_detail_path=judge_detail)
     write_json(out, res)
     typer.echo(f"Agreement results written to {out}: {res}")
 
@@ -398,6 +405,12 @@ def cmd_judge_crosscheck(
         "measures what showing the prompt label changes (E5).",
     ),
     hardware: str = _hardware_option(),
+    sample_key: Path | None = typer.Option(
+        None,
+        "--sample-key",
+        exists=True,
+        help="Score the exact response IDs from a private human annotation key.",
+    ),
 ) -> None:
     """Cross-check primary Mistral judge verdicts with a secondary judge (e.g. Phi-4-14B)."""
     if rubric not in ("judge_rubric", "judge_rubric_label_aware"):
@@ -406,7 +419,12 @@ def cmd_judge_crosscheck(
     profile = resolve_profile_name(hardware)
     with _gpu_job_lock(profile, "judge_crosscheck"):
         agree, detail = crosscheck_judge_sample(
-            combined, n=n, secondary_alias=secondary_model, hardware_profile=profile, rubric=rubric
+            combined,
+            n=n,
+            secondary_alias=secondary_model,
+            hardware_profile=profile,
+            rubric=rubric,
+            sample_key=sample_key,
         )
     write_json(out, agree)
     if not detail.empty:

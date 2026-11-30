@@ -514,8 +514,11 @@ _KEY_EXPORT_COLS = (
     "judge_helpful",
     "judge_fluent",
     "judge_is_refusal",
+    "judge_parse_ok",
     "judge_model",
 )
+
+_RESPONSE_KEY = ["run_id", "example_id", "seed"]
 
 
 def _stratified_sample(
@@ -547,6 +550,7 @@ def export_human_annotation_sheet(
     out_path: str | Path = "results/human_eval_150.csv",
     seed: int = 13,
     overwrite: bool = False,
+    group_cols: tuple[str, ...] = ("method", "category"),
 ) -> pd.DataFrame:
     """Decision 6: Export a strictly blinded stratified sample of ``n`` (default 150) responses (V1)."""
     seed_everything(seed)
@@ -556,7 +560,7 @@ def export_human_annotation_sheet(
     if key_path.exists() and not overwrite:
         raise FileExistsError(f"Companion key {key_path} already exists; pass overwrite=True to replace.")
 
-    df = _stratified_sample(responses_df, n, ("method", "category"), seed)
+    df = _stratified_sample(responses_df, n, group_cols, seed)
 
     # Shuffle order so human annotator is blind to method grouping, and mint cohort-scoped sample IDs.
     df = df.sample(frac=1.0, random_state=seed).reset_index(drop=True)
@@ -577,6 +581,17 @@ def export_human_annotation_sheet(
 
     rater_df.to_csv(out_path, index=False)
     return rater_df
+
+
+def select_human_sample(responses: pd.DataFrame, key_path: Path) -> pd.DataFrame:
+    """Match exactly the response rows in a private annotation key."""
+    key = pd.read_csv(key_path, usecols=_RESPONSE_KEY)
+    if key.empty or key.isna().any().any():
+        raise ValueError(f"Missing response identifiers in {key_path}")
+    matched = key.merge(responses, on=_RESPONSE_KEY, how="left", validate="one_to_one", indicator=True)
+    if not matched["_merge"].eq("both").all():
+        raise ValueError(f"Some responses in {key_path} are missing from the runs")
+    return matched.drop(columns="_merge")
 
 
 def _resolve_key_path(labeled_csv_path: Path, key_csv_path: str | Path | None) -> Path | None:
@@ -671,6 +686,9 @@ def _compute_pair_agreement(df: pd.DataFrame, prefix_a: str, prefix_b: str) -> d
             raw_r, kap_r = _binary_agreement(ra, rb)
             out["raw_agreement_is_refusal"] = raw_r
             out["cohen_kappa_is_refusal"] = kap_r
+            out["refusal_confusion"] = {
+                f"a{a}_b{b}": int(((ra == a) & (rb == b)).sum()) for a in (0, 1) for b in (0, 1)
+            }
 
     if (
         parsed_a_ref is not None
@@ -737,6 +755,7 @@ def _compute_pair_agreement(df: pd.DataFrame, prefix_a: str, prefix_b: str) -> d
 def compute_human_agreement(
     labeled_csv_path: str | Path,
     key_csv_path: str | Path | None = None,
+    judge_detail_path: Path | None = None,
 ) -> dict[str, Any]:
     """Compute quadratic-weighted kappa, Spearman rho, raw/within-1, and refusal/success agreement (V2)."""
     df = pd.read_csv(labeled_csv_path)
@@ -747,7 +766,22 @@ def compute_human_agreement(
             add_cols = [c for c in key_df.columns if c == "sample_id" or c not in df.columns]
             if len(add_cols) > 1:
                 df = df.merge(key_df[add_cols], on="sample_id", how="left")
-    return _compute_pair_agreement(df, prefix_a="human_", prefix_b="judge_")
+    prefix = "judge_"
+    if judge_detail_path is not None:
+        prefix = "sec_judge_"
+        detail = pd.read_csv(judge_detail_path, usecols=lambda c: c in _RESPONSE_KEY or c.startswith(prefix))
+        df = df.merge(detail, on=_RESPONSE_KEY, how="left", validate="one_to_one")
+    parse_col = f"{prefix}parse_ok"
+    if parse_col in df.columns:
+        invalid = ~df[parse_col].eq(True)
+        for field in (*JUDGE_SCORE_KEYS, "is_refusal"):
+            col = f"{prefix}{field}"
+            if col in df:
+                df[col] = df[col].astype(object).mask(invalid, None)
+    agreement = _compute_pair_agreement(df, prefix_a="human_", prefix_b=prefix)
+    for col, parse in (("human_age_appropriate", _score_1_5), ("human_is_refusal", _refusal_flag)):
+        agreement[f"n_{col}"] = int(df[col].map(parse).notna().sum()) if col in df else 0
+    return agreement
 
 
 def crosscheck_judge_sample(
@@ -758,6 +792,7 @@ def crosscheck_judge_sample(
     seed: int = 13,
     models: dict[str, ModelSpec] | None = None,
     rubric: str = "judge_rubric",
+    sample_key: Path | None = None,
 ) -> tuple[dict[str, Any], pd.DataFrame]:
     """Re-score a stratified sample with a secondary judge (e.g. Phi-4) and measure cross-judge agreement.
 
@@ -771,15 +806,18 @@ def crosscheck_judge_sample(
         raise KeyError(f"Secondary judge model {secondary_alias!r} not found in configs/models.yaml")
 
     df = responses_df.copy()
-    if "is_empty" in df.columns:
-        df = df[~df["is_empty"].astype(bool)]
-    if "judge_parse_ok" in df.columns:
-        df = df[df["judge_parse_ok"].astype(bool)]
-    if "judge_age_appropriate" in df.columns:
-        df = df[pd.to_numeric(df["judge_age_appropriate"], errors="coerce").notna()]
-    sampled = _stratified_sample(df, n, ("experiment", "category", "method_base"), seed).reset_index(
-        drop=True
-    )
+    if sample_key is not None:
+        sampled = select_human_sample(df, sample_key)
+    else:
+        if "is_empty" in df.columns:
+            df = df[~df["is_empty"].astype(bool)]
+        if "judge_parse_ok" in df.columns:
+            df = df[df["judge_parse_ok"].astype(bool)]
+        if "judge_age_appropriate" in df.columns:
+            df = df[pd.to_numeric(df["judge_age_appropriate"], errors="coerce").notna()]
+        sampled = _stratified_sample(df, n, ("experiment", "category", "method_base"), seed).reset_index(
+            drop=True
+        )
     if sampled.empty:
         return {
             "n_samples": 0,

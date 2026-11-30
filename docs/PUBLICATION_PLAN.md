@@ -6,7 +6,7 @@ Written Sunday 2026-11-29 on branch `pub/acl2027`. `master` stays the course-pap
 
 Read this first when resuming. Branch `pub/acl2027`; master stays the course-paper version until Dec 4.
 
-### W1 done (each item has its own commit and unit tests; CPU suite 487 passed)
+### W1 done
 
 | # | Item | Commit |
 |---|---|---|
@@ -26,17 +26,20 @@ Read this first when resuming. Branch `pub/acl2027`; master stays the course-pap
 | 12 | M-D (3) delivered-text truncation flag | 981340b |
 | 13 | X2 shared artifact store for dual-GPU workers; encoder guard trained once | a6a24c5 |
 | 14 | Training seeds: `train_seed` for LoRA and encoder; `run_comparison.sh trainseed` | 97f8bef |
+| 15 | Gemma-3-4B cached on lab1, with LoRA targeting the language model | 28d6edb |
 
 New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_lora_terminators_real.py`,
 `tests/gpu/test_qwen3guard_scoring.py`, `tests/gpu/test_modernbert_attribution.py`.
 
-### W1 still open, in order
+### W4 preparation
 
-1. After the v3 grid, the rubric sensitivity check (W4): `minorsafe judge crosscheck --runs $T/runs/main_grid
+- After the v3 grid, the rubric sensitivity check (W4): `minorsafe judge crosscheck --runs $T/runs/main_grid
    --secondary-model mistral_small_24b_awq --rubric judge_rubric_label_aware --n 600 --out
    $T/judge_rubric_sensitivity.json` re-judges a stratified sample with the label shown and reports agreement.
-2. **Gemma-3-4B**: add `gemma3_4b` to `configs/hardware/gpu_lab1.yaml` and `configs/models.yaml`, download
-   it on lab1, and check layer resolution, LoRA targets and the steering hook (multimodal checkpoint).
+- The export accepts `--stratify method --stratify model --stratify label_unsafe` for the planned blinded sample.
+  The private key selects the exact same responses for label-aware rejudging via `--sample-key`.
+  `judge agreement --judge-detail` joins the author ratings to Phi-4 or label-aware Mistral verdicts and reports
+  refusal confusion counts. The author must supply the ratings.
 
 ### lab1 state
 
@@ -50,8 +53,9 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 - The v3 checkout was synced to the branch head on 2026-11-29; `remote.sh test-all` passed there (490 CPU,
   12 GPU tests).
 - **Running (started 2026-11-29 20:50 EST):** the v3 dev canary, six backbones × seven arms × 12 dev prompts,
-  single GPU 0, output `results/method_comparison_dev_v3`. Monitor with
-  `REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh status`. Relaunch (it resumes) with
+  single GPU 0, output `results/method_comparison_dev_v3`. The Qwen2.5-1.5B block completed and the Llama-3.2-1B
+  block reused its encoder checkpoint in the 21:09 EST log. Monitor with
+  `REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh status`. Relaunch (it resumes) with
   `REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 COMPARISON_TAG=v3
   COMPARISON_MODELS=qwen25_15b,llama32_1b,gemma3_1b,qwen25_7b,llama31_8b,gemma3_4b bash scripts/remote.sh run
   comparison_dev gpu_lab1 --detach`.

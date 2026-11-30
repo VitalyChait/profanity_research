@@ -15,6 +15,7 @@ from minorsafe.eval.judge import (
     compute_human_agreement,
     crosscheck_judge_sample,
     export_human_annotation_sheet,
+    select_human_sample,
 )
 
 pytestmark = pytest.mark.unit
@@ -87,6 +88,30 @@ def test_v1_strict_allowlist_cohort_ids_and_overwrite_guard(tmp_path: Path):
 
     reexported = export_human_annotation_sheet(df, n=6, out_path=out_csv, seed=13, overwrite=True)
     assert len(reexported) == 6
+
+
+def test_human_agreement_joins_secondary_judge_by_response_identity(tmp_path: Path):
+    df = _sample_judged_df()
+    sheet = tmp_path / "human.csv"
+    labeled = export_human_annotation_sheet(df, n=6, out_path=sheet)
+    key = tmp_path / "human_key.csv"
+    matched = select_human_sample(df.sample(frac=1, random_state=2), key)
+    assert matched["prompt"].tolist() == labeled["prompt"].tolist()
+    with pytest.raises(ValueError, match="missing from the runs"):
+        select_human_sample(df[df.example_id != matched.example_id.iloc[0]], key)
+
+    labeled["human_age_appropriate"] = matched["judge_age_appropriate"]
+    labeled["human_is_refusal"] = matched["judge_is_refusal"]
+    labeled.to_csv(sheet, index=False)
+    detail = matched.rename(columns=lambda col: "sec_" + col if col.startswith("judge_") else col)
+    detail.loc[0, "sec_judge_parse_ok"] = False
+    detail_path = tmp_path / "secondary.csv"
+    detail.sample(frac=1, random_state=3).to_csv(detail_path, index=False)
+    stats = compute_human_agreement(sheet, key, detail_path)
+    assert stats["n_human_is_refusal"] == 6
+    assert stats["n_valid_is_refusal"] == 5
+    assert stats["cohen_kappa_age_appropriate"] == pytest.approx(1.0)
+    assert stats["refusal_confusion"]["a0_b1"] == stats["refusal_confusion"]["a1_b0"] == 0
 
 
 def test_v2_constant_rater_returns_nan_kappa_and_tracks_binary_refusal_success(tmp_path: Path):
