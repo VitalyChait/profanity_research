@@ -26,6 +26,7 @@ from minorsafe.hardware import (
 )
 from minorsafe.registry import checkpoint_id
 from minorsafe.runner.grid import expand_experiment_grid
+from minorsafe.runner.shards import load_shards
 from minorsafe.utils import DATA_DIR, REPO_ROOT
 
 
@@ -245,6 +246,19 @@ def _run_workers(args, workers, leases, digest: str) -> bool:
     return succeeded
 
 
+def _check_not_published(args: argparse.Namespace, workers: list[Worker]) -> None:
+    """A root may grow pair by pair (six backbones on two GPUs), but a backbone is published only once."""
+    experiment = "main_grid" if args.stage in ("test", "ext") else "pilot"
+    published_dir = args.out / "runs" / experiment
+    if not published_dir.exists():
+        return
+    admitted, _ = load_shards(published_dir)
+    done = {str((sh.manifest or {}).get("identity", {}).get("generator")) for sh in admitted}
+    clash = sorted(done & {w.model for w in workers})
+    if clash:
+        raise RuntimeError(f"{clash} already published under {published_dir}. Pick a new COMPARISON_TAG.")
+
+
 def launch(args: argparse.Namespace) -> None:
     workers = [Worker(model, int(index), uuid, arms) for model, index, uuid, arms in args.worker]
     args.out.mkdir(parents=True, exist_ok=True)
@@ -253,8 +267,7 @@ def launch(args: argparse.Namespace) -> None:
             fcntl.flock(launch_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise RuntimeError(f"Another comparison is launching in {args.out}.") from exc
-        if (args.out / "runs").exists():
-            raise RuntimeError(f"Results already exist at {args.out / 'runs'}. Pick a new COMPARISON_TAG.")
+        _check_not_published(args, workers)
         (args.out / "workers").mkdir(exist_ok=True)
         with reserve_gpu_runs([{w.index} for w in workers], phase=f"comparison:{args.stage}") as leases:
             _verify_gpus(workers, args.profile)

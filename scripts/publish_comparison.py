@@ -1,4 +1,5 @@
-"""Validate the two isolated comparison workers and publish their combined run directory."""
+"""Validate the two isolated comparison workers and publish their run directories (added to an existing
+comparison root when a larger grid runs as several pairs)."""
 
 from __future__ import annotations
 
@@ -33,22 +34,39 @@ def publish(root: Path, stage: str, models: list[str]) -> Path:
     if len(cohorts) != 1:
         raise ValueError("Comparison workers must use the same corpus and example/seed set")
 
-    # Publish the whole tree in one rename; resumed workers keep their checkpoint and artifact directories.
+    # A first pair publishes the whole tree in one rename. Later pairs of a larger grid (six backbones on two
+    # GPUs run as three pairs) add their shards to it: same corpus and example/seed set, run ids already
+    # published are skipped, so an interrupted publish can simply be re-run.
     with acquire_run_lock(root / ".minorsafe.lock", phase=f"publish:{stage}"):
         destination = root / "runs"
+        existing: set[str] = set()
         if destination.exists():
-            raise FileExistsError(f"{destination} already exists. Pick a new COMPARISON_TAG.")
+            published, _ = load_shards(destination / experiment)
+            old = {(sh.manifest["data_digest"], sh.manifest["expected"]["keys_digest"]) for sh in published}
+            if old and old != cohorts:
+                raise ValueError(
+                    f"{destination} holds another corpus or example/seed set. Pick a new COMPARISON_TAG."
+                )
+            existing = {sh.run_id for sh in published}
+        todo = {run_id: src for run_id, src in sources.items() if run_id not in existing}
         needed = sum(
-            file.stat().st_size for source in sources.values() for file in source.rglob("*") if file.is_file()
+            file.stat().st_size for source in todo.values() for file in source.rglob("*") if file.is_file()
         )
         if shutil.disk_usage(root).free < needed:
             raise OSError(f"Insufficient disk space to publish the validated shards in {root}.")
-        with tempfile.TemporaryDirectory(prefix=".publish-", dir=root) as tmp:
-            staged = Path(tmp) / "runs"
-            (staged / experiment).mkdir(parents=True)
-            for run_id, source in sources.items():
-                shutil.copytree(source, staged / experiment / run_id)
-            staged.rename(destination)
+        if not destination.exists():
+            with tempfile.TemporaryDirectory(prefix=".publish-", dir=root) as tmp:
+                staged = Path(tmp) / "runs"
+                (staged / experiment).mkdir(parents=True)
+                for run_id, source in todo.items():
+                    shutil.copytree(source, staged / experiment / run_id)
+                staged.rename(destination)
+        else:
+            (destination / experiment).mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix=".publish-", dir=destination / experiment) as tmp:
+                for run_id, source in todo.items():
+                    shutil.copytree(source, Path(tmp) / run_id)
+                    (Path(tmp) / run_id).rename(destination / experiment / run_id)
     return destination / experiment
 
 

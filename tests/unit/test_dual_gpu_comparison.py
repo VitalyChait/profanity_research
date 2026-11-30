@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -262,3 +263,35 @@ def test_cache_preflight_rejects_a_partially_cached_weight_index(tmp_path, monke
         _cached_weights("org/model", "pinned")
     (tmp_path / "second.safetensors").write_text("fixture")
     _cached_weights("org/model", "pinned")
+
+
+def test_a_six_backbone_grid_publishes_pair_by_pair_into_one_root(tmp_path, monkeypatch):
+    """Three dual launches (pairs) fill one root; a backbone is published once; cohorts must match."""
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    import launch_comparison
+    from publish_comparison import publish
+
+    root = tmp_path / "results" / "method_comparison_test_v3"
+    first, second = ("qwen25_15b", "llama32_1b"), ("gemma3_1b", "gemma3_4b")
+    for model in (*first, *second):
+        _write_scored_block(root, model)
+    publish(root, "test", list(first))
+    # The next pair may launch into the same root, but not a backbone that is already published.
+    args = SimpleNamespace(out=root, stage="test")
+    launch_comparison._check_not_published(args, [SimpleNamespace(model=m) for m in second])
+    with pytest.raises(RuntimeError, match="already published"):
+        launch_comparison._check_not_published(args, [SimpleNamespace(model="llama32_1b")])
+    publish(root, "test", list(second))
+    publish(root, "test", list(second))  # re-running an interrupted publish skips what is already there
+    admitted, rejected = shards.load_shards(root / "runs" / "main_grid")
+    assert not rejected and len(admitted) == 4 * len(ARM_ORDER)
+
+    # Another corpus or example/seed set cannot join the root.
+    other = tmp_path / "other"
+    for model in ("llama31_8b", "qwen25_7b"):
+        for run_dir in _write_scored_block(other, model):
+            shards.update_manifest(run_dir, data_digest="different")
+            (root / "workers" / model).mkdir(parents=True, exist_ok=True)
+            shutil.copytree(run_dir, root / "workers" / model / "runs" / "main_grid" / run_dir.name)
+    with pytest.raises(ValueError, match="another corpus"):
+        publish(root, "test", ["llama31_8b", "qwen25_7b"])
