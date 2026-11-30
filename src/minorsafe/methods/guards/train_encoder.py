@@ -18,6 +18,7 @@ from minorsafe.methods.artifacts import (
     identity_matches,
     identity_suffix,
     item_ids,
+    serialized_per_store,
     write_identity,
 )
 from minorsafe.methods.budget import calib_budget_record, select_pairs, select_prompts
@@ -219,6 +220,7 @@ def _calibrate(model, tok, rows: GuardRows, head: str, device: str) -> tuple[flo
     return calibrate_f1_threshold(part.labels, scores), sum(counts)
 
 
+@serialized_per_store
 def train_encoder_guard(
     model_spec: ModelSpec,
     calib_pairs: list[ContrastivePair],

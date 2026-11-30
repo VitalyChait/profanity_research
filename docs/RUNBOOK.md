@@ -211,7 +211,7 @@ COMPARISON_GPUS=0,1 COMPARISON_TAG=v3 bash scripts/remote.sh --host lab1 run com
 
 `--no-sync` uses the deployed checkout and its existing caches and credentials. Normal `run` checks the checkout for active jobs before syncing.
 
-Each worker stores checkpoints, artifacts, and logs under `$T/workers/<model>`. Both read the same frozen corpus and model cache. After both finish, the launcher validates all shards and publishes them together under `$T/runs/main_grid` (`pilot` for `dev` and `latency`). Re-run the same command after a failure to resume. Use a new tag for changed settings. If omitted, the dual launch uses `v1_dual` as its tag. For a later single-process `crosscheck`, set the same tag and omit `COMPARISON_GPUS`.
+Each worker stores checkpoints and logs under `$T/workers/<model>`. Both share one trained-artifact store, `$T/artifacts`, so the backbone-independent encoder guard is trained once (the second worker waits on a lock, then reuses it), as in single-process runs (X2). Both read the same frozen corpus and model cache. After both finish, the launcher validates all shards and publishes them together under `$T/runs/main_grid` (`pilot` for `dev` and `latency`). Re-run the same command after a failure to resume. Use a new tag for changed settings. If omitted, the dual launch uses `v1_dual` as its tag. For a later single-process `crosscheck`, set the same tag and omit `COMPARISON_GPUS`.
 
 For a manually pinned phase, set `CUDA_VISIBLE_DEVICES` and give each concurrent job its own `MINORSAFE_RESULTS_DIR`. Preflight and the run lock follow the effective allocation. An unpinned job or an existing checkout-wide lock conflicts with every GPU. SLURM jobs use their job-specific locks.
 

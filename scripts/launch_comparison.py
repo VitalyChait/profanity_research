@@ -199,6 +199,8 @@ def _run_workers(args, workers, leases, digest: str) -> bool:
                 "MINORSAFE_GPU_RESERVATION_PID": str(os.getpid()),
                 "MINORSAFE_PHASE_LOG_DIR": str(out / "logs"),
                 "MINORSAFE_RESULTS_DIR": str(out),
+                # One artifact store for both workers: the encoder guard is trained once, not per backbone (X2).
+                "MINORSAFE_ARTIFACT_STORE": str(args.out / "artifacts"),
                 # The supervisor completed preflight while holding both reservations.
                 "SKIP_PREFLIGHT": "1",
             }

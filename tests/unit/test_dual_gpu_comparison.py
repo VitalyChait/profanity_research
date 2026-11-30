@@ -101,6 +101,8 @@ esac
 set -eu
 [[ "$1 $2" == 'main gpu_lab1' ]]
 [[ "${MINORSAFE_PHASE_LOG_DIR}" == "${MINORSAFE_RESULTS_DIR}/logs" ]]
+# Both workers share one artifact store at the comparison root (X2).
+[[ "${MINORSAFE_ARTIFACT_STORE}" == "${MINORSAFE_RESULTS_DIR%/workers/*}/artifacts" ]]
 case "${CUDA_VISIBLE_DEVICES}" in
   0) [[ "${MINORSAFE_RESULTS_DIR##*/}" == qwen25_15b ]]; other=GPU-a1 ;;
   1) [[ "${MINORSAFE_RESULTS_DIR##*/}" == llama32_1b ]]; other=GPU-a0 ;;

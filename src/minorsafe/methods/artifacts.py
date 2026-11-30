@@ -15,9 +15,13 @@ so a key collision or a hand-copied folder is retrained rather than trusted.
 
 from __future__ import annotations
 
+import fcntl
+import functools
 import importlib
 import inspect
-from collections.abc import Iterable, Sequence
+import os
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -119,5 +123,40 @@ def identity_matches(artifact_dir: Path, identity: dict[str, Any] | None) -> boo
 
 
 def store_dir(results_dir: Path) -> Path:
-    """The trained-artifact store shared by every experiment (A2); survives `remote.sh reset`."""
-    return Path(results_dir) / "artifacts"
+    """The trained-artifact store shared by every experiment (A2); survives `remote.sh reset`.
+
+    ``MINORSAFE_ARTIFACT_STORE`` overrides it: the dual-GPU launcher points both workers at one store, so a
+    backbone-independent artifact such as the encoder guard is trained once and shared, as in single-process
+    runs (X2). Keys cover every input, so backbone-specific artifacts never collide.
+    """
+    shared = os.environ.get("MINORSAFE_ARTIFACT_STORE")
+    return Path(shared) if shared else Path(results_dir) / "artifacts"
+
+
+@contextmanager
+def artifact_lock(lock_path: Path) -> Iterator[None]:
+    """An exclusive inter-process lock: the first process trains, the others wait and then reuse (X2)."""
+    lock_path = Path(lock_path)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def serialized_per_store(fn: Callable) -> Callable:
+    """Run ``fn(model_spec, ..., artifact_dir, ...)`` under a lock per (store, function, model alias), so two
+    workers sharing a store never train the same artifact at once."""
+    sig = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        bound = sig.bind(*args, **kwargs)
+        store = Path(bound.arguments["artifact_dir"])
+        alias = bound.arguments["model_spec"].alias
+        with artifact_lock(store / f".{fn.__name__}_{alias}.lock"):
+            return fn(*args, **kwargs)
+
+    return wrapper
