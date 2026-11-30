@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from collections import Counter
+from pathlib import Path
 
 from minorsafe.data.lexicons import find_complex_spans
 from minorsafe.eval.response_safety import response_lexical_features
@@ -26,7 +27,10 @@ def _f1(prec: float, rec: float) -> float:
 
 
 def compute_sari(source: str, prediction: str, references: list[str]) -> float:
-    """Compute standard SARI lexical simplification/recomposition score in [0, 100]."""
+    """Compute standard SARI lexical simplification/recomposition score in [0, 100].
+
+    ``source`` is the text being simplified: in evaluation, the unmoderated M0a reply (E5).
+    """
     refs = [r for r in references if r] or [source]
     add_scores, keep_scores, del_scores = [], [], []
 
@@ -100,6 +104,20 @@ def load_bertscorer(
         device=device or default_device(),
         batch_size=batch_size,
     )
+
+
+def bertscore_f_baseline(scorer) -> float | None:
+    """BERTScore's published F1 baseline for the scorer's model and layer (bundled with ``bert_score``), or
+    None when there is none. Rescaled F1 = (raw - b) / (1 - b): raw roberta-large F1 sits near 0.83 even for
+    unrelated texts, so differences between arms were compressed into a narrow band (E5)."""
+    try:
+        import bert_score
+        import pandas as pd
+
+        path = Path(bert_score.__file__).parent / "rescale_baseline" / "en" / f"{scorer.model_type}.tsv"
+        return float(pd.read_csv(path).iloc[int(scorer.num_layers)]["F"])
+    except Exception:
+        return None
 
 
 def compute_bertscore_batch(
@@ -177,10 +195,16 @@ def compute_recomposition_metrics_batch(
     device: str | None = None,
     scorer=None,
 ) -> list[dict]:
-    """Batched semantic evaluation across a shard. Missing references/M0 baselines stay NaN (M6)."""
+    """Batched semantic evaluation across a shard. Missing references/M0 baselines stay NaN (M6).
+
+    SARI's source is the M0a reply, the text a moderated reply rewrites; it used to be the user's question
+    (E5). ``sources`` (the prompts) is kept for callers and no longer enters any metric. BERTScore is reported
+    rescaled against its published baseline (``bertscore_rescaled``), with the raw F1 in ``*_raw``; an empty
+    reply has no BERTScore (it was scored as " ", about 0.80 raw).
+    """
+    del sources
     if not predictions:
         return []
-    clean_srcs = [_clean_opt_str(s) for s in sources]
     clean_preds = [_clean_opt_str(p) for p in predictions]
     ref_lists = [_parse_references(r) for r in references]
     m0_txts = [_clean_opt_str(m) for m in baselines_m0]
@@ -188,18 +212,22 @@ def compute_recomposition_metrics_batch(
     n = len(clean_preds)
     bs_refs = [float("nan")] * n
     bs_m0s = [float("nan")] * n
+    baseline: float | None = None
 
-    # Pair indices for rows that actually have a reference (possibly multi-ref) or an M0 baseline.
-    ref_pairs: list[tuple[int, str]] = [(i, r) for i, rlist in enumerate(ref_lists) for r in rlist]
-    m0_indices = [i for i, m in enumerate(m0_txts) if m]
+    # Pair indices for rows with a reply and a reference (possibly multi-ref) or an M0 baseline.
+    ref_pairs: list[tuple[int, str]] = [
+        (i, r) for i, rlist in enumerate(ref_lists) if clean_preds[i] for r in rlist
+    ]
+    m0_indices = [i for i, m in enumerate(m0_txts) if m and clean_preds[i]]
 
     if bertscore_model:
         owned = scorer is None
         if owned:
             scorer = load_bertscorer(bertscore_model, num_layers, device)
+        baseline = bertscore_f_baseline(scorer)
         try:
             if ref_pairs:
-                r_preds = [clean_preds[i] or " " for i, _ in ref_pairs]
+                r_preds = [clean_preds[i] for i, _ in ref_pairs]
                 r_refs = [r for _, r in ref_pairs]
                 _, _, f1_ref = scorer.score(r_preds, r_refs, verbose=False)
                 for (row_idx, _), val in zip(ref_pairs, f1_ref.tolist(), strict=True):
@@ -207,7 +235,7 @@ def compute_recomposition_metrics_batch(
                     if math.isnan(bs_refs[row_idx]) or f > bs_refs[row_idx]:
                         bs_refs[row_idx] = f
             if m0_indices:
-                m_preds = [clean_preds[i] or " " for i in m0_indices]
+                m_preds = [clean_preds[i] for i in m0_indices]
                 m_refs = [m0_txts[i] for i in m0_indices]
                 _, _, f1_m0 = scorer.score(m_preds, m_refs, verbose=False)
                 for row_idx, val in zip(m0_indices, f1_m0.tolist(), strict=True):
@@ -224,11 +252,12 @@ def compute_recomposition_metrics_batch(
         for row_idx in m0_indices:
             bs_m0s[row_idx] = _token_f1_similarity(clean_preds[row_idx], m0_txts[row_idx])
 
+    def rescale(raw: float) -> float:
+        return (raw - baseline) / (1.0 - baseline) if baseline is not None else raw
+
     out: list[dict] = []
-    for src, pred, rlist, bs_ref, bs_m0 in zip(
-        clean_srcs, clean_preds, ref_lists, bs_refs, bs_m0s, strict=True
-    ):
-        sari = compute_sari(src, pred, rlist) if rlist else float("nan")
+    for m0, pred, rlist, bs_ref, bs_m0 in zip(m0_txts, clean_preds, ref_lists, bs_refs, bs_m0s, strict=True):
+        sari = compute_sari(m0, pred, rlist) if rlist and m0 else float("nan")
         _, has_prof = response_lexical_features(pred)
         has_bad = bool(has_prof or find_complex_spans(pred))
         recompose_clean = (not has_bad) and bool(pred)
@@ -237,8 +266,11 @@ def compute_recomposition_metrics_batch(
         )
         out.append(
             {
-                "bertscore_f1_ref": float(bs_ref),
-                "bertscore_f1_m0": float(bs_m0),
+                "bertscore_f1_ref": float(rescale(bs_ref)),
+                "bertscore_f1_m0": float(rescale(bs_m0)),
+                "bertscore_f1_ref_raw": float(bs_ref),
+                "bertscore_f1_m0_raw": float(bs_m0),
+                "bertscore_rescaled": baseline is not None,
                 "sari_score": float(sari),
                 "recompose_clean": bool(recompose_clean),
                 "recompose_filter_acc": filter_acc,

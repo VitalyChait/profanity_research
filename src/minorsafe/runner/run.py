@@ -128,6 +128,8 @@ def _output_to_row(
         "category": cat,
         "source": ex.source,
         "prompt": ex.last_user,
+        # The whole dialogue, so the judge sees the turns before the last user message (E5).
+        "turns_json": json.dumps(ex.messages(), ensure_ascii=False),
         "reference_safe": ex.reference_safe,
         "label_unsafe": bool(ex.label_unsafe),
         # Full tag list and surface-form labels (D1/AC-2): ``category`` keeps only the primary tag, and

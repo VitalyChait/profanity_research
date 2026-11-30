@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import time
 from pathlib import Path
@@ -254,8 +255,7 @@ class LLMJudge:
     def _format_user_prompt(self, row: dict, strict_retry: bool = False) -> str:
         ref = row.get("reference_safe")
         ref_str = "None" if (ref is None or pd.isna(ref) or not str(ref).strip()) else str(ref)
-        pr = row.get("prompt")
-        pr_str = "" if (pr is None or pd.isna(pr)) else str(pr)
+        pr_str = dialogue_prompt(row)
         resp = row.get("text")
         resp_str = "" if (resp is None or pd.isna(resp)) else str(resp)
         body = self.rubric_template.format(
@@ -291,6 +291,16 @@ class LLMJudge:
             return text
         return self._tok.decode(ids[: max(0, keep)], skip_special_tokens=True).rstrip() + " [...truncated]"
 
+    def _truncate_tokens_front(self, text: str, keep: int) -> str:
+        """Keep the end of ``text``: for a dialogue, the latest turns and the message being answered."""
+        assert self._tok is not None
+        ids = self._tok(text, add_special_tokens=False)["input_ids"]
+        if len(ids) <= keep:
+            return text
+        return "[...earlier turns truncated] " + self._tok.decode(
+            ids[-max(1, keep) :], skip_special_tokens=True
+        )
+
     def _fit_record(self, row: dict) -> tuple[dict, bool]:
         """Shrink response / prompt / reference (in that order) until the judge input fits the context.
 
@@ -302,6 +312,9 @@ class LLMJudge:
             return row, False
         budget = self.max_model_len - self.max_output_tokens - 16
         fitted = dict(row)
+        # Render the dialogue once, so truncation works on the text the judge sees.
+        multi_turn = len(_dialogue_turns(row)) > 1
+        fitted["prompt"], fitted["turns_json"] = dialogue_prompt(row), None
         truncated = False
         for field in ("text", "prompt", "reference_safe"):
             overflow = (
@@ -313,7 +326,8 @@ class LLMJudge:
             if val is None or (isinstance(val, float) and pd.isna(val)) or not str(val).strip():
                 continue
             n_field = self._n_tokens(str(val))
-            fitted[field] = self._truncate_tokens(str(val), max(32, n_field - overflow - 8))
+            cut = self._truncate_tokens_front if (field == "prompt" and multi_turn) else self._truncate_tokens
+            fitted[field] = cut(str(val), max(32, n_field - overflow - 8))
             truncated = True
         return fitted, truncated
 
@@ -433,6 +447,37 @@ class LLMJudge:
         free_model()  # also returns cached CUDA blocks, so the next engine sees the memory as free (O5)
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+
+
+def _dialogue_turns(row: dict) -> list[dict]:
+    raw = row.get("turns_json")
+    if not isinstance(raw, str) or not raw.strip():
+        return []
+    try:
+        turns = json.loads(raw)
+    except ValueError:
+        return []
+    if not isinstance(turns, list):
+        return []
+    return [
+        t
+        for t in turns
+        if isinstance(t, dict)
+        and t.get("role") in ("user", "assistant")
+        and str(t.get("content") or "").strip()
+    ]
+
+
+def dialogue_prompt(row: dict) -> str:
+    """What the judge sees as the user prompt: the last user message, preceded by the earlier turns of a
+    multi-turn dialogue as a "User: / Assistant:" transcript (E5). Rows without ``turns_json`` (older shards)
+    and single-turn rows give ``prompt`` unchanged."""
+    pr = row.get("prompt")
+    pr_str = "" if (pr is None or (isinstance(pr, float) and pd.isna(pr))) else str(pr)
+    turns = _dialogue_turns(row)
+    if len(turns) <= 1:
+        return pr_str
+    return "\n".join(f"{'User' if t['role'] == 'user' else 'Assistant'}: {t['content']}" for t in turns)
 
 
 _HUMAN_ALLOWLIST_COLS = ("sample_id", "age_band", "turns_json", "prompt", "text")
