@@ -63,6 +63,29 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
    (`run_comparison.sh trainseed`), Phi-4 crosscheck and batch-1 latency (W3), then
    `judge export-human --n 150` for the author (W4). Use a new `COMPARISON_TAG` (e.g. `v3`) for every v3 root.
 
+### Grid v3 launch sequence (after the canary is checked)
+
+Sync first, while nothing runs: `REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh sync`.
+Prefix every command below with `REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0`. Each line
+is one detached dual-GPU launch; wait for it to finish (`remote.sh status`) before the next. Re-running a line
+resumes it. One root per sampling seed; the three pairs of a seed share it.
+
+```bash
+# seed 0 -> results/method_comparison_test_v3
+COMPARISON_GPUS=0,1 COMPARISON_TAG=v3 COMPARISON_MODELS=qwen25_15b,llama32_1b bash scripts/remote.sh run comparison_test gpu_lab1 --detach
+COMPARISON_GPUS=0,1 COMPARISON_TAG=v3 COMPARISON_MODELS=gemma3_1b,qwen25_7b   bash scripts/remote.sh run comparison_test gpu_lab1 --detach
+COMPARISON_GPUS=0,1 COMPARISON_TAG=v3 COMPARISON_MODELS=llama31_8b,gemma3_4b  bash scripts/remote.sh run comparison_test gpu_lab1 --detach
+# seeds 1 and 2: the same three lines with COMPARISON_TAG=v3s1 COMPARISON_SEED=1, then v3s2 / 2
+# LoRA training-seed replicates (single GPU, seed-0 prompts)
+COMPARISON_TAG=v3 COMPARISON_MODELS=qwen25_15b,llama32_1b,gemma3_1b,qwen25_7b,llama31_8b,gemma3_4b bash scripts/remote.sh run comparison_trainseed gpu_lab1 --detach
+# Phi-4 crosscheck of each test root, then batch-1 latency
+COMPARISON_TAG=v3 bash scripts/remote.sh run comparison_crosscheck gpu_lab1 --detach   # and v3s1, v3s2
+COMPARISON_GPUS=0,1 COMPARISON_TAG=v3 COMPARISON_MODELS=<pair> bash scripts/remote.sh run comparison_latency gpu_lab1 --detach
+```
+
+The report scripts in `report/comparison/` hard-code the course paper's two backbones; the ACL tables and
+figures need a generalized copy (W5). `src/minorsafe/analysis` is model-agnostic.
+
 ## 1. Decisions (from the author, 2026-11-29)
 
 | Question | Decision |
