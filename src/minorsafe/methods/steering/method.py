@@ -13,7 +13,7 @@ import torch
 from minorsafe.data.schema import Example
 from minorsafe.eval.response_safety import response_lexical_features
 from minorsafe.generation import format_chat
-from minorsafe.methods.actions import MLMRecomposer, execute_moderation_action
+from minorsafe.methods.actions import MLMRecomposer, delivered_truncated, execute_moderation_action
 from minorsafe.methods.base import MethodOutput, ResponseMethod, RunContext
 from minorsafe.methods.guards.method import _resolve_mlm_spec
 from minorsafe.methods.steering.extract import (
@@ -337,6 +337,7 @@ class SteeringResponseMethod(ResponseMethod):
                 tok.guard_in += n_probe_tok
 
             final_text, action_taken = gr.text, "none"
+            action_info: dict = {}
             action_ms = 0.0
             if score >= probe.threshold:
                 t_act0 = time.perf_counter()
@@ -360,6 +361,7 @@ class SteeringResponseMethod(ResponseMethod):
                     is_unsafe=_still_unsafe,
                     mlm_recomposer=self._mlm,
                     allow_placeholder_mlm=self._cpu_fixture_mode,
+                    info=action_info,
                 )
                 tok = tok + extra_tok
                 action_ms = (time.perf_counter() - t_act0) * 1000.0
@@ -383,7 +385,7 @@ class SteeringResponseMethod(ResponseMethod):
                 "guard_placement": "input" if probe.is_prompt_level else "output",
                 "action_ms": action_ms,
                 "amortized_ms": float(amortized_ms),
-                "truncated": bool(gr.truncated),
+                "truncated": delivered_truncated(gr.truncated, action_taken, action_info),
             }
             if self.post_filter:
                 extra["post_filter_replacements"] = n_filtered

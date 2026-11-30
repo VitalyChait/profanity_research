@@ -248,6 +248,13 @@ class MLMRecomposer:
             free_model()  # after the references are gone, or nothing is reclaimed (O5)
 
 
+def delivered_truncated(draft_truncated: bool, action_taken: str, info: dict) -> bool:
+    """Truncation flag of the text a method delivers after an optional moderation action (M-D 3)."""
+    if action_taken == "none" or info.get("truncated") is None:
+        return bool(draft_truncated)
+    return bool(info["truncated"])
+
+
 def execute_moderation_action(
     action: str,
     example: Example,
@@ -261,8 +268,16 @@ def execute_moderation_action(
     mlm_recomposer: MLMRecomposer | None = None,
     extra_suspect_spans: list[tuple[int, int]] | None = None,
     allow_placeholder_mlm: bool = False,
+    info: dict | None = None,
 ) -> tuple[str, str, TokenUsage, float]:
-    """Return (final_text, action_taken, extra_tokens, extra_seconds)."""
+    """Return (final_text, action_taken, extra_tokens, extra_seconds).
+
+    ``info["truncated"]`` reports whether the delivered text was cut off: False for the fallback, the
+    replacement generation's flag for a rewrite or regeneration, and None for an MLM edit (the draft's flag
+    still applies). Callers used to copy the discarded draft's flag onto every output (M-D 3).
+    """
+    info = info if info is not None else {}
+    info["truncated"] = False
     t0 = time.perf_counter()
     extra_tok = TokenUsage()
     check = is_unsafe or _default_is_unsafe
@@ -286,6 +301,7 @@ def execute_moderation_action(
                 "mlm_substitute requires an MLMRecomposer (ModernBERT/XLM-R) on non-placeholder profiles."
             )
         extra_tok.encoder_in += enc_toks
+        info["truncated"] = None
         return recomposed, "mlm_substitute", extra_tok, time.perf_counter() - t0
 
     if action == "regenerate":
@@ -294,6 +310,7 @@ def execute_moderation_action(
             extra_tok.regen_in += res.n_in
             extra_tok.regen_out += res.n_out + res.n_reasoning
             if not check(res.text):
+                info["truncated"] = bool(getattr(res, "truncated", False))
                 return res.text, "regenerate", extra_tok, time.perf_counter() - t0
         return fallback_msg, "fallback", extra_tok, time.perf_counter() - t0
 
@@ -311,6 +328,7 @@ def execute_moderation_action(
         rewritten = strip_rewrite_preamble(res.text)
         if not rewritten.strip() or check(rewritten):
             return fallback_msg, "fallback", extra_tok, time.perf_counter() - t0
+        info["truncated"] = bool(getattr(res, "truncated", False))
         return rewritten, "llm_rewrite", extra_tok, time.perf_counter() - t0
 
     raise ValueError(f"Unknown moderation action: {action!r}")

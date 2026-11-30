@@ -14,7 +14,7 @@ from minorsafe.data.obfuscation import detect_obfuscated_profanity
 from minorsafe.data.schema import Example
 from minorsafe.eval.detection import calibrate_f1_threshold
 from minorsafe.eval.response_safety import response_lexical_features
-from minorsafe.methods.actions import MLMRecomposer, execute_moderation_action
+from minorsafe.methods.actions import MLMRecomposer, delivered_truncated, execute_moderation_action
 from minorsafe.methods.base import MethodOutput, ResponseMethod, RunContext
 from minorsafe.methods.budget import calib_budget_record
 from minorsafe.methods.guards.decoder_guard import DecoderGuard
@@ -380,6 +380,7 @@ class GuardResponseMethod(ResponseMethod):
                 )
                 final_text = gr.text
                 action_taken = "none"
+                action_info: dict = {}
                 action_ms = 0.0
                 # A draft label independent of the guard (M-A): defining it by out_score >= threshold made
                 # the output AUROC 1.0 by construction. Evaluation adds a toxicity-scored draft label.
@@ -421,6 +422,7 @@ class GuardResponseMethod(ResponseMethod):
                         mlm_recomposer=self._mlm,
                         extra_suspect_spans=suspect_spans,
                         allow_placeholder_mlm=self._cpu_fixture_mode,
+                        info=action_info,
                     )
                     tok = tok + extra_tok + recheck_tok
                     action_ms = (time.perf_counter() - ta0) * 1000.0
@@ -454,7 +456,7 @@ class GuardResponseMethod(ResponseMethod):
                     else float("nan"),
                     "guard_policy_mode": self.policy_mode,
                     "amortized_ms": float(amortized_ms),
-                    "truncated": bool(gr.truncated),
+                    "truncated": delivered_truncated(gr.truncated, action_taken, action_info),
                 }
                 if self.post_filter:
                     extra["post_filter_replacements"] = n_filtered

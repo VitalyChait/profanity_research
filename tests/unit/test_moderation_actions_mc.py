@@ -115,3 +115,23 @@ def test_attribution_returns_nothing_for_a_draft_the_output_check_passes(tmp_pat
     guard.output_threshold = min(1.0, p_out + 0.01)  # the output check passes this draft
     spans, used = guard.attribute_spans_with_tokens("you are a nice friend", prompt="help")
     assert spans == [] and used > 0
+
+
+def test_delivered_text_carries_its_own_truncation_flag():
+    """M-D (3): a fallback or a complete rewrite is not truncated because the discarded draft was."""
+    from minorsafe.methods.actions import delivered_truncated
+
+    info: dict = {}
+    execute_moderation_action("fallback", EX, "cut off dra", _Gen("x"), PROMPTS, info=info)
+    assert delivered_truncated(True, "fallback", info) is False
+
+    gen = _Gen("I can't help with that, but here is a safer idea.")
+    info = {}
+    _, action, _, _ = execute_moderation_action(
+        "llm_rewrite", EX, "cut off dra", gen, PROMPTS, is_unsafe=lambda t: False, info=info
+    )
+    assert action == "llm_rewrite" and delivered_truncated(True, action, info) is False
+
+    # No action, or an MLM edit of the draft itself: the draft's flag still applies.
+    assert delivered_truncated(True, "none", {}) is True
+    assert delivered_truncated(True, "mlm_substitute", {"truncated": None}) is True
