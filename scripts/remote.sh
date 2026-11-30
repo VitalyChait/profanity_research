@@ -1034,7 +1034,7 @@ EOF
 
     *)
         echo "Unknown subcommand: ${SUBCMD}" >&2
-        echo "Valid subcommands: info check users setup-ssh-key sync setup preflight gpu-test test-all autopilot run stop reset status logs pull pull-artifacts pull-data archive-to-lab2 lab1-to-lab2" >&2
+        echo "Valid subcommands: info check users setup-ssh-key sync setup preflight check-gates download gpu-test test-all autopilot run stop reset status logs pull pull-artifacts pull-data archive-to-lab2 lab1-to-lab2" >&2
         exit 1
         ;;
 esac

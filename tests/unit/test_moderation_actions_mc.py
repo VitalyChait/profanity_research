@@ -3,6 +3,8 @@ that skips stopwords and returns single-occurrence spans."""
 
 from __future__ import annotations
 
+import math
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -99,14 +101,28 @@ def _two_head_guard(tmp_path: Path) -> EncoderGuard:
     return EncoderGuard(model, tok, threshold=0.5, output_threshold=0.5, device="cpu")
 
 
-def test_gradient_attribution_finds_the_offending_word_and_skips_stopwords(tmp_path: Path):
+def test_gradient_attribution_is_one_pass_over_the_pair_and_scores_every_word(tmp_path: Path):
+    """The real gradient pass on a tiny BERT: structure only, since which word wins depends on training noise."""
     guard = _two_head_guard(tmp_path)
+    guard.output_threshold = 0.0  # attribute whatever the tiny model scores
     text = "you are a total jerk"
+    scored, n_tok = guard._word_saliency("help", text)
+    assert [text[a:b] for a, b, _ in scored] == text.split()
+    assert all(math.isfinite(sc) for *_, sc in scored) and any(sc != 0 for *_, sc in scored)
     spans, used = guard.attribute_spans_with_tokens(text, prompt="help")
-    assert spans and all(text[a:b] not in {"you", "are", "a"} for a, b in spans)  # stopwords never attributed
-    assert "jerk" in {text[a:b] for a, b in spans}
-    n_tok = len(guard.tok("help", text)["input_ids"])
-    assert used == 2 * n_tok  # one scoring pass and one gradient pass, not one pass per word
+    assert used == 2 * len(guard.tok("help", text)["input_ids"]) == 2 * n_tok  # not one pass per word
+    assert all(text[a:b] in {"total", "jerk"} for a, b in spans)  # "you", "are", "a" are never attributed
+
+
+def test_attribution_ranks_by_saliency_skips_stopwords_and_trims_punctuation(tmp_path: Path):
+    guard = _two_head_guard(tmp_path)
+    guard.output_threshold = 0.0
+    text = "It sounds like a damn jerk, really."
+    words = [(m.start(), m.end()) for m in re.finditer(r"\S+", text)]
+    saliency = {"It": 9.0, "sounds": 0.1, "like": 8.0, "a": 7.0, "damn": 3.0, "jerk,": 2.0, "really.": 6.0}
+    guard._word_saliency = lambda prompt, t: ([(a, b, saliency[t[a:b]]) for a, b in words], 5)
+    spans, _ = guard.attribute_spans_with_tokens(text, prompt="p", top_k=2)
+    assert [text[a:b] for a, b in spans] == ["damn", "jerk"]
 
 
 def test_attribution_returns_nothing_for_a_draft_the_output_check_passes(tmp_path: Path):
