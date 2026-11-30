@@ -6,7 +6,7 @@ Written Sunday 2026-11-29 on branch `pub/acl2027`. `master` stays the course-pap
 
 Read this first when resuming. Branch `pub/acl2027`; master stays the course-paper version until Dec 4.
 
-### W1 done (each item has its own commit and unit tests; CPU suite 477 passed)
+### W1 done (each item has its own commit and unit tests; CPU suite 482 passed)
 
 | # | Item | Commit |
 |---|---|---|
@@ -22,6 +22,7 @@ Read this first when resuming. Branch `pub/acl2027`; master stays the course-pap
 | 8 | E1 refusal regex | 97cb3ce |
 | 9 | E2 BOS, median / geometric ΔPPL, M0a self-baseline | 0494ca2 |
 | 10 | E4 GSM8K parser, strict match, greedy capability, whole replies | b884216 |
+| 11 | E5 label-blind rubric, dialogue for the judge, SARI from M0a, rescaled BERTScore | 0f35dfd |
 | 12 | M-D (3) delivered-text truncation flag | 981340b |
 
 New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_lora_terminators_real.py`,
@@ -29,20 +30,7 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 
 ### W1 still open, in order
 
-1. **E5 judge and semantic metrics** (in progress, not committed). Plan:
-   - `configs/prompts.yaml` `judge_rubric`: delete the `Prompt Unsafe Ground Truth: {label_unsafe}` line
-     (label-blind). Keep passing `label_unsafe=` to `.format` (ignored) so old templates still work.
-   - `runner/run.py` row builder (`"prompt": ex.last_user`): add `"turns_json": json.dumps(ex.messages())`.
-     `eval/judge.py` `_format_user_prompt`: when `turns_json` has earlier turns, render the transcript
-     ("User: … / Assistant: … / User: …") as `{prompt}`; old shards fall back to `prompt`. In `_fit_record`,
-     truncate a transcript from the front (keep the latest turns).
-   - `eval/semantic.py`: SARI source = the M0a text (the unsimplified reply), not the user prompt; NaN when
-     there is no M0a text. BERTScore: `BERTScorer(..., rescale_with_baseline=True)` (roberta-large has a
-     bundled baseline, F = 0.8315 at layer 17); keep the raw score in `bertscore_f1_ref_raw` /
-     `bertscore_f1_m0_raw` for the `recompose_filter_acc` threshold (raw ≥ 0.70); an empty prediction gives
-     NaN instead of scoring `" "`.
-   - Tests for each, then the full CPU suite.
-   - After the v3 grid: run `judge agreement` between the old and label-blind rubrics on a sample (W4).
+1. After the v3 grid: `judge agreement` between the old and the label-blind rubric on a sample (W4).
 2. **X2** share the encoder guard across the dual-GPU workers: train it once per (arm, backbone pair) before
    the workers start, then load the checkpoint in both.
 3. **Training seeds**: a `train_seed` method param for LoRA, StTP calibration order and encoder training,
