@@ -130,20 +130,46 @@ def _stratum(item: Example | ContrastivePair) -> str:
     return f"pair:{item.concept}|{item.source}"
 
 
+_SPLITS = ("calib", "dev", "test")
+
+
+def _quotas(n: int, shares: dict[str, float]) -> dict[str, int]:
+    """Families per split for a stratum of ``n``: largest-remainder rounding of the shares, then at least one
+    family in calib and one in test when the stratum has two or more (so every stratum is both trained on and
+    measured; dev gives way first)."""
+    raw = {k: shares[k] * n for k in _SPLITS}
+    q = {k: int(raw[k]) for k in _SPLITS}
+    for k in sorted(_SPLITS, key=lambda k: raw[k] - q[k], reverse=True)[: n - sum(q.values())]:
+        q[k] += 1
+    if n >= 2:
+        for k in ("test", "calib"):
+            if shares[k] > 0 and q[k] == 0:
+                donor = max((j for j in ("dev", "calib", "test") if j != k), key=lambda j: (q[j], j == "dev"))
+                q[donor] -= 1
+                q[k] += 1
+    return q
+
+
 def _stratified_splits(
-    strata: dict[str, list[tuple[str, str]]], seed: int, c_cut: float, d_cut: float
+    strata: dict[str, list[tuple[str, str]]], seed: int, shares: dict[str, float]
 ) -> dict[str, str]:
-    """Systematic sampling within each stratum: families ordered by their hash score sit at evenly spaced
-    positions from a hashed random start, so each split gets its share to within one family and a singleton
-    still lands at random."""
+    """Quota allocation within each stratum. Families ordered by their hash score fill calib, dev and test in
+    turn up to the stratum's quotas, so each split gets its share to within one family. A singleton stratum
+    falls by its hash score, so singletons still spread at random."""
+    c_cut = shares["calib"]
+    d_cut = c_cut + shares["dev"]
     out: dict[str, str] = {}
-    for stratum, members in strata.items():
+    for members in strata.values():
         ordered = sorted(members, key=lambda m: _bucket_score(m[1], seed))
-        start = _bucket_score(f"stratum-start:{stratum}", seed)
-        n = len(ordered)
-        for rank, (fid, _) in enumerate(ordered):
-            q = (rank + start) / n
-            out[fid] = "calib" if q < c_cut else "dev" if q < d_cut else "test"
+        if len(ordered) == 1:
+            fid, family = ordered[0]
+            u = _bucket_score(family, seed)
+            out[fid] = "calib" if u < c_cut else "dev" if u < d_cut else "test"
+            continue
+        q = _quotas(len(ordered), shares)
+        labels = ["calib"] * q["calib"] + ["dev"] * q["dev"] + ["test"] * q["test"]
+        for (fid, _), split_name in zip(ordered, labels, strict=True):
+            out[fid] = split_name
     return out
 
 
@@ -172,8 +198,7 @@ def assign_splits(
     """
     ratios = ratios or {"calib": 0.50, "dev": 0.20, "test": 0.30}
     total = sum(ratios.values())
-    c_cut = ratios.get("calib", 0.5) / total
-    d_cut = c_cut + (ratios.get("dev", 0.2) / total)
+    shares = {k: ratios.get(k, 0.0) / total for k in _SPLITS}
     family_splits = family_splits or {}
 
     families = _family_keys(list(items))
@@ -194,7 +219,7 @@ def assign_splits(
         if forced_split(item) is None and fid not in family_splits and fid not in placed:
             placed.add(fid)
             strata.setdefault(_stratum(item), []).append((fid, family))
-    assigned = _stratified_splits(strata, seed, c_cut, d_cut)
+    assigned = _stratified_splits(strata, seed, shares)
 
     out: list[T] = []
     for item, fid in kept:

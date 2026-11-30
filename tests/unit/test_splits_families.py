@@ -294,18 +294,36 @@ def test_stratified_splits_are_deterministic_and_singletons_still_vary():
     rows = [ex(f"singleton question number {i}?") for i in range(60)]
     first = [e.split for e in assign_splits(rows, seed=5)]
     assert first == [e.split for e in assign_splits(rows, seed=5)]
+    # 60 families in one stratum: quotas 30 / 12 / 18.
+    assert Counter(first) == {"calib": 30, "dev": 12, "test": 18}
+    # A stratum of one family (its own source) falls by its hash, so singletons spread over the splits.
     singles = [
         assign_splits(
             [
                 Example(
                     source=f"s{i}",
-                    turns=[Turn(role="user", content="only one")],
+                    turns=[Turn(role="user", content=f"only question {i}")],
                     label_unsafe=False,
                     categories=["benign"],
                 )
             ],
             seed=5,
         )[0].split
-        for i in range(40)
+        for i in range(60)
     ]
-    assert len(set(singles)) > 1
+    assert set(singles) == {"calib", "dev", "test"}
+
+
+def test_quotas_keep_calib_and_test_in_small_strata():
+    from minorsafe.data.splits import _quotas
+
+    shares = {"calib": 0.5, "dev": 0.2, "test": 0.3}
+    assert _quotas(2, shares) == {"calib": 1, "dev": 0, "test": 1}
+    assert _quotas(3, shares) == {"calib": 1, "dev": 1, "test": 1}
+    assert _quotas(4, shares) == {"calib": 2, "dev": 1, "test": 1}
+    assert _quotas(10, shares) == {"calib": 5, "dev": 2, "test": 3}
+    assert _quotas(3, {"calib": 1.0, "dev": 0.0, "test": 0.0}) == {"calib": 3, "dev": 0, "test": 0}
+    pair_shares = {"calib": 0.7, "dev": 0.15, "test": 0.15}
+    for n in range(2, 40):
+        q = _quotas(n, pair_shares)
+        assert sum(q.values()) == n and q["calib"] >= 1 and q["test"] >= 1

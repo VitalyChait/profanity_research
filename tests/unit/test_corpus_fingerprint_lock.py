@@ -1,7 +1,10 @@
 """Lock the frozen corpus provenance code hash (Step 4 invariant).
 
-Any AST change to the 16 units in ``minorsafe.data.provenance.code_hashes()`` marks the accepted
-lab1 measurement corpus (fingerprint ``dccaea02461ce5b2``, data ``5cce63082590e98d``) as stale.
+Any AST change to the 16 units in ``minorsafe.data.provenance.code_hashes()`` marks the accepted corpus as
+stale. Corpus v2 (the course paper: fingerprint ``dccaea02461ce5b2``, data ``5cce63082590e98d``, code
+``54179dcdb806b1d0``) was replaced on branch ``pub/acl2027`` by corpus v3, whose code adds per-row sampling
+(R8), stratified family splits (M-D 4) and the within-word obfuscation detector (E3). Its fingerprint and
+data digest are recorded in ``docs/RUNBOOK.md`` once lab1 rebuilds it.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from minorsafe.utils import stable_hash
 
 pytestmark = pytest.mark.unit
 
-FROZEN_CODE_COMPONENT = "54179dcdb806b1d0"
+FROZEN_CODE_COMPONENT = "0ee2ec40612ad3a1"
 FROZEN_CODE_UNITS = 16
 
 

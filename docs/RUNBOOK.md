@@ -102,6 +102,10 @@ minorsafe data report      # prints results/data_card.md
   writes `.minorsafe_source.json` (commit and local-change count) and the build reads it.
 - **Calibration budget (D6)**: `n_calib` is contrastive pairs per target concept from `calib`, in one shared order
   (`minorsafe.methods.budget`); setup reports record what each method actually trained on.
+- **Corpus v3 (branch `pub/acl2027`)**: the data-building code changed on purpose (R8 per-row sampling, M-D 4
+  stratified splits, E3 detector; code hash `0ee2ec40612ad3a1`), so the v2 corpus below is stale on this branch.
+  Rebuild with `remote.sh reset --wipe-data` and `remote.sh run data auto`, then record the new data digest and
+  fingerprint here and in `tests/unit/test_corpus_fingerprint_lock.py`. `master` keeps v2 for the course paper.
 - **Frozen corpus (2026-11-28)**: the lab1 build at commit `a8d672b` (data digest `5cce63082590e98d`, fingerprint
   `dccaea02461ce5b2`) is the measurement corpus. Do not rebuild it: `remote.sh reset` keeps `data/processed` (pass
   `--wipe-data` only to rebuild on purpose), and `bash scripts/remote.sh pull-data` copies it to the local
