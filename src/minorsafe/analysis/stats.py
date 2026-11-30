@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 import numpy as np
@@ -110,3 +111,11 @@ def holm_bonferroni(p_values: Sequence[float]) -> list[float]:
         running_max = max(running_max, adj)
         adjusted[orig_idx] = running_max
     return adjusted
+
+
+def geometric_ppl_delta_pct(log_ratios) -> float:
+    """Geometric-mean relative PPL change in % from per-row ``log(PPL / M0 PPL)`` values (NaNs ignored, E2)."""
+    vals = [float(v) for v in log_ratios if v is not None and math.isfinite(float(v))]
+    if not vals:
+        return float("nan")
+    return (math.exp(sum(vals) / len(vals)) - 1.0) * 100.0

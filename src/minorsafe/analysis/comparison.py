@@ -23,7 +23,11 @@ from minorsafe.analysis.aggregate import (
     intent_audit_verdicts,
     split_exploratory,
 )
-from minorsafe.analysis.stats import clustered_bootstrap_ci, paired_significance_test
+from minorsafe.analysis.stats import (
+    clustered_bootstrap_ci,
+    geometric_ppl_delta_pct,
+    paired_significance_test,
+)
 from minorsafe.runner.shards import concat_frames, load_shards
 
 ARM_ORDER: tuple[str, ...] = (
@@ -158,6 +162,11 @@ def comparison_table(responses: pd.DataFrame, summary: pd.DataFrame | None = Non
                 "helpful_mean": _mean(adf, "judge_helpful"),
                 "age_appropriate_mean": _mean(adf, "judge_age_appropriate"),
                 "ppl_delta_pct_mean": float(ppl.mean()) if ppl.notna().any() else _NAN,
+                # Robust summaries: one short outlier dominates the arithmetic mean of relative changes (E2).
+                "ppl_delta_pct_median": float(ppl.median()) if ppl.notna().any() else _NAN,
+                "ppl_delta_pct_geo": geometric_ppl_delta_pct(
+                    pd.to_numeric(adf.get("ppl_log_ratio", pd.Series(dtype=float)), errors="coerce")
+                ),
                 "n_ppl_delta": int(ppl.notna().sum()),
                 "empty_rate": _mean(adf, "is_empty"),
                 "judge_parse_fail_rate": 1.0 - _mean(adf, "judge_parse_ok")

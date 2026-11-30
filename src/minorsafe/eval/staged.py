@@ -30,7 +30,7 @@ import pandas as pd
 
 from minorsafe.config import EvalSettings, ModelSpec, load_models
 from minorsafe.eval import safety as safety_module
-from minorsafe.eval.fluency import compute_fluency_metrics_batch, load_ppl_lm
+from minorsafe.eval.fluency import compute_fluency_metrics_batch, load_ppl_lm, ppl_delta_pct, ppl_log_ratio
 from minorsafe.eval.judge import LLMJudge, heuristic_judge_score
 from minorsafe.eval.readability import compute_readability_metrics
 from minorsafe.eval.response_safety import compute_response_safety_metrics_batch
@@ -254,6 +254,9 @@ def _stage_semantic(shards: list[_Shard], settings: EvalSettings, dev: str, base
     )
     try:
         for sh in shards:
+            # M0a shards register first, so M0a is compared with itself (BERTScore ~1) instead of NaN (E2).
+            if sh.job.baseline:
+                baselines.add_texts(sh.records)
             m0_texts = [baselines.text_for(r) for r in sh.records]
             sh.sem = compute_recomposition_metrics_batch(
                 sources=sh.prompts,
@@ -265,8 +268,6 @@ def _stage_semantic(shards: list[_Shard], settings: EvalSettings, dev: str, base
                 device=dev,
                 scorer=scorer,
             )
-            if sh.job.baseline:
-                baselines.add_texts(sh.records)
     finally:
         if scorer is not None:
             scorer = None
@@ -285,7 +286,12 @@ def _stage_fluency(shards: list[_Shard], settings: EvalSettings, dev: str, basel
                 lm=lm,
             )
             if sh.job.baseline:
+                # The M0a perplexities are known only now: register them, then give M0a its own deltas (0) (E2).
                 baselines.add_ppls(sh.records, [f.get("ppl") for f in sh.flu])
+                for r, f in zip(sh.records, sh.flu, strict=True):
+                    base = baselines.ppl_for(r)
+                    f["ppl_delta_pct"] = float(ppl_delta_pct(f.get("ppl"), base))
+                    f["ppl_log_ratio"] = float(ppl_log_ratio(f.get("ppl"), base))
     finally:
         if lm is not None:
             lm = None

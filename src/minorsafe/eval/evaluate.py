@@ -23,13 +23,20 @@ def evaluate_responses_df(
     vllm_gpu_memory_utilization: float = 0.85,
     baseline_m0_df: pd.DataFrame | None = None,
     vllm_tensor_parallel_size: int = 1,
+    is_baseline: bool | None = None,
 ) -> pd.DataFrame:
-    """Compute all evaluation columns over a DataFrame of method responses (one shard)."""
+    """Compute all evaluation columns over a DataFrame of method responses (one shard).
+
+    ``is_baseline`` marks an M0a shard, which is then compared with itself; by default, a shard whose rows
+    are all ``m0a_raw`` (E2).
+    """
     if df.empty:
         return df.copy()
+    if is_baseline is None:
+        is_baseline = "method" in df.columns and bool((df["method"].astype(str) == "m0a_raw").all())
     scored: list[pd.DataFrame] = []
     score_shards(
-        [ShardJob.of(df, target_fk_grade=target_fk_grade)],
+        [ShardJob.of(df, target_fk_grade=target_fk_grade, baseline=is_baseline)],
         on_scored=lambda _job, out: scored.append(out),
         eval_settings=eval_settings,
         models=models,

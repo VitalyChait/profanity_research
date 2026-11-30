@@ -66,7 +66,7 @@ def test_m12_windowed_ppl_scores_tokens_beyond_max_length():
 
     long_txt = " ".join(f"w{i}" for i in range(60))
     (ppl,) = compute_ppl_batch([long_txt], ppl_model="mock", device="cpu", max_length=20, lm=(_LM(), _Tok()))
-    assert sum(seen_lengths) == 59  # all 59 next-token predictions scored across windows
+    assert sum(seen_lengths) == 60  # BOS + 60 words: all 60 words predicted across windows (E2)
     assert ppl == pytest.approx(math.exp(2.0))
 
 

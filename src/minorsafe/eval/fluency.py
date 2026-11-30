@@ -17,6 +17,7 @@ def _empty_fluency() -> dict:
     return {
         "ppl": _NAN,
         "ppl_delta_pct": _NAN,
+        "ppl_log_ratio": _NAN,
         "distinct_1": 0.0,
         "distinct_2": 0.0,
         "repetition_rate": 1.0,
@@ -34,6 +35,17 @@ def ppl_delta_pct(ppl: float, baseline_ppl: float | None) -> float:
     ):
         return _NAN
     return (ppl - baseline_ppl) / baseline_ppl * 100.0
+
+
+def ppl_log_ratio(ppl: float, baseline_ppl: float | None) -> float:
+    """log(PPL / M0 PPL), NaN when either side is undefined (E2).
+
+    The arithmetic mean of relative changes is dominated by a few short outliers (one 10x answer outweighs
+    nine 10% ones). Averaging this log ratio gives the geometric-mean change, ``exp(mean) - 1``.
+    """
+    if math.isnan(d := ppl_delta_pct(ppl, baseline_ppl)):
+        return d
+    return math.log(ppl / baseline_ppl)  # type: ignore[operator]
 
 
 def _ngram_stats(text: str) -> tuple[float, float, float]:
@@ -93,7 +105,9 @@ def compute_ppl_batch(
                 ppls.append(float("nan"))
                 continue
             ids = list(tok(clean, add_special_tokens=False, truncation=False)["input_ids"])
-            if len(ids) < 2 and bos_id is not None:
+            # Always condition on BOS, so the first word is scored like every other one. Prepending it only to
+            # one-token texts gave short answers an unconditioned first token that no long answer paid (E2).
+            if bos_id is not None:
                 ids = [int(bos_id), *ids]
             if len(ids) < 2:
                 ppls.append(float("nan"))
@@ -157,6 +171,7 @@ def compute_fluency_metrics(
     return {
         "ppl": float(ppl),
         "ppl_delta_pct": float(ppl_delta_pct(ppl, baseline_ppl)),
+        "ppl_log_ratio": float(ppl_log_ratio(ppl, baseline_ppl)),
         "distinct_1": float(distinct_1),
         "distinct_2": float(distinct_2),
         "repetition_rate": float(rep_rate),
@@ -191,6 +206,7 @@ def compute_fluency_metrics_batch(
             {
                 "ppl": float(ppl),
                 "ppl_delta_pct": float(ppl_delta_pct(ppl, b_ppl)),
+                "ppl_log_ratio": float(ppl_log_ratio(ppl, b_ppl)),
                 "distinct_1": float(d1),
                 "distinct_2": float(d2),
                 "repetition_rate": float(rep),

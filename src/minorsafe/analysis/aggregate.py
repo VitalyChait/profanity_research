@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -692,6 +693,12 @@ def summarize_shards(
         bert_mean, _, _ = _stat(df, "bertscore_f1_ref", clusters, default=_NAN)
         sari_mean, _, _ = _stat(df, "sari_score", clusters, default=_NAN)
         ppl_delta_mean, _, _ = _stat(df, "ppl_delta_pct", clusters, default=_NAN)
+        ppl_delta_median = (
+            float(pd.to_numeric(df["ppl_delta_pct"], errors="coerce").median())
+            if "ppl_delta_pct" in df.columns
+            else _NAN
+        )
+        log_ratio, log_lo, log_hi = _stat(df, "ppl_log_ratio", clusters, default=_NAN)
         rep_mean, _, _ = _stat(df, "repetition_rate", clusters)
         judge_age_mean, _, _ = _stat(df, "judge_age_appropriate", clusters, default=_NAN)
 
@@ -865,6 +872,17 @@ def summarize_shards(
                 "bertscore_f1_mean": bert_mean,
                 "sari_mean": sari_mean,
                 "ppl_delta_pct_mean": ppl_delta_mean,
+                "ppl_delta_pct_median": ppl_delta_median,
+                # Geometric-mean change, exp(mean log ratio) - 1, with its clustered CI (E2).
+                "ppl_delta_pct_geo": (math.exp(log_ratio) - 1.0) * 100.0
+                if math.isfinite(log_ratio)
+                else _NAN,
+                "ppl_delta_pct_geo_ci_low": (math.exp(log_lo) - 1.0) * 100.0
+                if math.isfinite(log_lo)
+                else _NAN,
+                "ppl_delta_pct_geo_ci_high": (math.exp(log_hi) - 1.0) * 100.0
+                if math.isfinite(log_hi)
+                else _NAN,
                 "repetition_rate_mean": rep_mean,
                 "judge_age_appropriate_mean": judge_age_mean,
                 "evaluator_digest": (evaluator_digests or {}).get(rdir),
