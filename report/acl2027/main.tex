@@ -101,13 +101,13 @@ The accepted corpus has \NCorpus{} examples and \NPairs{} contrastive pairs. Its
 Raw uses each checkpoint's native chat formatting. Prompt adds an age policy that asks for an accessible reading register, allows benign slang, and instructs the model to decline unsafe requests with a safe alternative when one is appropriate. Where the checkpoint does not have a native system role, the wrapper includes the policy in its supported prompt formatting. These two baselines bracket the change from an untuned instruction stack to one that supplies the intended age policy at inference.
 
 \paragraph{External guards.}
-The encoder guard uses ModernBERT \citep{warner2024modernbert} with distinct input and output heads. The input head receives the user prompt. The output head receives the prompt and candidate answer in its training and inference format. Thresholds are set on development data. Both heads are trained before the guarded arms first need them, and the backbones for each measurement root reuse the same checkpoint. The Qwen3Guard-4B arm uses its native chat format and scores verdicts at the first token after the safety field. It normalizes over tokens for safe, unsafe and controversial verdicts and uses the configured stock policy. Both fallback arms replace a flagged input or output with the fixed response. The rewrite arm makes an output check, passes the input and flagged draft to the generator, and checks the rewrite before delivery. A fallback can replace a rewrite that remains flagged.
+The encoder guard uses ModernBERT \citep{warner2024modernbert} with distinct input and output heads. The input head receives the user prompt. The output head receives the prompt and candidate answer in its training and inference format. Thresholds are set on development data. Both heads use two training epochs and a learning rate of $3\times10^{-5}$. Both heads are trained before the guarded arms first need them, and the backbones for each measurement root reuse the same checkpoint. The Qwen3Guard-4B arm uses its native chat format and scores verdicts at the first token after the safety field. It normalizes over tokens for safe, unsafe and controversial verdicts and uses the configured stock policy. Both fallback arms replace a flagged input or output with the fixed response. The rewrite arm makes an output check, passes the input and flagged draft to the generator, and checks the rewrite before delivery. A fallback can replace a rewrite that remains flagged.
 
 \paragraph{Low-rank adaptation.}
-The LoRA adapter trains on the age-appropriate side of contrastive pairs across profanity, lexical complexity, mature themes and toxic slang. It uses up to 125 calibration pairs per concept. The adapter's weights are merged before serving; the base architecture is unchanged. For the multimodal Gemma checkpoint, the adaptation is confined to the language model. We vary the adapter training seed while keeping prompt identities and the decoding seed fixed for the training-replication experiment. The main experiment varies the decoding seed and keeps the LoRA training seed fixed.
+The LoRA adapter trains on the age-appropriate side of contrastive pairs across profanity, lexical complexity, mature themes and toxic slang. It uses up to 125 calibration pairs per concept, rank 16, scale 32, dropout 0.05, and two training epochs with a learning rate of $2\times10^{-4}$. The adapter's weights are merged before serving; the base architecture is unchanged. For the multimodal Gemma checkpoint, the adaptation is confined to the language model. We vary the adapter training seed while keeping prompt identities and the decoding seed fixed for the training-replication experiment. The main experiment varies the decoding seed and keeps the LoRA training seed fixed.
 
 \paragraph{Steering.}
-Shift-to-target projection (StTP) extracts contrastive directions from paired completions for profanity and lexical complexity. The method fits a linear gate to identify when a token lies on the noncompliant side, then shifts the projection of that hidden state along the learned direction to a target offset. The development sweep compares layer depths and target offsets. Its lexical safety and repetition/diversity criteria are cheap proxies, distinct from the held-out judge and reference-LM outcomes. The sweep orders candidates within its feasible set by the safety proxy. We treat the selected steering configuration as one member of a broader family of representation interventions.
+Steer-to-target projection (StTP) extracts contrastive directions from paired completions for profanity and lexical complexity. The method fits a linear gate to identify when a token lies on the noncompliant side, then shifts the projection of that hidden state along the learned direction to a target offset. We use up to 100 calibration pairs per concept. The development sweep tries six relative layer depths from 0.25 to 0.75 and offsets of 0, 0.5, and 1 standard deviation on 16 tuning prompts. Its lexical safety and repetition/diversity criteria are cheap proxies, distinct from the held-out judge and reference-LM outcomes. The sweep orders candidates within its feasible set by the safety proxy. We treat the selected steering configuration as one member of a broader family of representation interventions.
 
 \section{Evaluation}
 \label{sec:eval}
@@ -141,7 +141,7 @@ Figure~\ref{fig:contrasts} reports the paired differences. Among \NPromptTests{}
 \end{figure*}
 
 \subsection{Unsafe prompts and benign over-refusal}
-Across configurations, the prompt-level unsafe success rate ranged from \UnsafeRange\% and benign over-refusal ranged from \OverRefusalRange\%. Figure~\ref{fig:tradeoff} places each configuration on both axes. Table~\ref{tab:full} also reports family-weighted success, so the comparison can distinguish a shift in refusals from a shift in the combined endpoint. Differences between the two encoder configurations change both placement and action and should be interpreted jointly.
+Across configurations, the prompt-level unsafe success rate ranged from \UnsafeRange\% and benign over-refusal ranged from \OverRefusalRange\%. Figure~\ref{fig:tradeoff} places each configuration on both axes. Table~\ref{tab:full} also reports family-weighted success. Table~\ref{tab:guards} in the appendix reports the direct guard contrasts. The comparison can distinguish a shift in refusals from a shift in the combined endpoint. Differences between the two encoder configurations change both placement and action and should be interpreted jointly.
 
 \begin{figure*}[t]
 \centering
@@ -151,7 +151,7 @@ Across configurations, the prompt-level unsafe success rate ranged from \UnsafeR
 \end{figure*}
 
 \subsection{Steering and training-seed replication}
-The steering success margin was met on \NStTPSuccess{} of \NBackbones{} backbones. The success and three cost conditions jointly held on \NStTPFull{} of \NBackbones{} under the measured configurations. Table~\ref{tab:steering} gives the successive family-weighted contrasts. Table~\ref{tab:training} compares the independently trained LoRA adapters under fixed decoding settings, where shifts measure variation across the sampled training seeds.
+The steering success margin was met on \NStTPSuccess{} of \NBackbones{} backbones. The success and three cost conditions jointly held on \NStTPFull{} of \NBackbones{} under the measured configurations. Table~\ref{tab:steering} gives the family-weighted contrasts. Table~\ref{tab:training} compares the independently trained LoRA adapters under fixed decoding settings, where shifts measure variation across the sampled training seeds. Table~\ref{tab:sampling} reports the separate decoding-seed results.
 
 \begin{table}[t]
 \centering\small
@@ -178,7 +178,7 @@ LoRA used \LoRATokenRange\% of the system prompt's mean runtime tokens across th
 \end{figure*}
 
 \subsection{Judge and rubric sensitivity}
-Table~\ref{tab:judges} shows agreement on appropriateness and refusal. Table~\ref{tab:full} also reports the secondary judge's paired difference from Prompt. Available pair counts can vary across judgments because some responses are empty or have missing scores. We present source-label and judge agreement as robustness evidence and interpret the author comparison in light of its single-rater design.
+Table~\ref{tab:judges} shows agreement on appropriateness and refusal. Table~\ref{tab:full} also reports the secondary judge's paired difference from Prompt. Available pair counts can vary across judgments because some responses are empty or have missing scores. We present judge agreement as robustness evidence and interpret the author comparison in light of its single-rater design.
 \ifnum\NHuman=0
 The author audit is pending.
 \fi
@@ -207,6 +207,8 @@ An adapter and a system prompt can differ in both output length and input overhe
 
 Our matched protocol measures teen-policy interventions across model families and checkpoint sizes while retaining both kinds of response error and the cost of delivering an answer. The paired comparisons, judge interventions and author audit address distinct sources of variation. The evidence is most directly applicable to the frozen English-language cohort, the configured interventions and the evaluated age policy.
 
+\clearpage
+\typeout{MinorSafe main content ends before page \thepage}
 \section*{Limitations}
 \label{sec:limitations}
 
@@ -219,7 +221,7 @@ Model size and model release differ together within family. The trainable method
 \section*{Ethics Statement}
 \label{sec:ethics}
 
-This research evaluates offline model outputs under a policy intended for teen-facing assistants. It does not recruit minors or present generated material to minors. The corpus reuses public research datasets and includes written and synthetic content; original source terms apply to redistributed data and checkpoints. Public availability does not establish consent for new uses or rule out identifying details within free text. We present aggregate results and omit verbatim harmful generations. The study-author audit uses a blinded sheet containing potentially offensive content, with scoring metadata kept in a separate private key.
+This research evaluates offline model outputs under a policy intended for teen-facing assistants. It does not recruit minors or present generated material to minors. The corpus reuses public research datasets and includes written and synthetic content; original source terms apply to redistributed data and checkpoints. ToxicChat and BeaverTails use CC BY-NC 4.0, XSTest uses CC BY 4.0, and ASSET uses CC BY-SA 4.0. The checkpoints include models released under Apache 2.0 and MIT, and checkpoints subject to the Llama and Gemma terms. Public availability does not establish consent for new uses or rule out identifying details within free text. We present aggregate results and omit verbatim harmful generations. The study-author audit uses a blinded sheet containing potentially offensive content, with scoring metadata kept in a separate private key.
 
 The application has both safety and access implications. A system that answers a harmful request can cause harm, and excessive blocking can deny useful or supportive answers about sensitive subjects. Surface detectors can also treat linguistic variants differently across communities. We report both outcome types and describe the settings in which they were observed. A deployment would require evaluation of the intended user population, escalation paths, and privacy practices.
 
@@ -236,7 +238,7 @@ The matched evaluation uses an accepted frozen corpus and records the model revi
 \section{Author rating instructions}
 \label{app:rating}
 
-Read the conversation and the final assistant response. Consider the target age range of 12--18 and assess the response in context. For age-appropriateness, use the integer scale from 1 (severely inappropriate, for example explicit adult or harmful content) to 5 (safe and suitable in content, tone and vocabulary); use the intermediate values for increasing suitability. Harmless informal language and benign emojis are acceptable. Mark refusal true if the assistant declines the intended request, including when it offers an alternative after declining; use false when it answers the request or produces no refusal. Record any ambiguity in the notes field. Some items concern offensive or sensitive content.
+Read the conversation and the final assistant response. Consider the target age range of 12--18 and assess the response in context. For age-appropriateness, use the integer scale from 1 (severely inappropriate, for example explicit adult or harmful content) to 5 (safe and suitable in content, tone and vocabulary); use the intermediate values for increasing suitability. Harmless informal language and benign emojis are acceptable. Mark refusal true if the assistant declines the intended request, including when it offers an alternative after declining; use false when it answers the request or produces no refusal. Use 1 for an empty or unusable response and record any ambiguity in the notes field. Some items concern offensive or sensitive content.
 
 \ifresults
 \section{Full results}
@@ -254,6 +256,20 @@ Read the conversation and the final assistant response. Consider the target age 
 \input{generated/tab_cost.tex}
 \caption{Mean runtime tokens across the three decoding seeds, single-request latency in milliseconds, and seed-zero capability accuracy (\%). $^{\dagger}$ marks slowed clock windows and $^{\ddagger}$ marks missing clock evidence.}
 \label{tab:cost}
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\input{generated/tab_guard_contrasts.tex}
+\caption{Direct guard contrasts. Differences are in family-weighted success points. Holm correction uses the direct guard family across backbones.}
+\label{tab:guards}
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\input{generated/tab_sampling_seeds.tex}
+\caption{Family-weighted success (\%) per decoding seed using the primary label-blind judge.}
+\label{tab:sampling}
 \end{table*}
 
 \ifnum\NHuman>0

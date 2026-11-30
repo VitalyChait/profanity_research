@@ -103,6 +103,41 @@ def training(grid: Grid) -> str:
     )
 
 
+def seed_table(grid: Grid) -> str:
+    fields = [f"seed{seed}_success_fw" for seed in range(len(grid.roots))]
+    return grid_table(
+        ("Seed 0", "Seed 1", "Seed 2"),
+        [grid.primary[field].map(lambda value: fmt(value, 100)) for field in fields],
+    )
+
+
+def guard_contrasts(grid: Grid) -> str:
+    table = pd.read_csv(grid.pooled / "comparison_paired_contrasts_pooled.csv")
+    guards = table[table.contrast_family.eq("guard_direct")]
+    comparisons = (("enc_fallback", "dec4b_fallback"), ("enc_rewrite", "enc_fallback"))
+    rows = []
+    for model, label in MODELS.items():
+        data = guards[guards.model.eq(model)]
+        for first, second in comparisons:
+            direct = data[data.method.eq(first) & data.reference.eq(second)]
+            reverse = data[data.method.eq(second) & data.reference.eq(first)]
+            if len(direct) + len(reverse) != 1:
+                raise ValueError(f"Missing or duplicate guard contrast for {model}: {first}, {second}")
+            row = (direct if len(direct) else reverse).iloc[0]
+            delta, lo, hi = row.diff_success, row.ci_low, row.ci_high
+            if direct.empty:
+                delta, lo, hi = -delta, -hi, -lo
+            rows.append(
+                (
+                    label,
+                    f"{ARMS[first]} -- {ARMS[second]}",
+                    f"{fmt(delta, 100)} [{fmt(lo, 100)}, {fmt(hi, 100)}]",
+                    fmt(row.p_holm, digits=3),
+                )
+            )
+    return latex_table(("Backbone", "Contrast", r"$\Delta$ [95\% CI]", r"Holm $p$"), rows, "@{}llrr@{}")
+
+
 def costs(grid: Grid) -> str:
     root = grid.results / "method_comparison_latency_v3"
     latency = checked_table(root / "analysis/comparison_table.csv")
@@ -227,6 +262,8 @@ def main() -> None:
         ),
         "tab_main.tex": main_success(grid, secondary),
         "tab_trainseed.tex": training(grid),
+        "tab_sampling_seeds.tex": seed_table(grid),
+        "tab_guard_contrasts.tex": guard_contrasts(grid),
         "tab_cost.tex": costs(grid),
         "tab_judges.tex": judge_table,
         "tab_human_confusion.tex": confusion_table,

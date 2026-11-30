@@ -7,7 +7,7 @@ Draft responses for the OpenReview form. Section names refer to the anonymous re
 | A1 · Limitations | Yes. Limitations discusses age-band aggregation, English and synthetic coverage, measurement uncertainty, single-author ratings and limited model and serving settings. |
 | A2 · Potential risks | Yes. Ethics Statement covers harmful model answers, undue refusal, community variation and privacy. |
 | B1 · Citation of artifacts | Yes. Related Work, Data, Methods and Evaluation cite the datasets, intervention methods, checkpoints and scoring tools. Reproducibility describes revision tracking. |
-| B2 · Terms and licenses | Partial. Ethics Statement describes the intended use and the requirement to respect upstream terms. The submission still needs a per-asset terms inventory tied to the recorded revisions. |
+| B2 · Terms and licenses | Yes for the principal assets. The Ethics Statement identifies upstream terms, and the [asset inventory](ASSET_TERMS.md) links the source data and model terms. The frozen corpus and run manifests record the revisions. |
 | B3 · Intended use | Yes. Ethics Statement and Limitations describe an offline, aggregate comparison under a research policy for ages 12–18 and the evidence needed before deployment. |
 | B4 · Identifiers and offensive content | Partial. Data and Ethics Statement describe intentional inclusion of sensitive material and omission of verbatim harmful generations. The pipeline does not establish comprehensive identifier removal from reused free text. |
 | B5 · Documentation | Yes. Data and Limitations describe language, source domains, augmentation and the limits of demographic coverage. The benchmark does not identify the actual ages of public-corpus writers. |
