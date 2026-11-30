@@ -15,7 +15,8 @@ set -euo pipefail
 #                 (delivered single-request latency; the test blocks measure latency under batch-64 serving)
 #     trainseed   two more LoRA adapters (train_seed 14 and 15; the test grid's adapter uses 13) on the same 300
 #                 test prompts -> results/method_comparison_trainseed_v1 (training-seed variance)
-#   profile defaults to gpu_lab1; models default to qwen25_15b then llama32_1b.
+#   profile defaults to gpu_lab1; models default to COMPARISON_MODELS (comma-separated), else qwen25_15b then
+#   llama32_1b.
 #   COMPARISON_TAG=v2 selects new output roots (needed after any generation-affecting code change).
 #   COMPARISON_COUNT overrides the prompt count. COMPARISON_SEED (default 0) selects the sampling seed; pair a
 #   non-default seed with its own COMPARISON_TAG (e.g. COMPARISON_TAG=v2s1 COMPARISON_SEED=1, a replication).
@@ -37,6 +38,9 @@ shift
 PROFILE="${1:-gpu_lab1}"
 [[ $# -gt 0 ]] && shift
 MODELS=("$@")
+if [[ ${#MODELS[@]} -eq 0 && -n "${COMPARISON_MODELS:-}" ]]; then
+    IFS=, read -r -a MODELS <<< "${COMPARISON_MODELS}"
+fi
 [[ ${#MODELS[@]} -eq 0 ]] && MODELS=(qwen25_15b llama32_1b)
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

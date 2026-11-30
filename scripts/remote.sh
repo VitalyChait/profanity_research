@@ -17,7 +17,8 @@ set -euo pipefail
 #   test-all [profile] [flags]   Sync and execute full local/GPU verification suite (`run_all_tests.sh`)
 #   autopilot [profile] [flags]  Sync, validate setup/preflight/HF gates, then launch full unattended sequence in background
 #   run <phase> [profile] [--detach] [--no-sync]
-#                                phase may also be comparison_<dev|test|ext|crosscheck|latency>[_<model>] (scripts/run_comparison.sh)
+#                                phase may also be comparison_<dev|test|ext|crosscheck|latency|trainseed>[_<model>]
+#                                (scripts/run_comparison.sh); COMPARISON_MODELS=a,b,c sets the backbones of a single-GPU run
 #                                Sync and execute a phase, or use the deployed checkout with --no-sync
 #   stop                         Stop MinorSafe tmux sessions/processes running inside REMOTE_DIR and clear locks
 #                                (other folders' runs and unrelated vLLM workers are never touched)
@@ -106,7 +107,7 @@ CLI_OVERRIDES=()
 # REMOTE_DIR lets a second checkout (e.g. a publication branch) live beside the main one; the path and marker
 # guards below still apply to it.
 for _var in REQUIRE_EXCLUSIVE MAX_IDLE_GPU_MEM_MB MAX_IDLE_GPU_UTIL_PCT REMOTE_PROFILE VPN_CHECK_TIMEOUT COMPARISON_GPUS \
-    COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED MINORSAFE_GPU_LOCK_DIR REMOTE_DIR; do
+    COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_MODELS MINORSAFE_GPU_LOCK_DIR REMOTE_DIR; do
     if [[ -n "${!_var+set}" ]]; then
         CLI_OVERRIDES+=("${_var}=${!_var}")
     fi
@@ -601,7 +602,7 @@ EOF
         CMP_STAGE=""
         CMP_MODEL=""
         DUAL=0
-        if [[ "${PHASE}" =~ ^comparison_(dev|test|ext|crosscheck|latency)(_([a-z0-9_]+))?$ ]]; then
+        if [[ "${PHASE}" =~ ^comparison_(dev|test|ext|crosscheck|latency|trainseed)(_([a-z0-9_]+))?$ ]]; then
             CMP_STAGE="${BASH_REMATCH[1]}"
             CMP_MODEL="${BASH_REMATCH[3]}"
         fi
@@ -629,7 +630,11 @@ EOF
             RUN_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_msba.sh '${RUN_PROFILE}'"
         elif [[ -n "${CMP_STAGE}" ]]; then
             CMP_ENV=""
-            for var in COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_GPUS; do
+            if [[ -n "${COMPARISON_MODELS:-}" && ! "${COMPARISON_MODELS}" =~ ^[a-z0-9_]+(,[a-z0-9_]+)*$ ]]; then
+                echo "[remote] ERROR: COMPARISON_MODELS must be comma-separated model aliases." >&2
+                exit 2
+            fi
+            for var in COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_GPUS COMPARISON_MODELS; do
                 [[ -n "${!var:-}" ]] && CMP_ENV+=" export ${var}=$(printf '%q' "${!var}");"
             done
             REQUIRE_LAUNCHER=""

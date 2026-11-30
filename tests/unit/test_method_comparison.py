@@ -451,3 +451,22 @@ def test_three_seed_replication_includes_retraining_variance_and_all_seed_pairs(
     guard_vs_guard = paired.loc[("enc_rewrite", "enc_fallback")]
     assert guard_vs_guard["ci_resampling"] == "replicate_and_family"
     assert (guard_vs_guard["ci_low"], guard_vs_guard["ci_high"]) == (0, 0)
+
+
+def test_comparison_models_sets_the_backbones_of_a_single_gpu_run():
+    import os
+    import subprocess
+
+    env = {**os.environ, "DRY_RUN": "1", "COMPARISON_MODELS": "qwen25_15b,gemma3_4b,llama31_8b"}
+    out = subprocess.run(
+        ["bash", str(REPO_ROOT / "scripts" / "run_comparison.sh"), "dev", "gpu_lab1"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    ).stdout
+    order = [line.split("model=")[1] for line in out.splitlines() if "START block" in line]
+    assert order == ["qwen25_15b", "gemma3_4b", "llama31_8b"]
+    src = (REPO_ROOT / "scripts" / "remote.sh").read_text()
+    assert "comparison_(dev|test|ext|crosscheck|latency|trainseed)" in src
+    assert "COMPARISON_SEED COMPARISON_MODELS MINORSAFE_GPU_LOCK_DIR" in src
