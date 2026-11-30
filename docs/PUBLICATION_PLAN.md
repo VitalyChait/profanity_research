@@ -56,11 +56,12 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 - Course checkout `/home/vitaly/profanity_research` (corpus v2): do not touch until Dec 4.
 - v3 checkout `/home/vitaly/profanity_research_v3`. Use it with
   `REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh <cmd>`.
-- The corpus v3 build was started from commit a47efce at about 19:45 (detached, `minorsafe.cli data build
-  --hardware gpu_lab1`). It was still in teacher synthesis at about 23:00. Check it with
+- The corpus v3 build started at about 19:45 (detached, `minorsafe.cli data build --hardware gpu_lab1`). It
+  was still in teacher synthesis at about 23:00. Check it with
   `… remote.sh exec 'tail -c 600 results/logs/latest.log; ls data/processed'`.
-- The corpus does not depend on the commits after a47efce (they do not touch fingerprinted modules), so the
-  build stays valid. Sync the checkout to the branch head after the build finishes, not during it.
+- The v3 checkout is an rsync copy (no `.git`). Its fingerprinted files (`data/*.py`, `eval/safety.py`,
+  `generation.py`, `utils.py`) have the same sha256 as the branch head (checked at 23:00), so the build is
+  valid for the current code. Sync the checkout to the branch head after the build finishes, not during it.
 
 ### After the corpus build
 
