@@ -44,14 +44,22 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 - Corpus v3 is built and frozen (data digest `4cc883e01802a7ad`, fingerprint `db2f806876c296bf`; details in
   `docs/RUNBOOK.md`). The v3 checkout is an rsync copy (no `.git`); sync it to the branch head before the GPU
   tests and canaries.
-- Cached on lab1: Qwen2.5-1.5B/7B, Llama-3.2-1B/3.1-8B, Gemma-3-1B, Qwen3Guard-4B, ModernBERT, Mistral-Small
-  AWQ, Phi-4. **Gemma-3-4B still needs downloading** (about 8.6 GB; 50 GB free).
+- All six backbones, Qwen3Guard-4B, ModernBERT, Mistral-Small AWQ and Phi-4 are cached (about 41 GB free).
+- The v3 checkout was synced to the branch head on 2026-11-29; `remote.sh test-all` passed there (490 CPU,
+  12 GPU tests).
+- **Running (started 2026-11-29 20:50 EST):** the v3 dev canary, six backbones × seven arms × 12 dev prompts,
+  single GPU 0, output `results/method_comparison_dev_v3`. Monitor with
+  `REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh status`. Relaunch (it resumes) with
+  `REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 COMPARISON_TAG=v3
+  COMPARISON_MODELS=qwen25_15b,llama32_1b,gemma3_1b,qwen25_7b,llama31_8b,gemma3_4b bash scripts/remote.sh run
+  comparison_dev gpu_lab1 --detach`.
 
 ### After the corpus build
 
 1. Done: digest and fingerprint recorded, class balance and strata checked.
-2. Sync lab1 to the branch head, download Gemma-3-4B, run `remote.sh test-all` (CPU + GPU tests).
-3. Dev canary on all 6 backbones (12 prompts × 7 arms), then the test grid, LoRA seed replicates
+2. Done: lab1 synced, Gemma-3-4B downloaded, `test-all` passed.
+3. Check the dev canary: every (backbone, arm) admitted, no empty or truncated replies out of line, encoder
+   thresholds shared across backbones, Gemma-3-4B arms sane. Then the test grid, LoRA seed replicates
    (`run_comparison.sh trainseed`), Phi-4 crosscheck and batch-1 latency (W3), then
    `judge export-human --n 150` for the author (W4). Use a new `COMPARISON_TAG` (e.g. `v3`) for every v3 root.
 
