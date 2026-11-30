@@ -27,7 +27,7 @@ from minorsafe.methods.steering.hooks import ResidualSteeringHook
 from minorsafe.methods.steering.probes import ResidualLinearProbe
 from minorsafe.methods.steering.sweep import sweep_steering_hyperparams
 from minorsafe.registry import free_model, get_decoder_layers, load_decoder
-from minorsafe.runtime_gen import refine_reasoning_counts
+from minorsafe.runtime_gen import refine_reasoning_counts, runtime_chat_messages
 from minorsafe.telemetry.cost import SetupReport
 from minorsafe.telemetry.tokens import TokenUsage
 
@@ -232,7 +232,10 @@ class SteeringResponseMethod(ResponseMethod):
                 h = out[0] if isinstance(out, tuple) else out
                 captured.append(h[:, -1, :].detach().cpu().float().numpy())
 
-        prompts = [format_chat(self.tokenizer, msgs, self.ctx.generator_spec) for msgs in batch_msgs]
+        spec = self.ctx.generator_spec
+        prompts = [
+            format_chat(self.tokenizer, runtime_chat_messages(msgs, spec), spec) for msgs in batch_msgs
+        ]
         old_pad_side = getattr(self.tokenizer, "padding_side", "left")
         if hasattr(self.tokenizer, "padding_side"):
             self.tokenizer.padding_side = "left"

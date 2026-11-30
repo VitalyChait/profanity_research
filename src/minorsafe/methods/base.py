@@ -9,8 +9,8 @@ from typing import Any
 
 from minorsafe.config import AgeBand, HardwareProfile, MethodSpec, ModelSpec
 from minorsafe.data.schema import ContrastivePair, Example
-from minorsafe.generation import ChatGenerator
 from minorsafe.registry import free_model, load_decoder
+from minorsafe.runtime_gen import RuntimeChatGenerator
 from minorsafe.telemetry.cost import SetupReport
 from minorsafe.telemetry.tokens import TokenUsage
 
@@ -63,7 +63,7 @@ class ResponseMethod(ABC):
         self.ctx: RunContext | None = None
         self.model = None
         self.tokenizer = None
-        self.generator: ChatGenerator | None = None
+        self.generator: RuntimeChatGenerator | None = None
         self._owns_model = False
         # Opt-in lexicon post-filter. OFF by default so the measured effect is the method's own.
         # Enable only for an explicitly named hybrid arm (and pair it with an M0a + post_filter control).
@@ -91,9 +91,9 @@ class ResponseMethod(ABC):
             self._owns_model = True
         self.generator = self._make_generator(ctx)
 
-    def _make_generator(self, ctx: RunContext) -> ChatGenerator:
+    def _make_generator(self, ctx: RunContext) -> RuntimeChatGenerator:
         spec_tokens = ctx.generator_spec.max_new_tokens if ctx.generator_spec else None
-        return ChatGenerator(
+        return RuntimeChatGenerator(
             self.model,
             self.tokenizer,
             spec=ctx.generator_spec,
