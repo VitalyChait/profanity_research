@@ -5,6 +5,7 @@ Written Sunday 2026-11-29 on branch `pub/acl2027`. `master` stays the course-pap
 ## 0. Status and next steps (updated 2026-11-29, evening)
 
 Read this first when resuming. Branch `pub/acl2027`; master stays the course-paper version until Dec 4.
+Handoff and review of the v3 fixes (goals, map, findings, ordered next actions, rules): `docs/REVIEW_V3_FIXES_AND_NEXT_ACTIONS.md`, tag `acl2027-v3-review-2026-11-30`.
 
 ### W1 done
 
