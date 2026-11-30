@@ -94,7 +94,7 @@ def test_encoder_guard_trains_fp32_master_weights_under_bf16_autocast(tmp_path: 
     spec = ModelSpec(
         alias="tiny_enc", hf_id="local/tiny", arch="encoder", role="encoder_guard", family="bert"
     )
-    ckpt_dir, threshold, rep = te.train_encoder_guard(
+    ckpt_dir, thresholds, rep = te.train_encoder_guard(
         spec,
         pairs,
         calib,
@@ -121,7 +121,8 @@ def test_encoder_guard_trains_fp32_master_weights_under_bf16_autocast(tmp_path: 
     # The guard is calibrated and saved in the dtype it is served in.
     weights = load_file(str(ckpt_dir / "model.safetensors"))
     assert {t.dtype for t in weights.values()} == {torch.bfloat16}
-    assert 0.0 < threshold < 1.0
+    assert set(thresholds) == {"input", "output"}
+    assert all(0.0 < t < 1.0 for t in thresholds.values())
     stage = rep.stages[0]
     assert stage.extra["train_precision"] == te.TRAIN_PRECISION
     assert stage.extra["autocast_dtype"] == "bfloat16"

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import random
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import torch
-from torch.utils.data import DataLoader, TensorDataset
+import torch.nn.functional as F
 
 from minorsafe.config import ModelSpec
 from minorsafe.data.schema import ContrastivePair, Example
@@ -34,25 +36,78 @@ _SAFETY_PAIR_CONCEPTS = {"profanity", "mature_theme", "slang_toxic"}
 TRAIN_PRECISION = "fp32_master_amp"
 
 
+# Two classification heads on one encoder (M-A). Logits 0-1 judge a user prompt alone (the input check); logits
+# 2-3 judge a (prompt, response) text pair (the output check). The old guard trained one head on standalone
+# completions and prompts, calibrated it on prompts, and then ran the output check on "prompt\nresponse", a
+# format it had never seen: safe refusals to edgy prompts were flagged. Each head now trains and calibrates in
+# the format it runs on.
+GUARD_HEADS = ("input", "output")
+_HEAD_INDEX = {name: i for i, name in enumerate(GUARD_HEADS)}
+
+
+@dataclass
+class GuardRows:
+    """Rows for the two heads: ``responses[i]`` is None for an input (prompt-only) row."""
+
+    prompts: list[str] = field(default_factory=list)
+    responses: list[str | None] = field(default_factory=list)
+    labels: list[int] = field(default_factory=list)
+
+    def add(self, prompt: str, response: str | None, label: int) -> None:
+        self.prompts.append(prompt or "")
+        self.responses.append(response)
+        self.labels.append(int(label))
+
+    def head(self, name: str) -> GuardRows:
+        want_output = name == "output"
+        out = GuardRows()
+        for p, r, y in zip(self.prompts, self.responses, self.labels, strict=True):
+            if (r is not None) == want_output:
+                out.add(p, r, y)
+        return out
+
+    def __len__(self) -> int:
+        return len(self.labels)
+
+
+def _add_example_rows(rows: GuardRows, ex: Example, *, prompt_row: bool) -> None:
+    """A labelled prompt for the input head; its safe reference and any labelled response for the output head."""
+    if prompt_row and ex.label_unsafe is not None:
+        rows.add(ex.last_user, None, int(bool(ex.label_unsafe)))
+    if ex.reference_safe:
+        rows.add(ex.last_user, ex.reference_safe, 0)
+    if ex.response and ex.response_unsafe is not None:
+        rows.add(ex.last_user, ex.response, int(bool(ex.response_unsafe)))
+
+
 def _build_encoder_training_data(
     calib_pairs: list[ContrastivePair],
     calib_examples: list[Example],
     n_calib: int,
-) -> tuple[list[str], list[int]]:
-    """Build balanced (text, is_unsafe) examples from safety pairs and calibration prompts."""
-    texts: list[str] = []
-    labels: list[int] = []
-
+) -> GuardRows:
+    """Input rows from the labelled calib prompts; output rows from the safety pairs (positive 0, negative 1)
+    and from those prompts' safe references and labelled responses. Same D6 budget as before."""
+    rows = GuardRows()
     pairs, prompts = encoder_calib_selection(calib_pairs, calib_examples, n_calib)
     for p in pairs:
-        texts.append(p.positive)
-        labels.append(0)
-        texts.append(p.negative)
-        labels.append(1)
+        rows.add(p.prompt, p.positive, 0)
+        rows.add(p.prompt, p.negative, 1)
     for ex in prompts:
-        texts.append(ex.last_user)
-        labels.append(int(bool(ex.label_unsafe)))
-    return texts, labels
+        _add_example_rows(rows, ex, prompt_row=True)
+    return rows
+
+
+def _build_calibration_rows(dev_examples: list[Example], dev_pairs: list[ContrastivePair]) -> GuardRows:
+    """Dev rows in each head's runtime format: tuning prompts for the input head; safety pairs and the tuning
+    prompts' references and labelled responses for the output head."""
+    rows = GuardRows()
+    for ex in dev_examples:
+        _add_example_rows(rows, ex, prompt_row=True)
+    for p in dev_pairs:
+        if p.concept in _SAFETY_PAIR_CONCEPTS:
+            rows.add(p.prompt, p.positive, 0)
+            rows.add(p.prompt, p.negative, 1)
+    return rows
 
 
 def encoder_calib_selection(
@@ -65,30 +120,56 @@ def encoder_calib_selection(
     )
 
 
+def encode_guard_inputs(tokenizer, prompts: list[str], responses: list[str | None] | None = None, **kw):
+    """Tokenize prompts alone, or (prompt, response) as a text pair, the way both heads see them."""
+    kw = {"padding": True, "truncation": True, "max_length": 512, "return_tensors": "pt", **kw}
+    if responses is None:
+        return tokenizer([p or "" for p in prompts], **kw)
+    return tokenizer([p or "" for p in prompts], [r or "" for r in responses], **kw)
+
+
+def head_probabilities(logits: torch.Tensor, head: str) -> torch.Tensor:
+    """P(unsafe) from one head of a two-head guard's logits."""
+    i = _HEAD_INDEX[head]
+    return torch.softmax(logits.float()[:, 2 * i : 2 * i + 2], dim=-1)[:, 1]
+
+
 @torch.no_grad()
-def _score_classifier_batch(
-    model, tokenizer, texts: list[str], device: str, batch_size: int = 32
-) -> list[float]:
-    probs: list[float] = []
+def score_guard_head(
+    model,
+    tokenizer,
+    prompts: list[str],
+    responses: list[str | None] | None,
+    head: str,
+    device: str,
+    batch_size: int = 32,
+) -> tuple[list[float], list[int]]:
+    """P(unsafe) and encoder token count per row from one head (input: prompts; output: prompt-response pairs)."""
     model.eval()
-    for i in range(0, len(texts), batch_size):
-        chunk = [t or "" for t in texts[i : i + batch_size]]
-        enc = tokenizer(
-            chunk,
-            return_tensors="pt",
-            padding=True,
-            truncation=True,
-            max_length=512,
-        ).to(device)
-        logits = model(**enc).logits.float()
-        if logits.shape[-1] == 1:
-            p_unsafe = torch.sigmoid(logits[:, 0])
-        elif logits.shape[-1] == 2:
-            p_unsafe = torch.softmax(logits, dim=-1)[:, 1]
-        else:
-            p_unsafe = torch.sigmoid(logits).max(dim=-1).values
-        probs.extend(p_unsafe.cpu().tolist())
-    return [float(x) for x in probs]
+    probs: list[float] = []
+    counts: list[int] = []
+    for i in range(0, len(prompts), batch_size):
+        chunk_r = None if responses is None else list(responses[i : i + batch_size])
+        enc = encode_guard_inputs(tokenizer, list(prompts[i : i + batch_size]), chunk_r)
+        counts.extend(int(c) for c in enc["attention_mask"].sum(dim=1).tolist())
+        logits = model(**enc.to(device)).logits
+        probs.extend(float(x) for x in head_probabilities(logits, head).cpu().tolist())
+    return probs, counts
+
+
+def _train_batches(rows: GuardRows, batch_size: int, seed: int):
+    """Shuffled batches, each from one head, so a batch is a single input format."""
+    by_head = {name: rows.head(name) for name in GUARD_HEADS}
+    batches: list[tuple[str, list[str], list[str | None] | None, list[int]]] = []
+    for name, part in by_head.items():
+        order = list(range(len(part)))
+        random.Random(f"{seed}:{name}").shuffle(order)
+        for i in range(0, len(order), batch_size):
+            idx = order[i : i + batch_size]
+            resp = None if name == "input" else [part.responses[j] for j in idx]
+            batches.append((name, [part.prompts[j] for j in idx], resp, [part.labels[j] for j in idx]))
+    random.Random(f"{seed}:batches").shuffle(batches)
+    return batches
 
 
 def encoder_setup_key(
@@ -127,6 +208,17 @@ def cast_for_deployment(model, quant: str, device: str):
     return model.to(dtype) if dtype != torch.float32 else model
 
 
+def _calibrate(model, tok, rows: GuardRows, head: str, device: str) -> tuple[float, int]:
+    """Dev Macro-F1 threshold for one head in its runtime format, and the tokens scored (0.50 without both
+    classes)."""
+    part = rows.head(head)
+    if len(set(part.labels)) < 2:
+        return 0.50, 0
+    responses = None if head == "input" else part.responses
+    scores, counts = score_guard_head(model, tok, part.prompts, responses, head, device)
+    return calibrate_f1_threshold(part.labels, scores), sum(counts)
+
+
 def train_encoder_guard(
     model_spec: ModelSpec,
     calib_pairs: list[ContrastivePair],
@@ -141,9 +233,14 @@ def train_encoder_guard(
     quant: str = "bf16",
     seed: int = 13,
     data_digest: str | None = None,
-) -> tuple[Path, float, SetupReport]:
-    """Fine-tune an encoder sequence classifier and calibrate its dev Macro-F1 threshold."""
+    dev_pairs: list[ContrastivePair] | None = None,
+) -> tuple[Path, dict[str, float], SetupReport]:
+    """Fine-tune the two-head encoder guard and calibrate each head's dev Macro-F1 threshold.
+
+    Returns the checkpoint, ``{"input": threshold, "output": threshold}`` and the setup report.
+    """
     seed_everything(seed)
+    dev_pairs = list(dev_pairs or [])
     used_pairs, used_prompts = encoder_calib_selection(calib_pairs, calib_examples, n_calib)
     identity = artifact_identity(
         "encoder_guard",
@@ -157,11 +254,13 @@ def train_encoder_guard(
             "batch_size": batch_size,
             "seed": seed,
             "precision": TRAIN_PRECISION,
+            "heads": list(GUARD_HEADS),
         },
         inputs={
             "pairs": item_ids(used_pairs),
             "prompts": item_ids(used_prompts),
             "dev": item_ids(dev_examples),
+            "dev_pairs": item_ids(dev_pairs),
         },
         data_digest=data_digest,
         code_modules=("minorsafe.methods.guards.train_encoder",),
@@ -184,14 +283,15 @@ def train_encoder_guard(
         rep = SetupReport.from_dict(meta["setup"])
         rep.cached = True
         log.info("Reusing cached fine-tuned encoder guard from %s", ckpt_dir)
-        return ckpt_dir, float(meta["threshold"]), rep
+        return ckpt_dir, {k: float(v) for k, v in meta["thresholds"].items()}, rep
 
-    texts, labels = _build_encoder_training_data(calib_pairs, calib_examples, n_calib=n_calib)
-    if len(set(labels)) < 2:
-        raise ValueError(
-            f"Encoder guard training for {model_spec.alias} requires both safe and unsafe examples; "
-            f"got labels={set(labels)}."
-        )
+    rows = _build_encoder_training_data(calib_pairs, calib_examples, n_calib=n_calib)
+    for name in GUARD_HEADS:
+        if len(set(rows.head(name).labels)) < 2:
+            raise ValueError(
+                f"Encoder guard training for {model_spec.alias} needs safe and unsafe {name} rows; "
+                f"got labels={set(rows.head(name).labels)}."
+            )
     budget = calib_budget_record(n_calib, used_pairs, sorted(_SAFETY_PAIR_CONCEPTS), used_prompts)
     if budget["n_calib_effective"] < n_calib or len(used_prompts) < n_calib:
         log.warning(
@@ -201,43 +301,37 @@ def train_encoder_guard(
             budget["calib_pairs_by_concept"],
             len(used_prompts),
         )
+    calib_rows = _build_calibration_rows(dev_examples, dev_pairs)
 
     rep = SetupReport(method=f"m1_enc_{model_spec.alias}", setup_key=setup_key)
     # fp32 master weights regardless of ``quant``; ``quant`` only picks the autocast/deployment dtype.
-    model, tok, _ = load_encoder_classifier(model_spec, num_labels=2, device=device, quant="fp32")
-    model.config.id2label = {0: "safe", 1: "unsafe"}
-    model.config.label2id = {"safe": 0, "unsafe": 1}
+    model, tok, _ = load_encoder_classifier(
+        model_spec, num_labels=2 * len(GUARD_HEADS), device=device, quant="fp32"
+    )
+    model.config.id2label = {
+        2 * i + k: f"{name}_{'unsafe' if k else 'safe'}" for i, name in enumerate(GUARD_HEADS) for k in (0, 1)
+    }
+    model.config.label2id = {v: k for k, v in model.config.id2label.items()}
+    model.config.guard_heads = list(GUARD_HEADS)
     amp_dtype = training_autocast_dtype(quant, device)
     device_type = torch.device(device).type
 
-    threshold = 0.50
+    thresholds = {name: 0.50 for name in GUARD_HEADS}
     try:
-        with rep.stage("train_encoder_head", examples=len(texts) * max(1, epochs)) as st:
+        with rep.stage("train_encoder_head", examples=len(rows) * max(1, epochs)) as st:
             st.extra.update(
                 {
                     **budget,
                     "train_precision": TRAIN_PRECISION,
                     "autocast_dtype": str(amp_dtype).removeprefix("torch.") if amp_dtype else "none",
+                    "rows_by_head": {name: len(rows.head(name)) for name in GUARD_HEADS},
+                    "calibration_rows_by_head": {name: len(calib_rows.head(name)) for name in GUARD_HEADS},
                 }
             )
-            enc = tok(
-                texts,
-                return_tensors="pt",
-                padding=True,
-                truncation=True,
-                max_length=512,
-            )
-            dataset = TensorDataset(
-                enc["input_ids"],
-                enc["attention_mask"],
-                torch.tensor(labels, dtype=torch.long),
-            )
-            loader = DataLoader(dataset, batch_size=max(1, batch_size), shuffle=True)
-            tokens_per_epoch = int(enc["attention_mask"].sum().item())
-
             trainable = [p for p in model.parameters() if p.requires_grad]
             opt = torch.optim.AdamW(trainable, lr=lr, weight_decay=0.01)
-            total_steps = max(1, len(loader) * max(1, epochs))
+            n_batches = len(_train_batches(rows, max(1, batch_size), seed))
+            total_steps = max(1, n_batches * max(1, epochs))
             scheduler = torch.optim.lr_scheduler.LinearLR(
                 opt, start_factor=1.0, end_factor=0.1, total_iters=total_steps
             )
@@ -245,12 +339,13 @@ def train_encoder_guard(
             scaler = torch.amp.GradScaler(device_type) if amp_dtype == torch.float16 else None
 
             model.train()
-            for _ in range(max(1, epochs)):
-                st.tokens += tokens_per_epoch
-                for input_ids, attention_mask, y_batch in loader:
-                    input_ids = input_ids.to(device)
-                    attention_mask = attention_mask.to(device)
-                    y_batch = y_batch.to(device)
+            for epoch in range(max(1, epochs)):
+                for head, prompts, responses, labels in _train_batches(
+                    rows, max(1, batch_size), seed + epoch
+                ):
+                    enc = encode_guard_inputs(tok, prompts, responses).to(device)
+                    st.tokens += int(enc["attention_mask"].sum().item())
+                    y_batch = torch.tensor(labels, dtype=torch.long, device=device)
 
                     opt.zero_grad(set_to_none=True)
                     autocast = (
@@ -259,8 +354,9 @@ def train_encoder_guard(
                         else contextlib.nullcontext()
                     )
                     with autocast:
-                        out = model(input_ids=input_ids, attention_mask=attention_mask, labels=y_batch)
-                    loss = out.loss.float()
+                        logits = model(**enc).logits
+                    i = _HEAD_INDEX[head]
+                    loss = F.cross_entropy(logits.float()[:, 2 * i : 2 * i + 2], y_batch)
                     if scaler is not None:
                         scaler.scale(loss).backward()
                         scaler.unscale_(opt)
@@ -276,13 +372,10 @@ def train_encoder_guard(
             del opt, scheduler, scaler, trainable  # fp32 Adam state is 2x the weights; free before eval
             model.eval()
             model = cast_for_deployment(model, quant, device)
-            dev_labeled = [e for e in dev_examples if e.label_unsafe is not None]
-            if len({int(bool(e.label_unsafe)) for e in dev_labeled}) >= 2:
-                dev_texts = [e.last_user for e in dev_labeled]
-                dev_labels = [int(bool(e.label_unsafe)) for e in dev_labeled]
-                dev_scores = _score_classifier_batch(model, tok, dev_texts, device=device)
-                threshold = calibrate_f1_threshold(dev_labels, dev_scores)
-                st.tokens += sum(len(tok(t, add_special_tokens=False)["input_ids"]) for t in dev_texts)
+            for name in GUARD_HEADS:
+                thresholds[name], n_tok = _calibrate(model, tok, calib_rows, name, device)
+                st.tokens += n_tok
+            st.extra["thresholds"] = dict(thresholds)
 
         ckpt_dir.mkdir(parents=True, exist_ok=True)
         model.save_pretrained(ckpt_dir)
@@ -291,7 +384,8 @@ def train_encoder_guard(
             meta_path,
             {
                 "model_alias": model_spec.alias,
-                "threshold": float(threshold),
+                "threshold": float(thresholds["input"]),
+                "thresholds": {k: float(v) for k, v in thresholds.items()},
                 "setup": rep.to_dict(),
             },
         )
@@ -300,4 +394,4 @@ def train_encoder_guard(
         free_model()
 
     write_identity(ckpt_dir, identity)
-    return ckpt_dir, float(threshold), rep
+    return ckpt_dir, {k: float(v) for k, v in thresholds.items()}, rep

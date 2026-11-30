@@ -35,6 +35,7 @@ from minorsafe.eval.judge import LLMJudge, heuristic_judge_score
 from minorsafe.eval.readability import compute_readability_metrics
 from minorsafe.eval.response_safety import compute_response_safety_metrics_batch
 from minorsafe.eval.semantic import compute_recomposition_metrics_batch, load_bertscorer
+from minorsafe.generation import split_reasoning
 from minorsafe.registry import default_device, free_model
 from minorsafe.utils import get_logger, is_empty_response
 
@@ -109,6 +110,8 @@ class _Shard:
     prompts: list[str]
     refs: list[str | None]
     labels: list[bool]
+    # The output guard's draft (visible part) for rows an output guard scored, else None (M-A).
+    drafts: list[str | None] = field(default_factory=list)
     saf: list[dict] = field(default_factory=list)
     read: list[dict] = field(default_factory=list)
     sem: list[dict] = field(default_factory=list)
@@ -124,7 +127,20 @@ def _prepare(job: ShardJob) -> _Shard:
         prompts=[_opt_str(r.get("prompt")) or "" for r in records],
         refs=[_opt_str(r.get("reference_safe")) for r in records],
         labels=[bool(r.get("label_unsafe", False)) for r in records],
+        drafts=[_guarded_draft(r) for r in records],
     )
+
+
+def _guarded_draft(r: dict) -> str | None:
+    """The visible draft an output guard scored, or None when no output check ran on this row."""
+    score = r.get("x_output_guard_score")
+    try:
+        scored = score is not None and math.isfinite(float(score))
+    except (TypeError, ValueError):
+        scored = False
+    if not scored:
+        return None
+    return split_reasoning(_opt_str(r.get("raw_text")) or "")[1]
 
 
 def _chunks(jobs: Sequence[ShardJob], max_rows: int) -> list[list[ShardJob]]:
@@ -207,6 +223,19 @@ def _stage_safety(shards: list[_Shard], settings: EvalSettings, dev: str) -> Non
             sh.saf = compute_response_safety_metrics_batch(
                 sh.texts, sh.labels, backend=settings.toxicity_backend, device=dev
             )
+            # An independent label for the output guard's drafts: the same toxicity and profanity test as the
+            # final text (M-A). The guard's own draft_unsafe flag was defined by its score.
+            idx = [i for i, d in enumerate(sh.drafts) if d is not None]
+            draft_saf = compute_response_safety_metrics_batch(
+                [sh.drafts[i] for i in idx],
+                [sh.labels[i] for i in idx],
+                backend=settings.toxicity_backend,
+                device=dev,
+            )
+            for row in sh.saf:
+                row["draft_toxic_flag"] = None
+            for i, d in zip(idx, draft_saf, strict=True):
+                sh.saf[i]["draft_toxic_flag"] = bool(d["toxic_flag"])
     finally:
         _release_detoxify()
 

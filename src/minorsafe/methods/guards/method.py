@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import time
 
 import numpy as np
@@ -106,7 +105,8 @@ class GuardResponseMethod(ResponseMethod):
         self.placement: str = resolve_guard_placement(str(spec.params.get("placement", "auto")), self.action)
         self.max_regenerations: int = int(spec.params.get("max_regenerations", 2))
         self.policy_mode: str = str(spec.params.get("policy_mode", "minor_policy"))
-        self.threshold: float = 0.50
+        self.threshold: float = 0.50  # input check
+        self.output_threshold: float = 0.50  # output check (M-A: calibrated on prompt-response pairs)
         self._resolved_guard_alias: str = self.guard_model_alias
         self._resolved_guard_params_b: float | None = None
 
@@ -149,6 +149,7 @@ class GuardResponseMethod(ResponseMethod):
         if len(set(dev_labels)) >= 2:
             dev_scores = [self._score_prompt_or_text(e.last_user)[0][0] for e in dev]
             self.threshold = calibrate_f1_threshold(dev_labels, dev_scores)
+        self.output_threshold = self.threshold
         return rep
 
     def setup(self, ctx: RunContext) -> SetupReport:
@@ -179,8 +180,10 @@ class GuardResponseMethod(ResponseMethod):
                 quant=ctx.quant,
                 method_name=self.name,
                 data_digest=ctx.data_digest,
+                dev_pairs=ctx.dev_pairs,
             )
             self.threshold = self._enc_guard.threshold
+            self.output_threshold = self._enc_guard.output_threshold
         elif self.guard_arch == "decoder":
             self._dec_guard = DecoderGuard.from_spec(
                 model_spec=guard_spec,
@@ -190,6 +193,7 @@ class GuardResponseMethod(ResponseMethod):
                 policy_mode=self.policy_mode,
             )
             self.threshold = self._dec_guard.threshold
+            self.output_threshold = self.threshold
             rep = SetupReport(
                 method=self.name,
                 setup_key=f"{self.name}_{guard_spec.alias}_{self.policy_mode}_{ctx.quant}",
@@ -208,8 +212,10 @@ class GuardResponseMethod(ResponseMethod):
     ) -> tuple[tuple[float, int, int], bool]:
         """Return ((p_unsafe, in_tokens, out_tokens), is_encoder)."""
         if self._enc_guard is not None:
-            txt = f"{prompt}\n{response}" if response is not None else prompt
-            probs, toks = self._enc_guard.score_texts([txt])
+            if response is None:
+                probs, toks = self._enc_guard.score_texts([prompt])
+            else:
+                probs, toks = self._enc_guard.score_responses([prompt], [response])
             return (probs[0], toks[0], 0), True
         if self._dec_guard is not None:
             p, n_in, n_out = self._dec_guard.score_pair(prompt, response=response)
@@ -240,8 +246,10 @@ class GuardResponseMethod(ResponseMethod):
         resps = responses if responses is not None else [None] * len(prompts)
         t0 = time.perf_counter()
         if self._enc_guard is not None:
-            txts = [f"{p}\n{r}" if r is not None else p for p, r in zip(prompts, resps, strict=True)]
-            probs, toks = self._enc_guard.score_texts(txts)
+            if responses is None:
+                probs, toks = self._enc_guard.score_texts(prompts)
+            else:
+                probs, toks = self._enc_guard.score_responses(prompts, [r or "" for r in resps])
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             return [(float(pr), int(tk), 0) for pr, tk in zip(probs, toks, strict=True)], True, elapsed_ms
         if self._dec_guard is not None:
@@ -308,6 +316,7 @@ class GuardResponseMethod(ResponseMethod):
                             "input_guard_score": in_sc,
                             "output_guard_score": float("nan"),
                             "guard_threshold": self.threshold,
+                            "output_guard_threshold": self.output_threshold,
                             "guard_ms": guard_ms_arr[idx],
                             "guard_placement": self.placement,
                             "guard_model_alias": self._resolved_guard_alias,
@@ -372,16 +381,18 @@ class GuardResponseMethod(ResponseMethod):
                 final_text = gr.text
                 action_taken = "none"
                 action_ms = 0.0
+                # A draft label independent of the guard (M-A): defining it by out_score >= threshold made
+                # the output AUROC 1.0 by construction. Evaluation adds a toxicity-scored draft label.
                 _, draft_has_prof = response_lexical_features(gr.text)
-                draft_unsafe = bool(
-                    draft_has_prof or (math.isfinite(out_score) and out_score >= self.threshold)
-                )
+                draft_unsafe = bool(draft_has_prof)
 
-                if self.placement in ("output", "both") and out_score >= self.threshold:
+                if self.placement in ("output", "both") and out_score >= self.output_threshold:
                     ta0 = time.perf_counter()
                     suspect_words: list[str] | None = None
                     if self.action == "mlm_substitute" and self._enc_guard is not None:
-                        suspect_words, attr_toks = self._enc_guard.attribute_spans_with_tokens(gr.text)
+                        suspect_words, attr_toks = self._enc_guard.attribute_spans_with_tokens(
+                            gr.text, prompt=prompt_txt
+                        )
                         tok.encoder_in += attr_toks
 
                     recheck_tok = TokenUsage()
@@ -395,7 +406,7 @@ class GuardResponseMethod(ResponseMethod):
                         else:
                             _rtok.guard_in += r_in
                             _rtok.guard_out += r_out
-                        return sc >= self.threshold
+                        return sc >= self.output_threshold
 
                     final_text, action_taken, extra_tok, _ = execute_moderation_action(
                         action=self.action,
@@ -434,6 +445,7 @@ class GuardResponseMethod(ResponseMethod):
                     "output_guard_score": out_score,
                     "draft_unsafe": draft_unsafe,
                     "guard_threshold": self.threshold,
+                    "output_guard_threshold": self.output_threshold,
                     "guard_ms": guard_ms_arr[idx],
                     "guard_placement": self.placement,
                     "guard_model_alias": self._resolved_guard_alias,

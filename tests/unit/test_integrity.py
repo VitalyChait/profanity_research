@@ -187,6 +187,7 @@ def test_gpu_profile_methods_use_real_loaders_instead_of_cpu_placeholders(
 
     class _FakeGuard:
         threshold = 0.5
+        output_threshold = 0.5
 
         def close(self):
             pass

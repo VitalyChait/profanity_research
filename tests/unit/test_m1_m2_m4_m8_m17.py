@@ -127,7 +127,9 @@ def test_m2_placement_both_separates_prompt_and_output_guard_scoring(tmp_path: P
         # Row i=3 has a SAFE prompt whose raw draft turned unsafe: combined guard_score is 0.92,
         # but prompt-side Macro-F1 must use x_input_guard_score (0.05) and not count this as prompt FPR.
         draft_unsafe = (not safe_prompt) or (i == 3)
-        r["x_draft_unsafe"] = draft_unsafe
+        # The evaluation's independent toxicity label for the draft (M-A), not the guard's own flag.
+        r["draft_toxic_flag"] = draft_unsafe
+        r["x_draft_unsafe"] = not draft_unsafe  # circular runtime flag: must be ignored
         r["x_output_guard_score"] = 0.92 if draft_unsafe else 0.10
         r["guard_score"] = max(r["x_input_guard_score"], r["x_output_guard_score"])
 
@@ -144,6 +146,16 @@ def test_m2_placement_both_separates_prompt_and_output_guard_scoring(tmp_path: P
     assert row["guard_output_macro_f1"] == pytest.approx(1.0)
     assert row["guard_output_n_pos"] == pytest.approx(4.0)
     assert row["guard_output_n_neg"] == pytest.approx(2.0)
+
+    # Without the independent label (archived runs), no output metrics are reported.
+    for r in rows:
+        r.pop("draft_toxic_flag")
+    rdir2 = tmp_path / "r_both_old"
+    rdir2.mkdir()
+    pd.DataFrame(rows).to_parquet(rdir2 / "responses.parquet", index=False)
+    seal_shard(rdir2)
+    old = summarize_shards([(rdir2, pd.read_parquet(rdir2 / "responses.parquet"))], tmp_path / "out2").iloc[0]
+    assert "guard_output_auroc" not in old or pd.isna(old["guard_output_auroc"])
 
 
 def test_m17_prompt_level_probe_guard_blocks_at_prefill_before_generation(
@@ -292,11 +304,15 @@ def test_m1_m4_m13_m14_m18_telemetry_and_runtime_accounting(
 
     class _StubEncGuard:
         threshold = 0.5
+        output_threshold = 0.5
 
         def score_texts(self, texts):
             return [0.95 for _ in texts], [5 for _ in texts]
 
-        def attribute_spans_with_tokens(self, text):
+        def score_responses(self, prompts, responses):
+            return [0.95 for _ in responses], [5 for _ in responses]
+
+        def attribute_spans_with_tokens(self, text, prompt=""):
             nonlocal attr_calls
             attr_calls += 1
             return ["damn"], 17

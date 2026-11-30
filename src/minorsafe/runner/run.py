@@ -347,6 +347,14 @@ def run_experiment(
         "n_tune_examples": len(dev_ex),
     }
     calib_pairs = calibration_order([p for p in all_pairs if p.split == "calib"], seed=13)
+    # Dev pairs for the encoder guard's prompt-response calibration (M-A). Pairs share family IDs with
+    # examples (D3), so a pair from a dev measurement family is left out (D5).
+    measure_fids = {(e.meta or {}).get("family_id") for e in dev_all if has_roles and dev_role(e) != DEV_TUNE}
+    dev_pairs = [
+        p for p in all_pairs if p.split == "dev" and (p.meta or {}).get("family_id") not in measure_fids
+    ]
+    partition["tune_pair_ids_digest"] = stable_hash(sorted(p.id for p in dev_pairs), 16)
+    partition["n_tune_pairs"] = len(dev_pairs)
 
     # The exact example x seed set every shard of this experiment must hold (R1, R2).
     expected_keys = {(e.id, int(s)) for e in split_examples for s in exp.seeds}
@@ -561,6 +569,7 @@ def run_experiment(
                         calib_pairs=calib_pairs,
                         calib_examples=calib_ex,
                         dev_examples=dev_ex,
+                        dev_pairs=dev_pairs,
                         quant=rspec.quant,
                         artifact_dir=artifact_store,
                         data_digest=data_digest,

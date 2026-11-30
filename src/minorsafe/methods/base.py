@@ -25,6 +25,8 @@ class RunContext:
     calib_pairs: list[ContrastivePair] = field(default_factory=list)
     calib_examples: list[Example] = field(default_factory=list)
     dev_examples: list[Example] = field(default_factory=list)
+    # Dev pairs outside the dev measurement families, for prompt-response calibration (M-A).
+    dev_pairs: list[ContrastivePair] = field(default_factory=list)
     quant: str = "bf16"
     artifact_dir: Path = Path("results/artifacts")
     # Digest of data/processed; part of every trained artifact's identity (R3).

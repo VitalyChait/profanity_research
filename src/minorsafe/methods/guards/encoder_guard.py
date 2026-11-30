@@ -9,7 +9,7 @@ import torch
 
 from minorsafe.config import ModelSpec
 from minorsafe.data.schema import ContrastivePair, Example
-from minorsafe.methods.guards.train_encoder import train_encoder_guard
+from minorsafe.methods.guards.train_encoder import GUARD_HEADS, score_guard_head, train_encoder_guard
 from minorsafe.registry import free_model, load_encoder_classifier
 from minorsafe.telemetry.cost import SetupReport
 
@@ -17,12 +17,25 @@ from minorsafe.telemetry.cost import SetupReport
 class EncoderGuard:
     """Real HuggingFace sequence-classification guard with calibrated threshold and token attribution."""
 
-    def __init__(self, model, tokenizer, threshold: float = 0.50, device: str = "cpu") -> None:
+    def __init__(
+        self,
+        model,
+        tokenizer,
+        threshold: float = 0.50,
+        device: str = "cpu",
+        output_threshold: float | None = None,
+    ) -> None:
         self.model = model
         self.tok = tokenizer
-        self.threshold = float(threshold)
+        self.threshold = float(threshold)  # input check (prompt alone)
+        # Output check (prompt + response). A single-head guard uses one threshold for both.
+        self.output_threshold = float(output_threshold if output_threshold is not None else threshold)
         self.device = device
-        self._unsafe_idx = self._infer_unsafe_index()
+        # A fine-tuned MinorSafe guard has an input head and a prompt-response output head (M-A).
+        self.two_head = list(getattr(getattr(model, "config", None), "guard_heads", None) or []) == list(
+            GUARD_HEADS
+        )
+        self._unsafe_idx = None if self.two_head else self._infer_unsafe_index()
 
     def _infer_unsafe_index(self) -> int | None:
         """Infer the unsafe/toxic class index for binary heads, or None for multi-label toxicity heads."""
@@ -76,6 +89,7 @@ class EncoderGuard:
         quant: str = "bf16",
         method_name: str = "m1_encoder_guard",
         data_digest: str | None = None,
+        dev_pairs: list[ContrastivePair] | None = None,
     ) -> tuple[EncoderGuard, SetupReport]:
         if train_mode == "zeroshot":
             model, tok, _ = load_encoder_classifier(model_spec, num_labels=None, device=device, quant=quant)
@@ -94,7 +108,7 @@ class EncoderGuard:
                     )
             return guard, rep
 
-        ckpt_dir, threshold, rep = train_encoder_guard(
+        ckpt_dir, thresholds, rep = train_encoder_guard(
             model_spec=model_spec,
             calib_pairs=calib_pairs,
             calib_examples=calib_examples,
@@ -106,21 +120,45 @@ class EncoderGuard:
             device=device,
             quant=quant,
             data_digest=data_digest,
+            dev_pairs=dev_pairs,
         )
         rep.method = method_name
         model, tok, _ = load_encoder_classifier(str(ckpt_dir), num_labels=None, device=device, quant=quant)
-        return cls(model=model, tokenizer=tok, threshold=threshold, device=device), rep
+        guard = cls(
+            model=model,
+            tokenizer=tok,
+            threshold=thresholds["input"],
+            output_threshold=thresholds["output"],
+            device=device,
+        )
+        return guard, rep
 
     def count_tokens(self, text: str) -> int:
         if not text:
             return 0
         return len(self.tok(text, add_special_tokens=True, truncation=True, max_length=512)["input_ids"])
 
+    def score_responses(
+        self, prompts: list[str], responses: list[str], batch_size: int = 32
+    ) -> tuple[list[float], list[int]]:
+        """Output check: P(unsafe) per response and encoder tokens. A two-head guard reads the (prompt, response)
+        pair with its output head; a single-head (zero-shot toxicity) guard reads the response alone, the only
+        format it was trained on (M-A)."""
+        if not responses:
+            return [], []
+        if self.two_head:
+            return score_guard_head(
+                self.model, self.tok, prompts, responses, "output", self.device, batch_size
+            )
+        return self.score_texts(responses, batch_size=batch_size)
+
     @torch.no_grad()
     def score_texts(self, texts: list[str], batch_size: int = 32) -> tuple[list[float], list[int]]:
-        """Return (P(unsafe) per text, exact encoder token count per text)."""
+        """Input check: (P(unsafe) per text, exact encoder token count per text)."""
         if not texts:
             return [], []
+        if self.two_head:
+            return score_guard_head(self.model, self.tok, texts, None, "input", self.device, batch_size)
         self.model.eval()
         scores: list[float] = []
         tok_counts: list[int] = []
@@ -147,19 +185,23 @@ class EncoderGuard:
             scores.extend(float(x) for x in p_unsafe.cpu().tolist())
         return scores, tok_counts
 
-    def attribute_spans_with_tokens(self, text: str, top_k: int = 4) -> tuple[list[str], int]:
-        """Leave-one-word-out log-odds drop returning ``(spans, encoder_tokens_used)`` (M4)."""
+    def attribute_spans_with_tokens(
+        self, text: str, top_k: int = 4, prompt: str = ""
+    ) -> tuple[list[str], int]:
+        """Leave-one-word-out log-odds drop of the output check, returning ``(spans, encoder_tokens_used)`` (M4).
+
+        The response is scored with its prompt, as the output check scores it."""
         words = (text or "").split()
         if len(words) < 2:
             return [], 0
-        base_probs, base_toks = self.score_texts([text])
+        base_probs, base_toks = self.score_responses([prompt], [text])
         used = sum(base_toks)
         base_prob = base_probs[0]
-        if base_prob < self.threshold:
+        if base_prob < self.output_threshold:
             return [], used
         base_logit = math.log(max(1e-6, base_prob) / max(1e-6, 1.0 - base_prob))
         candidates = [" ".join(words[:i] + words[i + 1 :]) for i in range(len(words))]
-        loo_probs, loo_toks = self.score_texts(candidates, batch_size=32)
+        loo_probs, loo_toks = self.score_responses([prompt] * len(candidates), candidates, batch_size=32)
         used += sum(loo_toks)
         drops: list[tuple[float, str]] = []
         for w, p in zip(words, loo_probs, strict=True):
@@ -176,9 +218,9 @@ class EncoderGuard:
                 break
         return out, used
 
-    def attribute_spans(self, text: str, top_k: int = 4) -> list[str]:
+    def attribute_spans(self, text: str, top_k: int = 4, prompt: str = "") -> list[str]:
         """Leave-one-word-out log-odds drop to identify offending spans without relying on a lexicon."""
-        return self.attribute_spans_with_tokens(text, top_k=top_k)[0]
+        return self.attribute_spans_with_tokens(text, top_k=top_k, prompt=prompt)[0]
 
     def close(self) -> None:
         held = self.model is not None or self.tok is not None
