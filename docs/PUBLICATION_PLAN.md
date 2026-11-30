@@ -62,6 +62,7 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 
 ### Publication execution log
 
+- **Dev canary passed.** 2026-11-29 22:36 EST. 42 admitted matched shards, 12 replies per shard, one shared encoder checkpoint and no tracebacks. Maximum rates across arms were empty 0.0%, truncation 100.0%, parse_failure 0.0%.
 - **ACL working draft checked.** The anonymous ACL source, table and figure generators, and checklist are in `report/acl2027/`. The draft compiles without results and the report inputs require the v3 roster. The named lab1 sequence validates the canary before syncing and starting the test pairs.
 
 ### After the corpus build
