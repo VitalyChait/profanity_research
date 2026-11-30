@@ -148,11 +148,11 @@ gemma3_4b:
   arch: decoder
   role: generator
   family: gemma
-  size_group: M
-  params_b: 4.00
+  size_group: L  # the larger Gemma of the publication grid's 3 families x 2 sizes
+  params_b: 4.30
   gated: true
-  supports_system: true
-  notes: "Multimodal checkpoint; get_decoder_layers resolves language_model layers automatically."
+  supports_system: false  # as gemma3_1b: the system prompt is folded into the first user turn
+  notes: "Multimodal checkpoint (Gemma3ForConditionalGeneration); get_decoder_layers resolves language_model layers."
 
 gemma2_9b:
   hf_id: google/gemma-2-9b-it

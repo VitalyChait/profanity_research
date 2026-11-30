@@ -12,8 +12,11 @@ pytestmark = pytest.mark.gpu
 
 EXPECTED = {
     "qwen25_15b": "<|im_end|>",
+    "qwen25_7b": "<|im_end|>",
     "llama32_1b": "<|eot_id|>",
+    "llama31_8b": "<|eot_id|>",
     "gemma3_1b": "<end_of_turn>",
+    "gemma3_4b": "<end_of_turn>",
 }
 
 

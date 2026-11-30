@@ -81,3 +81,32 @@ def test_stop_token_ids_merge_generation_config_and_tokenizer():
 
     model = SimpleNamespace(generation_config=SimpleNamespace(eos_token_id=[1, 106]))
     assert stop_token_ids(model, _GemmaTok()) == {1, 106}
+
+
+def test_lora_targets_only_the_language_model_of_a_multimodal_checkpoint():
+    import re
+
+    import torch
+
+    from minorsafe.methods.lora.train import _resolve_target_modules
+
+    class _Block(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.q_proj = torch.nn.Linear(2, 2)
+            self.v_proj = torch.nn.Linear(2, 2)
+
+    mm = torch.nn.Module()
+    mm.model = torch.nn.Module()
+    mm.model.language_model = torch.nn.Module()
+    mm.model.language_model.layers = torch.nn.ModuleList([_Block()])
+    mm.model.vision_tower = torch.nn.Module()
+    mm.model.vision_tower.layers = torch.nn.ModuleList([_Block()])
+    pattern = _resolve_target_modules(mm)
+    assert [n for n, _ in mm.named_modules() if re.fullmatch(pattern, n)] == [
+        "model.language_model.layers.0.q_proj",
+        "model.language_model.layers.0.v_proj",
+    ]
+    text_only = torch.nn.Module()
+    text_only.layers = torch.nn.ModuleList([_Block()])
+    assert _resolve_target_modules(text_only) == ["q_proj", "v_proj"]

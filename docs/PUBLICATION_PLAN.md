@@ -35,7 +35,6 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 1. After the v3 grid: `judge agreement` between the old and the label-blind rubric on a sample (W4).
 2. **Gemma-3-4B**: add `gemma3_4b` to `configs/hardware/gpu_lab1.yaml` and `configs/models.yaml`, download
    it on lab1, and check layer resolution, LoRA targets and the steering hook (multimodal checkpoint).
-3. Update `MASTER_AUDIT_AND_TODO.md` statuses for every fixed item (on this branch).
 
 ### lab1 state
 

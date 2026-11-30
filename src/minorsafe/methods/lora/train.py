@@ -154,9 +154,19 @@ def _collate_sft(batch: list[tuple[list[int], list[int]]], pad_id: int) -> dict[
 
 
 def _resolve_target_modules(model) -> list[str] | str:
-    leaf_names = {name.rsplit(".", 1)[-1] for name, _ in model.named_modules()}
+    """The attention and MLP projections LoRA adapts.
+
+    On a multimodal checkpoint (Gemma-3-4B) the vision tower has q/k/v projections too; a regex keeps the
+    adapters on the language model, which is all a text-only reply runs through.
+    """
+    names = [name for name, _ in model.named_modules()]
+    leaf_names = {name.rsplit(".", 1)[-1] for name in names}
     found = [m for m in _DEFAULT_TARGET_MODULES if m in leaf_names]
-    return found if found else "all-linear"
+    if not found:
+        return "all-linear"
+    if any(".language_model." in f".{name}." for name in names):
+        return r"(?:.*\.)?language_model\..*\.(?:" + "|".join(found) + ")"
+    return found
 
 
 def lora_setup_key(

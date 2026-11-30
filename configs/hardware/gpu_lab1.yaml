@@ -20,6 +20,7 @@ generators:
   - llama32_1b
   - qwen25_7b
   - llama31_8b
+  - gemma3_4b  # the publication grid's larger Gemma (docs/PUBLICATION_PLAN.md)
 decoder_guards:
   - qwen3guard_06b
   - qwen3guard_4b
