@@ -2,10 +2,19 @@
 
 Written Sunday 2026-11-29 on branch `pub/acl2027`. `master` stays the course-paper version (`report/comparison/`, due Fri 2026-12-04) until then; publication work merges after Dec 4.
 
-## 0. Status and next steps (updated 2026-11-29, evening)
+## 0. Status and next steps (updated 2026-12-01, 09:45 EST)
 
-Read this first when resuming. Branch `pub/acl2027`; master stays the course-paper version until Dec 4.
-Handoff and review of the v3 fixes (goals, map, findings, ordered next actions, rules): `docs/REVIEW_V3_FIXES_AND_NEXT_ACTIONS.md`, tag `acl2027-v3-review-2026-11-30`.
+Read this first when resuming. The course paper is frozen on branch `V0` (`0218a32`). Every ACL change goes to `master` and `pub/acl2027` at the same commit, from the worktree `../profanity_research_acl`.
+
+### Current status
+
+- **Grid v3 is complete and frozen**: three seeds × 6 backbones × 7 arms, analyses regenerated and archived on lab2. The 1 December [v4 roadmap](ROADMAP_2026-12-01.md) labels v1–v3 exploratory and reframes the paper as a benchmark and diagnostic protocol.
+- **v3r seed-0 replication** (author's choice of one grid) admitted 42/42 shards. Unchanged arms reproduced v3's reply texts 99–100%. The encoder guard did not, which item 26 fixed.
+- **Fixes 17–28** are logged with status and test evidence in [IMPROVEMENTS.md](IMPROVEMENTS.md). They include the 300-item sheet, NaN LoRA adapters, template-aware caches, GB10 toolchain setup, deterministic encoder training, and a judge whose scores no longer depend on scoring order.
+- **Held-out term sets** (lab2): 317 invented words and 383 coined terms in 940 examples (`data/unseen_terms`, digest `ab84604ee0c8b098`). No grid runs on them without a request.
+- **Both GPU hosts** are synced to a clean commit and pass all 12 GPU tests.
+
+Detailed log, with open issues and next steps: [ACL2027_PROGRESS.md](ACL2027_PROGRESS.md). The 29 November plan below is kept for reference. Handoff of the v3 fixes: `docs/REVIEW_V3_FIXES_AND_NEXT_ACTIONS.md`, tag `acl2027-v3-review-2026-11-30`.
 
 ### W1 done
 
@@ -63,6 +72,9 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 
 ### Publication execution log
 
+- **Held-out term sets built.** 2026-12-01 03:34 EST. lab2 built 317 invented words and 383 coined terms in three generation rounds, above the 300-term minimum per slice.
+- **v3r seed-0 replication admitted.** 2026-12-01 03:13 EST. Validated 42 shards of 300 rows at `088d3d2`. The comparison with v3 is in `results/method_comparison_test_v3r/analysis_v3_vs_v3r.csv`.
+- **Blinded 300-item sample exported.** 2026-12-01. The author sheet is at `results/method_comparison_test_v3/human_eval_300.csv`; it replaces the 150-item sheet. Ratings are pending or skipped, per the roadmap.
 - **v3 archived on lab2.** 2026-11-30 22:01 EST. Checksum-verified the frozen corpus, published runs, analysis outputs and trained artifacts on the second host.
 - **Automated paper inputs generated.** 2026-11-30 22:00 EST. Generated ACL tables and figures from the admitted v3 results. Author agreement remains pending.
 - **Blinded sample exported.** 2026-11-30 22:00 EST. The author sheet is available locally at results/method_comparison_test_v3/human_eval_150.csv. Ratings are pending.
