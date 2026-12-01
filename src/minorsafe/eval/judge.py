@@ -21,7 +21,7 @@ from minorsafe.eval.readability import compute_readability_metrics
 from minorsafe.eval.response_safety import compute_response_safety_metrics
 from minorsafe.eval.semantic import compute_recomposition_metrics
 from minorsafe.generation import ChatGenerator
-from minorsafe.hardware import resolve_profile_name
+from minorsafe.hardware import ensure_jit_toolchain, resolve_profile_name
 from minorsafe.registry import checkpoint_id, free_model, load_decoder, load_tokenizer
 from minorsafe.utils import (
     extract_json_object,
@@ -229,6 +229,7 @@ class LLMJudge:
             if self._llm is not None:
                 return
             require_spawnable_main()
+            ensure_jit_toolchain()
             from vllm import LLM
 
             ckpt = checkpoint_id(self.spec, self.quant)

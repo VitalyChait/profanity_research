@@ -531,6 +531,29 @@ def acquire_gpu_run_lock(gpu_indices: set[int] | None, *, phase: str, repo_root:
         yield
 
 
+def ensure_jit_toolchain() -> None:
+    """Put the environment's ``ninja`` and the CUDA compiler on PATH before a vLLM engine starts.
+
+    vLLM samples with FlashInfer kernels, which it compiles on first use when the GPU has no prebuilt ones
+    (the GB10 on lab2). The compiler needs ``ninja`` from this environment and ``nvcc``. Neither is on PATH
+    when the environment is not activated, and the teacher then died with ``No such file or directory:
+    'ninja'`` after loading its weights (lab2, 2026-12-01).
+    """
+    import sys
+
+    path = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    venv_bin = str(Path(sys.executable).parent)
+    if venv_bin not in path:
+        path.insert(0, venv_bin)
+    if shutil.which("nvcc", path=os.pathsep.join(path)) is None:
+        for home in (os.environ.get("CUDA_HOME"), "/usr/local/cuda"):
+            if home and (Path(home) / "bin" / "nvcc").is_file():
+                path.append(str(Path(home) / "bin"))
+                os.environ.setdefault("CUDA_HOME", home)
+                break
+    os.environ["PATH"] = os.pathsep.join(path)
+
+
 @contextlib.contextmanager
 def gpu_phase(profile, phase: str):
     """Apply a CLI phase's CUDA allocation and hold it for the lifetime of its GPU work."""
