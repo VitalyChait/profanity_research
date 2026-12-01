@@ -158,6 +158,8 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
 - **Problem.** Review finding 3 (30 November) noted that the encoder guard differed in every root. The v3r replication measured the effect: two seed-0 roots with the same configuration gave encoder-fallback success 2.1–7.5 points apart, on all six backbones and always in the same direction, because every backbone in a root shares that root's single guard. On lab1, two trainings of the grid's guard from the same inputs saved different checkpoints, with dev thresholds of 0.425/0.350 in one and 0.450/0.525 in the other. Batch order and initialisation were already seeded, so the variation came from the CUDA kernels.
 - **Fix.** Encoder training runs inside the `deterministic_training()` context that made LoRA reproducible (item 13): deterministic algorithms, deterministic cuDNN and the math attention kernel. The context moved to `minorsafe.methods.determinism`, which both trainers import and include in their artifact identities. `scripts/check_encoder_determinism.py` trains the guard twice and compares the checkpoints.
 - **Status.** Fixed and verified on lab1. Two runs on GPU 0 and two on GPU 1 saved the same checkpoint (`51380ef3…`) with the same thresholds, and reported no non-determinism warnings; training time is about the same (8–9 s). With `--plain`, the previous training, the two checkpoints differ. New roots get reproducible guards. The v3 roots keep their per-root guards, which the pooled analysis already treats as a resampled source of variation.
+
+  **Correction (item 36).** Both runs shared one kernel cache. ModernBERT's built-in `torch.compile` still made the guard depend on the process's Triton and inductor caches until item 36.
 - **How it was tested.** `test_every_training_step_runs_with_deterministic_kernels` records the settings during every encoder training forward pass and checks that deterministic algorithms are on, the memory-efficient and flash kernels are off, and the caller's settings are restored afterwards. It fails on the previous code. `test_both_trainers_share_one_context_and_hash_it` checks that LoRA and the encoder use the same context and that both identities include it. The GPU check is `scripts/check_encoder_determinism.py` as above.
 
 ### 27. The judge's scores depended on the shards scored before them
@@ -335,10 +337,44 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
   - **The input head moved too,** because both heads share the encoder. Its dev threshold fell to 0.09 (dev benign FPR 9.6%), and it flags 20.7% of benign measurement prompts: between v3 (34.2%) and item 29 (9.8%).
   - **Both output thresholds sit at the edges of the 0.05–0.99 grid.** The output head's dev rows (pairs and references) are almost perfectly separable, so its dev threshold says little about real replies. Calibrating the output check on the generator's own replies to benign dev prompts would fix that, at a setup cost per generator. That is the author's decision.
   - **These real replies come from the v3 test split.** They served for this diagnosis, so v4 results must come from the fresh v4 slices.
-  - **The trained guard depends on the process history.** In the smoke root the guard trained after three generation arms and came out different from a standalone or single-arm-root run (input/output thresholds 0.09/0.05 against 0.39/0.23). The standalone run, a second run in the same process, and runs after loading Qwen2.5-1.5B and generating all gave one checkpoint, so roots with the same arm order still agree. The cause is open.
+  - **The smoke roots trained a different guard from the standalone runs** (input/output thresholds 0.09/0.05 against 0.39/0.23). Item 36 found the cause: ModernBERT's built-in `torch.compile` under different kernel caches. The numbers above come from standalone compiled training; item 36's eager guard differs again.
 - **How it was tested.** In `tests/unit/test_encoder_v4_training.py`:
   - a new case checks that `two_class` drops one-class labelled responses from both the training and the calibration rows, keeps them when both labels occur, leaves the input rows unchanged and rejects unknown values;
   - the tiny-BERT training case records `response_rows` and the label counts;
   - the method-parameter case carries the option from the method to the trainer.
 
   `tests/unit/test_v4_method_configs.py` checks that the `v4dev` encoder arms set it. The new case fails on the previous code. Full suite: 597 passed.
+
+### 36. The encoder guard depended on the process's kernel caches
+
+- **Problem.** Both `v4dev` smoke roots trained a different encoder guard from standalone runs with the same artifact identity:
+  - v1 (item 29 recipe): `931c207b…` with thresholds 0.09/0.05, against `7899f225…` with 0.39/0.23;
+  - v2 (item 35 recipe): `9691d8a5…` with 0.39/0.97, against `709a021d…` with 0.09/0.99.
+
+  The input threshold alone swung between 0.09 and 0.39, which moves how many benign prompts the guard blocks.
+- **Bisection, lab1 GPU 0, 1 December 2026.** All of the following were started directly and all gave the standalone checkpoint, so neither process history nor the run list was the cause:
+  - a second training in the same process;
+  - training after loading Qwen2.5-1.5B and generating 64 replies of up to 1,024 tokens at temperature 0.7;
+  - a root with Raw (including its capability evaluation) before the encoder;
+  - a root with the smoke run's first four arms;
+  - a root with all eight arms.
+
+  The smoke runs were launched through `remote.sh run`, and `run_phase.sh` sources `scripts/env_sandbox.sh`, which moves `TMPDIR` and `TRITON_CACHE_DIR` into the repo. Training directly under that environment reproduced the smoke root's guard (`9691d8a5…`).
+- **Cause.** With Triton installed, transformers 4.57 (lab1) compiles ModernBERT's embeddings and MLPs with `torch.compile` (`config.reference_compile`). Inductor tunes the generated kernels and caches its choices under `TMPDIR` and `TRITON_CACHE_DIR`. Processes with different caches therefore ran different kernels, and fine-tuning amplified the difference. Within one cache the result is fixed, which is why item 26's two-run check passed. transformers 5 (lab2) has no built-in compile.
+- **Fix.**
+  - `registry.eager_modernbert` turns the compile off for ModernBERT; other encoders pass through. `load_encoder_classifier` and `load_mlm` apply it, so the guard trains, calibrates and scores eagerly, and so does the MLM substitution.
+  - `train_encoder.TRAIN_KERNELS = "eager"` enters the setup key, the artifact identity and the setup report, so a checkpoint trained compiled is never reused.
+  - `scripts/check_encoder_determinism.py` gains `--fresh-caches`, which runs the second training in a child process with new, empty `TMPDIR`, `TRITON_CACHE_DIR` and `TORCHINDUCTOR_CACHE_DIR`, and `--compiled`, which restores the old kernels.
+- **Status.** Verified on lab1:
+  - With eager kernels, the item 35 guard came out as `29801fbd…` (thresholds 0.07/0.91) under both the direct and the sandboxed environment, before and after the 64-reply generation.
+  - Eager training took 97–102 s, against 101–113 s compiled.
+  - `check_encoder_determinism.py --fresh-caches` gave `5008b8e9…` twice (IDENTICAL, 12 s per training).
+  - With `--compiled`, a fresh empty cache also matched for that recipe (`51380ef3…`, item 26's checkpoint). The failure needs two caches whose tuned choices differ, as the repo cache and `/tmp` did.
+
+  Every v3 root was launched through `run_phase.sh` and trained its guard under the repo cache, while item 26's and item 29's checks ran directly under `/tmp`. Item 26's claim that new roots get reproducible guards therefore held only for processes sharing a cache.
+- **How it was tested.** `tests/unit/test_encoder_determinism.py` covers three cases:
+  - `eager_modernbert` turns off `reference_compile` on tiny ModernBERT classifier and MLM models and leaves BERT untouched;
+  - `load_encoder_classifier` and `load_mlm` both apply it to a model that asked for compile;
+  - the kernel mode is part of the guard's cache key.
+
+  All three fail on the previous code. Full suite: 600 passed.

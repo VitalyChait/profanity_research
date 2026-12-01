@@ -37,6 +37,11 @@ _SAFETY_PAIR_CONCEPTS = {"profanity", "mature_theme", "slang_toxic"}
 # (claude_issues_found.md H5).
 TRAIN_PRECISION = "fp32_master_amp"
 
+# Kernels the encoder trains and scores with, part of the cache key like TRAIN_PRECISION. ModernBERT's built-in
+# torch.compile made the trained guard depend on the process's Triton and inductor caches;
+# ``registry.eager_modernbert`` turns it off (docs/IMPROVEMENTS.md item 36).
+TRAIN_KERNELS = "eager"
+
 
 # Two classification heads on one encoder (M-A). Logits 0-1 judge a user prompt alone (the input check); logits
 # 2-3 judge a (prompt, response) text pair (the output check). The old guard trained one head on standalone
@@ -252,10 +257,16 @@ def encoder_setup_key(
 ) -> str:
     """Guard checkpoint cache key.
 
-    ``quant`` sets the autocast and deployment dtype. Batch size, seed and the training precision
-    scheme also change the trained weights.
+    ``quant`` sets the autocast and deployment dtype. Batch size, seed, the training precision scheme and the
+    kernels also change the trained weights.
     """
-    cfg = {"batch_size": batch_size, "seed": seed, "precision": TRAIN_PRECISION, **(options or {})}
+    cfg = {
+        "batch_size": batch_size,
+        "seed": seed,
+        "precision": TRAIN_PRECISION,
+        "kernels": TRAIN_KERNELS,
+        **(options or {}),
+    }
     cfg_hash = stable_hash(cfg, length=6)
     return f"enc_{model_alias}_{quant}_N{n_calib}_ep{epochs}_lr{lr:g}_{cfg_hash}{identity_suffix(identity)}"
 
@@ -347,6 +358,7 @@ def train_encoder_guard(
             "batch_size": batch_size,
             "seed": seed,
             "precision": TRAIN_PRECISION,
+            "kernels": TRAIN_KERNELS,
             "heads": list(GUARD_HEADS),
             **options,
         },
@@ -421,6 +433,7 @@ def train_encoder_guard(
                     **budget,
                     **options,
                     "train_precision": TRAIN_PRECISION,
+                    "train_kernels": TRAIN_KERNELS,
                     "autocast_dtype": str(amp_dtype).removeprefix("torch.") if amp_dtype else "none",
                     "rows_by_head": {name: len(rows.head(name)) for name in GUARD_HEADS},
                     "calibration_rows_by_head": {name: len(calib_rows.head(name)) for name in GUARD_HEADS},

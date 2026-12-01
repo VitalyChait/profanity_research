@@ -220,6 +220,21 @@ def load_decoder(spec: ModelSpec, quant: str = "bf16", device: str | None = None
     return model, tok, rep
 
 
+def eager_modernbert(model):
+    """Run a ModernBERT model without its built-in ``torch.compile`` (``config.reference_compile``).
+
+    Compiled, ModernBERT's embeddings and MLPs run Triton kernels that inductor builds and tunes once, then caches
+    under ``TMPDIR`` and ``TRITON_CACHE_DIR``. Two processes with different caches trained different guards from
+    identical inputs: a run launched through ``run_phase.sh`` (whose ``env_sandbox.sh`` moves both caches into the
+    repo) against one started directly (lab1, 2026-12-01; docs/IMPROVEMENTS.md item 36). Eager kernels gave one
+    checkpoint under either cache and trained no slower. Other architectures pass through unchanged.
+    """
+    config = getattr(model, "config", None)
+    if getattr(config, "model_type", None) == "modernbert":
+        config.reference_compile = False
+    return model
+
+
 def load_encoder_classifier(
     spec_or_path: ModelSpec | str,
     num_labels: int | None = None,
@@ -239,7 +254,7 @@ def load_encoder_classifier(
     if num_labels is not None:
         kwargs["num_labels"] = num_labels
     kwargs.update(_quant_kwargs(quant, device))
-    model = AutoModelForSequenceClassification.from_pretrained(path, **kwargs)
+    model = eager_modernbert(AutoModelForSequenceClassification.from_pretrained(path, **kwargs))
     if "quantization_config" not in kwargs:
         model.to(device)
     tok = AutoTokenizer.from_pretrained(path, **hub_kw)
@@ -265,7 +280,7 @@ def load_mlm(spec: ModelSpec, device: str | None = None):
     device = device or default_device()
     hub_kw = _hub_load_kwargs(spec)
     model = AutoModelForMaskedLM.from_pretrained(spec.hf_id, dtype=compute_dtype("bf16", device), **hub_kw)
-    model.to(device).eval()
+    eager_modernbert(model).to(device).eval()
     tok = AutoTokenizer.from_pretrained(spec.hf_id, **hub_kw)
     return model, tok
 
