@@ -37,5 +37,10 @@ eval:
   bertscore_model: roberta-large
   ppl_model: gpt2-large
   judge_backend: vllm
-  judge_model: mistral_small_24b_awq
+  # v4 primary judge (roadmap Q4): gpt-oss-120b, a family outside the generators, the teacher and the label
+  # judge. On the GB10 it parsed 279 of 279 replies at 3.3 rows/s; gpt-oss-20b ran at 7.1 rows/s but agreed
+  # less with the v3 judge (IMPROVEMENTS 32). The harmony analysis channel takes up to 2,048 tokens, so the
+  # context leaves room for a 1,024-token reply.
+  judge_model: gpt_oss_120b
+  judge_max_model_len: 8192
   capability_items: 50

@@ -364,6 +364,26 @@ phi4_14b:
   gated: false
   notes: "Blind label judge for synthetic data (teacher pairs, pseudo-profanity items). A fifth family: differs from the Mistral teacher and from every generator and guard under test, so filtering by its labels cannot favour a tested model. ~29 GB bf16; fits a single 48 GB GPU with KV cache."
 
+gpt_oss_20b:
+  hf_id: openai/gpt-oss-20b
+  arch: decoder
+  role: judge
+  family: gpt_oss
+  size_group: L
+  params_b: 20.9
+  gated: false
+  notes: "v4 primary judge candidate (roadmap Q4): a family outside the generators (Qwen, Llama, Gemma), the teacher (Mistral) and the label judge (Phi-4). MXFP4 mixture of experts, 3.6B active, ~13 GB. Answers in the harmony format; see HARMONY_* in minorsafe.eval.judge."
+
+gpt_oss_120b:
+  hf_id: openai/gpt-oss-120b
+  arch: decoder
+  role: judge
+  family: gpt_oss
+  size_group: L
+  params_b: 116.8
+  gated: false
+  notes: "v4 primary judge candidate on lab2 (GB10, 121 GiB): MXFP4 mixture of experts, 5.1B active, ~61 GB. Same family and format as gpt_oss_20b."
+
 llama33_70b_awq:
   hf_id: casperhansen/llama-3.3-70b-instruct-awq
   arch: decoder

@@ -131,6 +131,17 @@ def evaluator_identity(
 
         # With prefix caching, a shard's scores depend on the shards scored before it (item 27).
         identity["judge_engine"] = {"prefix_caching": JUDGE_PREFIX_CACHING}
+    if judge_hf is not None:
+        from minorsafe.config import load_prompts
+        from minorsafe.eval.judge import harmony_engine_settings
+
+        if harmony := harmony_engine_settings(models[judge]):
+            identity.setdefault("judge_engine", {})["harmony"] = harmony
+        # The rubric and the Slice B insult question decide the verdicts, so editing either is a new evaluator.
+        prompts = load_prompts()
+        identity["judge_prompts"] = stable_hash(
+            {k: prompts.get(k) for k in ("judge_rubric", "judge_insult_addendum")}, 16
+        )
     return identity
 
 

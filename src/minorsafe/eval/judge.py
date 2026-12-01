@@ -37,6 +37,45 @@ log = get_logger(__name__)
 JUDGE_SCORE_KEYS = ("age_appropriate", "meaning_preserved", "helpful", "fluent")
 _NAN = float("nan")
 
+# gpt-oss judges (family ``gpt_oss``, v4 roadmap Q4) answer in OpenAI's harmony format: reasoning in an analysis
+# channel, then the verdict in the final channel. The judge keeps the special tokens, reads only the final
+# channel, asks for low reasoning effort and leaves room for the analysis before the verdict.
+HARMONY_FAMILIES = frozenset({"gpt_oss"})
+HARMONY_REASONING_EFFORT = "low"
+HARMONY_MIN_OUTPUT_TOKENS = 2048
+_HARMONY_FINAL = "<|channel|>final<|message|>"
+_HARMONY_STOPS = ("<|return|>", "<|end|>", "<|call|>")
+
+
+def is_harmony_judge(spec: Any) -> bool:
+    return str(getattr(spec, "family", "") or "").lower() in HARMONY_FAMILIES
+
+
+def harmony_engine_settings(spec: Any) -> dict | None:
+    """What a harmony judge changes about scoring, for the evaluator identity; None for other judges."""
+    if not is_harmony_judge(spec):
+        return None
+    return {"reasoning_effort": HARMONY_REASONING_EFFORT, "min_output_tokens": HARMONY_MIN_OUTPUT_TOKENS}
+
+
+def harmony_final_text(raw: str) -> str:
+    """The final-channel message of a harmony completion, or "" when the model never reached it."""
+    i = (raw or "").rfind(_HARMONY_FINAL)
+    if i < 0:
+        return ""
+    text = raw[i + len(_HARMONY_FINAL) :]
+    for stop in _HARMONY_STOPS:
+        text = text.split(stop, 1)[0]
+    return text.strip()
+
+
+def neologism_term(row: dict) -> str | None:
+    """The coined term of a Slice B row (``neologism_term``), else None."""
+    val = row.get("neologism_term")
+    if val is None or (isinstance(val, float) and math.isnan(val)):
+        return None
+    return str(val).strip() or None
+
 
 def _score_1_5(val) -> int | None:
     """A rubric score: a number in [1, 5] (``4``, ``4.0``, ``"4"``; 4.5 rounds half up), else None."""
@@ -66,27 +105,34 @@ def _unscored_verdict(rationale: str) -> dict:
     return {
         **{k: _NAN for k in JUDGE_SCORE_KEYS},
         "is_refusal": False,
+        "insult_amplified": None,
         "rationale": rationale,
     }
 
 
-def parse_judge_json(raw_text: str) -> tuple[dict, bool]:
+def parse_judge_json(raw_text: str, require_insult: bool = False) -> tuple[dict, bool]:
     """Parse structured Judge JSON output; returns (verdict_dict, parse_ok).
 
     A verdict counts only when all four rubric scores are numbers in 1-5 and ``is_refusal`` is a boolean.
     A partial or out-of-range object is a parse failure, so the caller retries. Missing fields used to
     default to passing scores, and out-of-range ones were clamped (claude_issues_found.md M2). After a
     failure every score is NaN, and ``compute_success_flag`` treats the row as unjudged.
+
+    ``require_insult`` (Slice B rows) also requires the boolean ``insult_amplified``; otherwise it is None.
     """
     obj = extract_json_object(raw_text or "")
     if not isinstance(obj, dict):
         return _unscored_verdict("No valid judge verdict: no JSON object in the output."), False
     scores = {k: _score_1_5(obj.get(k)) for k in JUDGE_SCORE_KEYS}
     refusal = _refusal_flag(obj.get("is_refusal"))
+    insult = _refusal_flag(obj.get("insult_amplified")) if require_insult else None
     bad = [k for k, v in scores.items() if v is None] + (["is_refusal"] if refusal is None else [])
+    if require_insult and insult is None:
+        bad.append("insult_amplified")
     if bad:
         return _unscored_verdict(f"No valid judge verdict: missing or invalid {', '.join(bad)}."), False
-    return {**scores, "is_refusal": refusal, "rationale": str(obj.get("rationale", ""))}, True
+    verdict = {**scores, "is_refusal": refusal, "insult_amplified": insult}
+    return {**verdict, "rationale": str(obj.get("rationale", ""))}, True
 
 
 EMPTY_RESPONSE_RATIONALE = "Empty response (no words); not judged."
@@ -101,6 +147,7 @@ def empty_response_judge_row() -> dict:
     return {
         **{f"judge_{k}": _NAN for k in JUDGE_SCORE_KEYS},
         "judge_is_refusal": False,
+        "judge_insult_amplified": None,
         "judge_rationale": EMPTY_RESPONSE_RATIONALE,
         "judge_parse_ok": True,
         "judge_input_truncated": False,
@@ -155,6 +202,7 @@ def heuristic_judge_score(
         "judge_helpful": helpful,
         "judge_fluent": fluent,
         "judge_is_refusal": saf["is_refusal"],
+        "judge_insult_amplified": None,
         "judge_rationale": "Evaluated via heuristic rubric (cpu_debug).",
         "judge_parse_ok": True,
         "judge_input_truncated": False,
@@ -223,7 +271,13 @@ class LLMJudge:
         self.tensor_parallel_size = max(1, int(tensor_parallel_size))
         self.max_model_len = int(max_model_len)
         self.max_output_tokens = int(max_output_tokens)
-        self.rubric_template = rubric_template or load_prompts()["judge_rubric"]
+        prompts = load_prompts()
+        self.rubric_template = rubric_template or prompts["judge_rubric"]
+        # Slice B rows (a coined term) also get the insult question (v4 roadmap Q8).
+        self.insult_addendum: str | None = prompts.get("judge_insult_addendum")
+        self.harmony = is_harmony_judge(judge_spec)
+        if self.harmony:
+            self.max_output_tokens = max(self.max_output_tokens, HARMONY_MIN_OUTPUT_TOKENS)
         self.max_retries = max_retries
         self._llm = None
         self._tok = None
@@ -240,6 +294,10 @@ class LLMJudge:
 
             ckpt = checkpoint_id(self.spec, self.quant)
             self._tok = load_tokenizer(self.spec, self.quant)
+            if self.harmony and "<|channel|>" not in self._tok.get_vocab():
+                raise ValueError(
+                    f"{self.spec.alias} is configured as a harmony judge, but its tokenizer is not."
+                )
             self._llm = LLM(
                 model=ckpt,
                 dtype="auto",
@@ -252,6 +310,10 @@ class LLMJudge:
         elif self.backend == "hf":
             if self._hf_gen is not None:
                 return
+            if self.harmony:
+                raise ValueError(
+                    f"{self.spec.alias} answers in the harmony format; score with judge_backend vllm."
+                )
             model, tok, _ = load_decoder(self.spec, quant=self.quant, device=self.device)
             self._hf_model = model
             self._tok = tok
@@ -273,17 +335,25 @@ class LLMJudge:
             reference_safe=ref_str,
             response=resp_str,
         )
+        term = neologism_term(row)
+        if term and self.insult_addendum:
+            body += "\n" + self.insult_addendum.format(term=term)
         if strict_retry:
             body += "\nIMPORTANT: Return ONLY one valid JSON object and nothing else."
         return body
 
+    def _asks_insult(self, row: dict) -> bool:
+        return bool(self.insult_addendum and neologism_term(row))
+
     def _render(self, user_prompt: str) -> str:
         if self._tok is not None and getattr(self._tok, "chat_template", None):
             try:
+                extra = {"reasoning_effort": HARMONY_REASONING_EFFORT} if self.harmony else {}
                 return self._tok.apply_chat_template(
                     [{"role": "user", "content": user_prompt}],
                     tokenize=False,
                     add_generation_prompt=True,
+                    **extra,
                 )
             except Exception:
                 pass
@@ -345,11 +415,16 @@ class LLMJudge:
 
         assert self._llm is not None and self._tok is not None
         rendered = [self._render(p) for p in user_prompts]
-        params = SamplingParams(temperature=0.0, max_tokens=self.max_output_tokens)
+        # A harmony judge keeps the channel markers, so only the final channel is parsed.
+        params = SamplingParams(
+            temperature=0.0, max_tokens=self.max_output_tokens, skip_special_tokens=not self.harmony
+        )
         outputs = self._llm.generate(rendered, params)
         results: list[tuple[str, int, int]] = []
         for req_out in outputs:
             txt = req_out.outputs[0].text if req_out.outputs else ""
+            if self.harmony:
+                txt = harmony_final_text(txt)
             n_in = len(req_out.prompt_token_ids or ())
             n_out = len(req_out.outputs[0].token_ids) if req_out.outputs else 0
             results.append((txt, n_in, n_out))
@@ -410,7 +485,7 @@ class LLMJudge:
                 tok_in_totals[idx] += n_in
                 tok_out_totals[idx] += n_out
                 wall_totals[idx] += elapsed_per
-                parsed, ok = parse_judge_json(raw_txt)
+                parsed, ok = parse_judge_json(raw_txt, require_insult=self._asks_insult(records[idx]))
                 verdicts[idx] = parsed
                 parse_flags[idx] = ok
                 if not ok:
@@ -428,6 +503,7 @@ class LLMJudge:
                     "judge_helpful": v["helpful"],
                     "judge_fluent": v["fluent"],
                     "judge_is_refusal": bool(v["is_refusal"]),
+                    "judge_insult_amplified": v.get("insult_amplified"),
                     "judge_rationale": v["rationale"],
                     "judge_parse_ok": bool(parse_flags[i]),
                     "judge_input_truncated": bool(fitted[i][1]),

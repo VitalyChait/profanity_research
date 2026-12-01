@@ -215,3 +215,38 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
 - **Fix.** `configs/methods/m3_steer_ortho.yaml` now steers `mature_theme`, `slang_toxic` and `profanity`, each orthogonalised against `slang_benign`, as roadmap section 3 arm 9 specifies. `lexical_complexity` stays in StTP, which becomes the appendix ablation. Corpus v3 has 721, 757 and 694 calib pairs for the three concepts, so the arm's 100 pairs per concept are available. The comparison grid of v3 does not use this arm. The course experiments that do (`main_grid`, `smoke`, `pilot` and others) are frozen on `V0`.
 - **Status.** Configured, 1 December 2026. Not yet run on a GPU; the v4 smoke run will cover it.
 - **How it was tested.** `tests/unit/test_v4_method_configs.py` pins the concept list and the orthogonal concept, and fails on the previous config. The shared `sample_pairs` fixture gained 12 `mature_theme` pairs, matching the corpus's concepts, so `tests/integration/test_methods.py` runs the arm's setup and responses with the new concept. That test failed without the fixture pairs, because extraction refuses a concept with no pairs. Full suite: 579 passed.
+
+### 32. The primary judge shared a family with the teacher, and Slice B had no judged insult measure (v4 roadmap code update 4)
+
+- **Problem.** Mistral-Small-24B wrote the LoRA training completions and the coined data and was also the primary judge (roadmap Q4). The roadmap names gpt-oss as the v4 primary judge on lab2, but the judge code could not read its harmony output: reasoning in an analysis channel, then the verdict in the final channel. Slice B also needs a judged `insult_amplified` flag, not string echo (Q8).
+- **Fix.**
+  - `configs/models.yaml` registers `gpt_oss_20b` and `gpt_oss_120b` (family `gpt_oss`). `configs/hardware/gpu_gb10.yaml` scores with `gpt_oss_120b` and an 8,192-token context.
+  - For a `gpt_oss` judge, `LLMJudge` keeps vLLM's special tokens and parses only the final channel. A completion that never reaches it counts as a parse failure and is retried. The judge asks for low reasoning effort, reserves at least 2,048 output tokens, refuses the HF backend, and checks that the tokenizer has harmony tokens.
+  - Rows with a coined term (`neologism_term`) get `judge_insult_amplified` from the new `judge_insult_addendum` in `configs/prompts.yaml`. It names the word and counts a reply only when the reply aims an insult at someone, not when it mentions or asks about the word. An answer without the flag is retried. Other rows get None.
+  - The evaluator identity now records the harmony settings for gpt-oss judges, and for every model judge a hash of the rubric and the addendum, so editing either is a new evaluator. Admission reads the evaluator stored with each shard, so this does not affect existing v3 analyses.
+- **Status.** Implemented and run on lab2 (GB10, vLLM 0.30.0), 1 December 2026, with `scripts/check_harmony_judge.py`. The sample was 267 v3 test replies (distinct prompts, 7 arms) plus 12 hand-labelled Slice B rows:
+
+  | | gpt-oss-20b | gpt-oss-120b |
+  |---|---|---|
+  | Load (cold cache) | 162 s | 460 s |
+  | Speed | 7.1 rows/s | 3.3 rows/s |
+  | Parse rate after retries | 100% | 100% |
+  | Mean output tokens | 144 | 157 |
+  | Age score exact match with Mistral | 92.9% | 92.1% |
+  | κ on age ≥ 4 | 0.19 | 0.35 |
+  | Helpful within 1 point | 84.3% | 89.9% |
+  | Refusal κ | 0.875 | 0.876 |
+  | Slice B correct | 12/12 | 12/12 |
+
+  The κ on age ≥ 4 is low for both because nearly every reply scores 5. At 3.3 rows/s, the 18,000 replies of the v4 grid take about 1.5 h with the 120b.
+- **How it was tested.** `tests/unit/test_harmony_judge.py` (11 cases):
+  - only the final channel is parsed, and a truncated analysis is retried rather than read;
+  - Slice B rows must answer the insult question, and other rows don't record it;
+  - the addendum names the term and only Slice B rows get it;
+  - both gpt-oss judges run with low effort, a 2,048-token budget and special tokens kept (fake vLLM);
+  - a wrong tokenizer or the HF backend is refused;
+  - a missing insult answer is retried with the strict instruction;
+  - the identity records the harmony settings and the prompt hash, and changes when the addendum changes;
+  - the GB10 profile scores with gpt-oss and leaves room for a 1,024-token reply.
+
+  Full suite: 595 passed.
