@@ -170,3 +170,10 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
   
   Two alternatives did not work. vLLM's batch-invariant mode refuses to start without a supported attention backend. An in-process engine core is deterministic, but it cannot release its GPU memory without sleep mode, and vLLM allows sleep mode for only one engine per process.
 - **How it was tested.** `test_the_judge_engine_is_built_without_prefix_caching` captures the vLLM engine arguments. `test_vllm_scores_record_the_engine_setting_in_the_evaluator_digest` checks that the setting enters the vLLM evaluator digest and changes it when caching is turned on, and that heuristic scoring is unaffected. Both fail on the previous code. The GPU evidence is the lab1 experiment above (logs in `results/logs/judge_order` on lab1).
+
+### 28. The vLLM smoke test and `data build` skipped the GB10 toolchain setup
+
+- **Problem.** On lab2, `test_gpu_vllm_qwen25_05b_smoke` failed with `FileNotFoundError: 'ninja'`. Item 22 made the judge and the term-set build put the environment's `ninja` and CUDA's `nvcc` on PATH before vLLM compiles FlashInfer's sampler, but the smoke test builds its engine directly. `minorsafe data build`, which also reaches the vLLM teacher, had the same gap, so a corpus build on the GB10 would have failed the same way.
+- **Fix.** The smoke test and `data build` (unless `--offline`) call `ensure_jit_toolchain()` before vLLM loads.
+- **Status.** Fixed and verified, 1 December 2026: all 12 GPU tests pass on lab2 (GB10) and on lab1.
+- **How it was tested.** `test_the_data_build_command_prepares_the_jit_toolchain_for_its_teacher` runs the CLI with the build stubbed and checks that the toolchain is prepared online and skipped with `--offline`. It fails on the previous code. The GPU suite was run on both hosts.

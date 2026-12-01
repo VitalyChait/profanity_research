@@ -21,7 +21,13 @@ from minorsafe.eval.judge import (
     export_human_annotation_sheet,
 )
 from minorsafe.eval.staged import ShardJob, score_shards
-from minorsafe.hardware import gpu_phase, gpu_summary, resolve_profile_name, run_preflight_checks
+from minorsafe.hardware import (
+    ensure_jit_toolchain,
+    gpu_phase,
+    gpu_summary,
+    resolve_profile_name,
+    run_preflight_checks,
+)
 from minorsafe.runner.run import run_experiment, run_smoke_pipeline
 from minorsafe.runner.shards import (
     PRIMARY,
@@ -163,6 +169,8 @@ def cmd_data_build(
     """Build evaluation examples, contrastive pairs, obfuscated variants, and results/data_card.md."""
     spec = load_data_spec(overrides=override)
     profile = "cpu_debug" if offline else resolve_profile_name(hardware)
+    if not offline:
+        ensure_jit_toolchain()  # the vLLM teacher compiles kernels with ninja and nvcc on the GB10 (item 22)
     with _gpu_job_lock(profile, "data_build"):
         examples, pairs, card_path = build_dataset(
             spec,

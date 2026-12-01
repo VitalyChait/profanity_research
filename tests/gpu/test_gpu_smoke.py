@@ -10,6 +10,7 @@ import torch
 from minorsafe.config import load_models
 from minorsafe.data.schema import ContrastivePair
 from minorsafe.generation import ChatGenerator
+from minorsafe.hardware import ensure_jit_toolchain
 from minorsafe.methods.guards.encoder_guard import EncoderGuard
 from minorsafe.methods.lora.train import train_lora_adapter
 from minorsafe.methods.steering.extract import extract_steering_directions
@@ -136,6 +137,7 @@ def test_gpu_vllm_qwen25_05b_smoke():
     from vllm.distributed.parallel_state import destroy_model_parallel
 
     spec = load_models()["qwen25_05b"]
+    ensure_jit_toolchain()  # as the judge and teacher do: FlashInfer's JIT needs ninja and nvcc on the GB10
     llm = vllm.LLM(
         model=spec.hf_id,
         dtype="auto",

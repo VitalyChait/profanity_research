@@ -43,3 +43,22 @@ def test_path_is_left_alone_when_the_tools_are_already_there(tmp_path: Path, mon
 
     assert os.environ["PATH"] == original
     assert "CUDA_HOME" not in os.environ
+
+
+@pytest.mark.parametrize("offline, expected", [(False, 1), (True, 0)])
+def test_the_data_build_command_prepares_the_jit_toolchain_for_its_teacher(monkeypatch, offline, expected):
+    from contextlib import nullcontext
+
+    from typer.testing import CliRunner
+
+    import minorsafe.cli as cli
+
+    calls = []
+    monkeypatch.setattr(cli, "ensure_jit_toolchain", lambda: calls.append(1))
+    monkeypatch.setattr(cli, "_gpu_job_lock", lambda *a: nullcontext())
+    monkeypatch.setattr(cli, "resolve_profile_name", lambda hw: "gpu_gb10")
+    monkeypatch.setattr(cli, "build_dataset", lambda spec, **kw: ([], [], "card.md"))
+    args = ["data", "build"] + (["--offline"] if offline else [])
+    result = CliRunner().invoke(cli.app, args)
+    assert result.exit_code == 0, result.output
+    assert len(calls) == expected
