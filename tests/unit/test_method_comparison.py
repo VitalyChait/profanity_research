@@ -420,14 +420,16 @@ def test_three_seed_replication_includes_retraining_variance_and_all_seed_pairs(
     seed_frames = {}
     shifted = fixture["method"].isin(["enc_fallback", "enc_rewrite", "m2_lora"])
     baseline = fixture["method"] == "m0b_sysprompt"
+    steering = fixture["method"] == "m3_steer_sttp"
     for seed in range(3):
         frame = fixture.assign(seed=seed, success=fixture["success"].astype(float))
         # Each prompt family has two prompts. The baseline scores exactly one, and the guard's entire
         # run moves together with its retraining. Averaging the three runs first hides this variation.
         frame.loc[baseline, "success"] = frame.loc[baseline, "example_id"].str[1:].astype(int) % 2
+        frame.loc[steering, "success"] = frame.loc[steering, "example_id"].str[1:].astype(int) % 2
         frame.loc[shifted, "success"] = float(seed == 2)
         seed_frames[f"seed{seed}"] = frame
-    table, _, contrasts = seed_replication(seed_frames)
+    table, h1, contrasts = seed_replication(seed_frames)
     arms = table.set_index("arm")
     guard = arms.loc["enc_fallback"]
     assert (guard["n_prompts"], guard["n_responses"], guard["n_families"]) == (60, 180, 30)
@@ -439,10 +441,11 @@ def test_three_seed_replication_includes_retraining_variance_and_all_seed_pairs(
     assert (guard["pooled_success_fw_ci_low"], guard["pooled_success_fw_ci_high"]) == (0, 1)
     assert (guard["pooled_diff_vs_m0b_ci_low"], guard["pooled_diff_vs_m0b_ci_high"]) == (-0.5, 0.5)
     lora = arms.loc["m2_lora"]
-    assert lora["pooled_ci_resampling"] == "family"
-    assert (lora["pooled_success_fw_ci_low"], lora["pooled_success_fw_ci_high"]) == pytest.approx(
-        (1 / 3, 1 / 3)
-    )
+    assert lora["pooled_ci_resampling"] == "replicate_and_family"
+    assert (lora["pooled_success_fw_ci_low"], lora["pooled_success_fw_ci_high"]) == (0, 1)
+    assert arms.loc["m3_steer_sttp", "pooled_ci_resampling"] == "replicate_and_family"
+    h1_pooled = h1[h1["replicate"].eq("pooled")].iloc[0]
+    assert (h1_pooled["ci_low_pp"], h1_pooled["ci_high_pp"]) == (-50, 50)
 
     paired = contrasts.set_index(["method", "reference"])
     guard_vs_prompt = paired.loc[("enc_fallback", "m0b_sysprompt")]

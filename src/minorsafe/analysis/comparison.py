@@ -41,7 +41,17 @@ ARM_ORDER: tuple[str, ...] = (
 )
 # The plan's "if time opens up" arms, run as their own inventory with their own M0a/M0b.
 EXT_ARM_ORDER: tuple[str, ...] = ("m0a_raw", "m0b_sysprompt", "m3_steer_swfc", "m3_steer_stmp", "enc_mlm_sub")
-_RETRAINED_ENCODER_ARMS = frozenset({"enc_fallback", "enc_rewrite", "enc_mlm_sub"})
+_REFIT_ARMS = frozenset(
+    {
+        "enc_fallback",
+        "enc_rewrite",
+        "enc_mlm_sub",
+        "m2_lora",
+        "m3_steer_sttp",
+        "m3_steer_swfc",
+        "m3_steer_stmp",
+    }
+)
 _DISPLAY_ORDER: tuple[str, ...] = ARM_ORDER + tuple(a for a in EXT_ARM_ORDER if a not in ARM_ORDER)
 ARM_NAMES: dict[str, str] = {
     "m0a_raw": "M0a raw generator",
@@ -214,7 +224,12 @@ def sttp_minus_lora(responses: pd.DataFrame) -> pd.DataFrame:
         res = paired_significance_test(
             j["a"].to_numpy(), j["b"].to_numpy(), clusters=j.index.tolist(), n_boot=1000
         )
-        lo_pp, hi_pp = 100.0 * res["ci_low"], 100.0 * res["ci_high"]
+        lo, hi = res["ci_low"], res["ci_high"]
+        if "_replicate" in mdf.columns:
+            lo, hi = _replicate_family_interval(
+                mdf[mdf["method"].eq("m3_steer_sttp")], mdf[mdf["method"].eq("m2_lora")]
+            )
+        lo_pp, hi_pp = 100.0 * lo, 100.0 * hi
         rows.append(
             {
                 "model": model,
@@ -854,7 +869,7 @@ def _replicate_family_interval(
 
     values = family_means(arm_cells)
     if reference is not None:
-        # The same replicate draw is applied to both arms, including comparisons between retrained guards.
+        # The same replicate draw is applied to both arms.
         values -= family_means(ref_cells)
     draws = np.take_along_axis(values, family_draws, axis=1)
     counts = np.isfinite(draws).sum(axis=1)
@@ -893,9 +908,7 @@ def _pooled_contrasts(pooled: pd.DataFrame) -> pd.DataFrame:
 
     paired["ci_resampling"] = "family"
     paired["p_value_scope"] = "conditional_on_observed_replicates"
-    retrained = paired["method"].isin(_RETRAINED_ENCODER_ARMS) | paired["reference"].isin(
-        _RETRAINED_ENCODER_ARMS
-    )
+    retrained = paired["method"].isin(_REFIT_ARMS) | paired["reference"].isin(_REFIT_ARMS)
     arms = _exclude_hybrid_arms(pooled).groupby(["model", "quant", "method"])
     for idx, row in paired[retrained].iterrows():
         key = (row["model"], row["quant"])
@@ -911,7 +924,7 @@ def seed_replication(per_seed: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, p
     """Replications of one comparison under different sampling seeds -> per-seed and pooled estimates.
 
     ``per_seed`` maps a label (e.g. "seed0") to that root's primary responses. Pooling concatenates the roots:
-    a family's mean averages its prompts over every root. Intervals involving retrained encoder guards
+    a family's mean averages its prompts over every root. Intervals involving independently refit arms
     also resample the roots. The registered Wilcoxon/Holm tests condition on the observed replicates.
     Returns the arm table, per-seed and pooled StTP − LoRA, and the pooled paired contrasts.
     """
@@ -935,7 +948,7 @@ def seed_replication(per_seed: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, p
         )
     out["pooled_ci_resampling"] = "family"
     arms = pooled.groupby(["model", "method"])
-    for idx, row in out[out["arm"].isin(_RETRAINED_ENCODER_ARMS)].iterrows():
+    for idx, row in out[out["arm"].isin(_REFIT_ARMS)].iterrows():
         arm = arms.get_group((row["model"], row["arm"]))
         lo, hi = _replicate_family_interval(arm)
         out.loc[idx, ["pooled_success_fw_ci_low", "pooled_success_fw_ci_high"]] = lo, hi
@@ -1018,8 +1031,8 @@ def write_seed_replication(
         "# Seed replication",
         "",
         "Family-weighted success is shown as a percentage. Δ is the paired difference vs M0b in points. "
-        "The 95% bootstrap intervals resample prompt families. Pooled intervals involving retrained encoder "
-        "guards also resample replicate roots and are approximate with few roots. Agreement is the fraction "
+        "The 95% bootstrap intervals resample prompt families. Pooled intervals involving independently refit "
+        "arms also resample replicate roots and are approximate with few roots. Agreement is the fraction "
         "of matched prompt verdict pairs that agree across all pairs of roots. Pooled Wilcoxon/Holm p-values "
         "condition on the observed replicates.",
     ]
