@@ -82,7 +82,7 @@ def test_remote_script_dry_run_subcommands(tmp_path: Path):
             ["sync"],
             [
                 "rsync",
-                "--exclude=/data/",
+                "--exclude=/data",
                 "--exclude=.remote.env",
                 "--exclude=.secrets/",
                 "root@10.0.0.1:/root/profanity_research/",

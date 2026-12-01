@@ -301,3 +301,29 @@ def test_remote_download_stages_the_token_and_rejects_unsafe_aliases():
         env={**os.environ, "DRY_RUN": "1"},
     )
     assert res.returncode == 2 and "Usage" in res.stderr
+
+
+@pytest.mark.skipif(not shutil.which("rsync"), reason="needs rsync")
+def test_sync_never_replaces_remote_folders_with_local_symlinks(tmp_path: Path):
+    # A git worktree may link .venv, data and results to the main checkout. The sync must leave the remote's own
+    # folders alone instead of deleting them to copy the links across.
+    r = _remote_sh(tmp_path, "sync")
+    excludes = re.findall(r"(--exclude=\S+)", r.stdout)
+    assert excludes
+
+    local, remote, shared = tmp_path / "local", tmp_path / "remote", tmp_path / "shared"
+    for name in (".venv", "data", "results", ".uv", ".cache", "models_cache"):
+        (shared / name).mkdir(parents=True)
+        (remote / name / "keep").mkdir(parents=True)
+        (remote / name / "keep" / "file").write_text("remote")
+    local.mkdir()
+    for name in (".venv", "data", "results"):
+        (local / name).symlink_to(shared / name)
+    (local / "code.py").write_text("x = 1\n")
+
+    subprocess.run(["rsync", "-a", "--delete", *excludes, f"{local}/", f"{remote}/"], check=True)
+
+    for name in (".venv", "data", "results", ".uv", ".cache", "models_cache"):
+        assert not (remote / name).is_symlink(), name
+        assert (remote / name / "keep" / "file").read_text() == "remote", name
+    assert (remote / "code.py").exists()

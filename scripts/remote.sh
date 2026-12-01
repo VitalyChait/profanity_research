@@ -301,13 +301,16 @@ write_source_stamp() {
 }
 
 run_rsync_push() {
+    # The heavy folders are excluded without a trailing slash, so the pattern also matches a symlink of the same
+    # name. With "/.venv/" a worktree whose .venv and data are symlinks had --delete replace lab2's environment and
+    # corpus copy with dangling links (2026-12-01). Excluded paths are never deleted on the remote.
     local cmd=(
         "${AUTH_PREFIX[@]}" rsync -az --delete
         -e "${RSYNC_SSH}"
         --exclude=/.git/
-        --exclude=/.venv/
-        --exclude=/.uv/
-        --exclude=/.cache/
+        --exclude=/.venv
+        --exclude=/.uv
+        --exclude=/.cache
         --exclude=.remote.env
         --exclude='.remote.env.*'
         --exclude=.secrets/
@@ -318,9 +321,9 @@ run_rsync_push() {
         --exclude=.minorsafe.lock
         --exclude=.minorsafe.locks
         --exclude=/.minorsafe_project
-        --exclude=/data/
-        --exclude=/results/
-        --exclude=/models_cache/
+        --exclude=/data
+        --exclude=/results
+        --exclude=/models_cache
         --exclude=__pycache__/
         --exclude=.pytest_cache/
         --exclude=.ruff_cache/
