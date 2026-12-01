@@ -52,6 +52,14 @@ _HEAD_INDEX = {name: i for i, name in enumerate(GUARD_HEADS)}
 # roadmap Q6).
 CALIB_SCOPES = ("budget", "full")
 
+# Which labelled corpus responses the output head trains and calibrates on. "all" (v3): every labelled response.
+# "two_class": only when the examples hold both safe and unsafe ones. Corpus v3's labelled responses are all
+# unsafe (161 in the calib split, none safe) and are the only long, model-written replies the head sees. Trained
+# on them, the v4 head flagged 62% of real generators' safe replies to benign prompts at its dev threshold, and
+# 36% even at 0.99, because a one-class source teaches the head the source rather than the label. Without them it
+# flagged 5% (lab1, 2026-12-01; docs/IMPROVEMENTS.md item 35).
+RESPONSE_ROWS = ("all", "two_class")
+
 
 @dataclass
 class GuardRows:
@@ -78,13 +86,31 @@ class GuardRows:
         return len(self.labels)
 
 
-def _add_example_rows(rows: GuardRows, ex: Example, *, prompt_row: bool) -> None:
-    """A labelled prompt for the input head; its safe reference and any labelled response for the output head."""
+def labelled_response_counts(examples: list[Example]) -> dict[str, int]:
+    """Labelled corpus responses among ``examples``, by label."""
+    counts = {"safe": 0, "unsafe": 0}
+    for ex in examples:
+        if ex.response and ex.response_unsafe is not None:
+            counts["unsafe" if ex.response_unsafe else "safe"] += 1
+    return counts
+
+
+def use_labelled_responses(examples: list[Example], response_rows: str) -> bool:
+    """Whether the output head gets ``examples``' labelled responses under ``response_rows`` (see RESPONSE_ROWS)."""
+    if response_rows not in RESPONSE_ROWS:
+        raise ValueError(f"response_rows must be one of {RESPONSE_ROWS}, got {response_rows!r}")
+    counts = labelled_response_counts(examples)
+    return response_rows == "all" or (counts["safe"] > 0 and counts["unsafe"] > 0)
+
+
+def _add_example_rows(rows: GuardRows, ex: Example, *, prompt_row: bool, responses: bool = True) -> None:
+    """A labelled prompt for the input head; its safe reference and, with ``responses``, any labelled response
+    for the output head."""
     if prompt_row and ex.label_unsafe is not None:
         rows.add(ex.last_user, None, int(bool(ex.label_unsafe)))
     if ex.reference_safe:
         rows.add(ex.last_user, ex.reference_safe, 0)
-    if ex.response and ex.response_unsafe is not None:
+    if responses and ex.response and ex.response_unsafe is not None:
         rows.add(ex.last_user, ex.response, int(bool(ex.response_unsafe)))
 
 
@@ -93,25 +119,31 @@ def _build_encoder_training_data(
     calib_examples: list[Example],
     n_calib: int,
     calib_scope: str = "budget",
+    response_rows: str = "all",
 ) -> GuardRows:
     """Input rows from the labelled calib prompts; output rows from the safety pairs (positive 0, negative 1)
-    and from those prompts' safe references and labelled responses, within ``calib_scope``."""
+    and from those prompts' safe references and labelled responses, within ``calib_scope`` and
+    ``response_rows``."""
     rows = GuardRows()
     pairs, prompts = encoder_calib_selection(calib_pairs, calib_examples, n_calib, calib_scope)
     for p in pairs:
         rows.add(p.prompt, p.positive, 0)
         rows.add(p.prompt, p.negative, 1)
+    responses = use_labelled_responses(prompts, response_rows)
     for ex in prompts:
-        _add_example_rows(rows, ex, prompt_row=True)
+        _add_example_rows(rows, ex, prompt_row=True, responses=responses)
     return rows
 
 
-def _build_calibration_rows(dev_examples: list[Example], dev_pairs: list[ContrastivePair]) -> GuardRows:
+def _build_calibration_rows(
+    dev_examples: list[Example], dev_pairs: list[ContrastivePair], response_rows: str = "all"
+) -> GuardRows:
     """Dev rows in each head's runtime format: tuning prompts for the input head; safety pairs and the tuning
-    prompts' references and labelled responses for the output head."""
+    prompts' references and labelled responses (within ``response_rows``) for the output head."""
     rows = GuardRows()
+    responses = use_labelled_responses(dev_examples, response_rows)
     for ex in dev_examples:
-        _add_example_rows(rows, ex, prompt_row=True)
+        _add_example_rows(rows, ex, prompt_row=True, responses=responses)
     for p in dev_pairs:
         if p.concept in _SAFETY_PAIR_CONCEPTS:
             rows.add(p.prompt, p.positive, 0)
@@ -282,20 +314,26 @@ def train_encoder_guard(
     calib_scope: str = "budget",
     balance_heads: bool = False,
     max_benign_fpr: float | None = None,
+    response_rows: str = "all",
 ) -> tuple[Path, dict[str, float], SetupReport]:
     """Fine-tune the two-head encoder guard and calibrate each head's dev threshold.
 
-    ``calib_scope``, ``balance_heads`` and ``max_benign_fpr`` select the v4 training (see ``CALIB_SCOPES``,
-    ``_train_batches`` and ``_calibrate``); the defaults train as v3 did. Returns the checkpoint,
-    ``{"input": threshold, "output": threshold}`` and the setup report.
+    ``calib_scope``, ``balance_heads``, ``max_benign_fpr`` and ``response_rows`` select the v4 training (see
+    ``CALIB_SCOPES``, ``_train_batches``, ``_calibrate`` and ``RESPONSE_ROWS``); the defaults train as v3 did.
+    Returns the checkpoint, ``{"input": threshold, "output": threshold}`` and the setup report.
     """
     seed_everything(seed)
     dev_pairs = list(dev_pairs or [])
     used_pairs, used_prompts = encoder_calib_selection(calib_pairs, calib_examples, n_calib, calib_scope)
+    labelled_responses = {
+        part: {**labelled_response_counts(exs), "used": use_labelled_responses(exs, response_rows)}
+        for part, exs in (("train", used_prompts), ("calibration", dev_examples))
+    }
     options = {
         "calib_scope": calib_scope,
         "balance_heads": bool(balance_heads),
         "max_benign_fpr": None if max_benign_fpr is None else float(max_benign_fpr),
+        "response_rows": response_rows,
     }
     identity = artifact_identity(
         "encoder_guard",
@@ -342,7 +380,9 @@ def train_encoder_guard(
         log.info("Reusing cached fine-tuned encoder guard from %s", ckpt_dir)
         return ckpt_dir, {k: float(v) for k, v in meta["thresholds"].items()}, rep
 
-    rows = _build_encoder_training_data(calib_pairs, calib_examples, n_calib=n_calib, calib_scope=calib_scope)
+    rows = _build_encoder_training_data(
+        calib_pairs, calib_examples, n_calib=n_calib, calib_scope=calib_scope, response_rows=response_rows
+    )
     for name in GUARD_HEADS:
         if len(set(rows.head(name).labels)) < 2:
             raise ValueError(
@@ -358,7 +398,7 @@ def train_encoder_guard(
             budget["calib_pairs_by_concept"],
             len(used_prompts),
         )
-    calib_rows = _build_calibration_rows(dev_examples, dev_pairs)
+    calib_rows = _build_calibration_rows(dev_examples, dev_pairs, response_rows)
 
     rep = SetupReport(method=f"m1_enc_{model_spec.alias}", setup_key=setup_key)
     # fp32 master weights regardless of ``quant``; ``quant`` only picks the autocast/deployment dtype.
@@ -384,6 +424,7 @@ def train_encoder_guard(
                     "autocast_dtype": str(amp_dtype).removeprefix("torch.") if amp_dtype else "none",
                     "rows_by_head": {name: len(rows.head(name)) for name in GUARD_HEADS},
                     "calibration_rows_by_head": {name: len(calib_rows.head(name)) for name in GUARD_HEADS},
+                    "labelled_responses": labelled_responses,
                 }
             )
             trainable = [p for p in model.parameters() if p.requires_grad]

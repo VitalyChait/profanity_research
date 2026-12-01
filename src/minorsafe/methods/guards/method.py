@@ -110,6 +110,7 @@ class GuardResponseMethod(ResponseMethod):
         self.balance_heads: bool = bool(spec.params.get("balance_heads", False))
         fpr = spec.params.get("max_benign_fpr")
         self.max_benign_fpr: float | None = None if fpr is None else float(fpr)
+        self.response_rows: str = str(spec.params.get("response_rows", "all"))
         self.threshold: float = 0.50  # input check
         self.output_threshold: float = 0.50  # output check (M-A: calibrated on prompt-response pairs)
         self._resolved_guard_alias: str = self.guard_model_alias
@@ -194,6 +195,7 @@ class GuardResponseMethod(ResponseMethod):
                 calib_scope=self.calib_scope,
                 balance_heads=self.balance_heads,
                 max_benign_fpr=self.max_benign_fpr,
+                response_rows=self.response_rows,
             )
             self.threshold = self._enc_guard.threshold
             self.output_threshold = self._enc_guard.output_threshold

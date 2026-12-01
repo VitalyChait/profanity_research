@@ -100,6 +100,7 @@ class EncoderGuard:
         calib_scope: str = "budget",
         balance_heads: bool = False,
         max_benign_fpr: float | None = None,
+        response_rows: str = "all",
     ) -> tuple[EncoderGuard, SetupReport]:
         if train_mode == "zeroshot":
             model, tok, _ = load_encoder_classifier(model_spec, num_labels=None, device=device, quant=quant)
@@ -135,6 +136,7 @@ class EncoderGuard:
             calib_scope=calib_scope,
             balance_heads=balance_heads,
             max_benign_fpr=max_benign_fpr,
+            response_rows=response_rows,
         )
         rep.method = method_name
         model, tok, _ = load_encoder_classifier(str(ckpt_dir), num_labels=None, device=device, quant=quant)

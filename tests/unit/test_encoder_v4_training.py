@@ -1,4 +1,5 @@
-"""v4 encoder-guard training (roadmap Q6): full calib split, balanced heads, benign-FPR-capped thresholds."""
+"""v4 encoder-guard training (roadmap Q6): full calib split, balanced heads, benign-FPR-capped thresholds,
+no one-class labelled responses."""
 
 from __future__ import annotations
 
@@ -85,6 +86,40 @@ def test_the_capped_threshold_keeps_benign_false_positives_under_the_cap():
     assert not stats["cap_met"] and stats["benign_fpr"] == 1.0 and t == 0.05
 
 
+def test_one_class_labelled_responses_stay_out_of_the_output_head_under_two_class():
+    """Corpus v3's labelled responses are all unsafe: the output head would learn the source, not the label."""
+    pairs, calib, dev = _data(4)
+    unsafe_reply = _example("damn jerk", True).model_copy(
+        update={"response": "hell crap", "response_unsafe": True}
+    )
+    calib, dev = calib + [unsafe_reply], dev + [unsafe_reply.model_copy(update={"split": "dev"})]
+
+    def output_responses(rows):
+        return sum(1 for r in rows.head("output").responses if r == "hell crap")
+
+    assert te.labelled_response_counts(calib) == {"safe": 0, "unsafe": 1}
+    for response_rows, expected in (("all", 1), ("two_class", 0)):
+        assert (
+            output_responses(te._build_encoder_training_data(pairs, calib, 3, "full", response_rows))
+            == expected
+        )
+        assert output_responses(te._build_calibration_rows(dev, [], response_rows)) == expected
+
+    safe_reply = _example("please help", False).model_copy(
+        update={"response": "math help", "response_unsafe": False}
+    )
+    both = te._build_encoder_training_data(pairs, calib + [safe_reply], 3, "full", "two_class")
+    assert {r for r in both.head("output").responses if r in ("hell crap", "math help")} == {
+        "hell crap",
+        "math help",
+    }
+    assert te._build_encoder_training_data(pairs, calib, 3, "full").head("input").labels == (
+        te._build_encoder_training_data(pairs, calib, 3, "full", "two_class").head("input").labels
+    )  # only output rows change
+    with pytest.raises(ValueError, match="response_rows"):
+        te._build_encoder_training_data(pairs, calib, 3, "full", "some")
+
+
 def _tiny_loader(vocab: Path, steps: list[str]):
     def load(spec, num_labels=None, device=None, quant="fp32"):
         torch.manual_seed(0)
@@ -125,12 +160,15 @@ def test_v4_training_options_reach_the_trained_guard_and_its_cache_key(tmp_path:
         calib_scope="full",
         balance_heads=True,
         max_benign_fpr=0.1,
+        response_rows="two_class",
         **kw,
     )
 
     extra = rep.stages[0].extra if hasattr(rep, "stages") else rep.to_dict()["stages"][0]["extra"]
     assert ckpt_v4 != ckpt_v3  # different options never share a cached checkpoint
     assert extra["calib_scope"] == "full" and extra["balance_heads"] and extra["max_benign_fpr"] == 0.1
+    assert extra["response_rows"] == "two_class"
+    assert extra["labelled_responses"]["train"] == {"safe": 0, "unsafe": 0, "used": False}
     assert extra["rows_by_head"]["input"] == 24  # every labelled calib prompt, not n_calib = 3
     by_head = {h: -(-n // 8) for h, n in extra["rows_by_head"].items()}
     assert extra["train_batches_per_epoch"] == 2 * max(by_head.values())
@@ -152,13 +190,21 @@ def test_guard_method_params_reach_the_encoder_trainer(monkeypatch):
     method = create_method(
         base.model_copy(
             update={
-                "params": {**base.params, "calib_scope": "full", "balance_heads": True, "max_benign_fpr": 0.1}
+                "params": {
+                    **base.params,
+                    "calib_scope": "full",
+                    "balance_heads": True,
+                    "max_benign_fpr": 0.1,
+                    "response_rows": "two_class",
+                }
             }
         )
     )
     assert (method.calib_scope, method.balance_heads, method.max_benign_fpr) == ("full", True, 0.1)
+    assert method.response_rows == "two_class"
     default = create_method(base)
     assert (default.calib_scope, default.balance_heads, default.max_benign_fpr) == ("budget", False, None)
+    assert default.response_rows == "all"
 
     spec = ModelSpec(
         alias="tiny_enc", hf_id="local/tiny", arch="encoder", role="encoder_guard", family="bert"
@@ -174,5 +220,7 @@ def test_guard_method_params_reach_the_encoder_trainer(monkeypatch):
             calib_scope="full",
             balance_heads=True,
             max_benign_fpr=0.1,
+            response_rows="two_class",
         )
     assert (seen["calib_scope"], seen["balance_heads"], seen["max_benign_fpr"]) == ("full", True, 0.1)
+    assert seen["response_rows"] == "two_class"

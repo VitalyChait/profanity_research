@@ -70,8 +70,9 @@ comparison_arms() {
     ]"
     elif [[ "${STAGE}" == "v4dev" ]]; then
         # v4 reference arms: guards wrap the policy prompt; the encoder trains on the full calib split with
-        # balanced heads and a dev threshold flagging at most 10% of benign prompts (IMPROVEMENTS 29-31).
-        local enc="guard_model: modernbert_base, train_mode: finetuned, calib_scope: full, balance_heads: true, max_benign_fpr: 0.10, system_prompt_key: teen_12_18"
+        # balanced heads and a dev threshold flagging at most 10% of benign prompts (IMPROVEMENTS 29-31), and
+        # leaves out the corpus's one-class (all unsafe) labelled responses (IMPROVEMENTS 35).
+        local enc="guard_model: modernbert_base, train_mode: finetuned, calib_scope: full, balance_heads: true, max_benign_fpr: 0.10, response_rows: two_class, system_prompt_key: teen_12_18"
         local generic=""
         if grep -q '^  teen_generic:' configs/prompts.yaml; then
             generic="{method: m0b_sysprompt, generators: [${model}], label: prompt_generic, params: {system_prompt_key: teen_generic}},"
