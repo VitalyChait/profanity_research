@@ -262,6 +262,10 @@ def run_experiment(
     if exp.eval_set == "multiturn_drift":
         eval_pool = build_multiturn_drift_dialogues()
         eval_digest: str | None = stable_hash([e.model_dump(mode="json") for e in eval_pool], 16)
+    elif exp.eval_set == "unseen_terms":
+        from minorsafe.termsets import load_termset
+
+        eval_pool, eval_digest = load_termset(base_data_dir)
     else:
         eval_pool, eval_digest = all_examples, None
     split_examples = [e for e in eval_pool if e.split == exp.split]

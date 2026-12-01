@@ -67,3 +67,18 @@ Each entry records the problem, the fix, its status and the test that verified i
 ## Official regeneration, 30 November 2026, 23:06 EST
 
 After items 8 to 13, lab1 was synced to `70d46be` and the publication driver reran with `--use-deployed`. It re-verified all 126 test, 12 training-seed and 42 latency shards and regenerated the grid analyses. The new audit passed inside the grid stage: success and steering gaps 0, both judges' 30 prompt contrasts (0 better and 14 worse under Mistral; 0 and 16 under Phi-4), no problems. The driver rebuilt the paper inputs and checksum-verified the archive, including `results/acl2027/review`, on lab2. No milestone was recorded twice.
+
+### 14. Held-out term sets with at least 300 words each
+
+- **Problem.** The test grid's 300 prompts contain only 28 invented swear words and 14 coined slang terms. That is too few to measure how each intervention handles words a model has never seen, and the coined-slang prompts reused sentence templates from the calibration data.
+- **Fix.** [`minorsafe.termsets`](../src/minorsafe/termsets.py) builds a separate test-only evaluation set; corpus v3 is not rebuilt. It requires at least 300 invented swear words and 300 coined slang terms. The v3 pseudo-profanity generator, novelty filter and Phi-4 label judge are reused unchanged with a new seed. Coined slang gets a new teacher lexicon of harmless youth slang and algospeak in six harm categories, written with the v3 neologism instructions (no gloss, label-independent emojis) and gated by the v3 request-intent judge. Every word is held out from v3: no exact match, sound-alike or one-edit neighbour of any v3 term, twin or form. Each invented word contributes its abusive item plus one rotating other usage mode, each coined term one message, and every item is clustered by its term.
+  - Runs read the set with `eval_set=unseen_terms`. Calibration, tuning and training still come from corpus v3, so arms are fitted exactly as in the test grid.
+  - `run_comparison.sh unseen` runs the seven arms on every held-out prompt without the capability evaluation. `load_termset` refuses a set whose files changed after the build or that has fewer than 300 terms in a slice.
+- **Status.** Code verified on CPU. The GPU build and the grid on it are in progress. The corpus fingerprint is unchanged: none of the edited modules is fingerprinted.
+- **How it was tested.** `tests/unit/test_termsets.py` covers:
+  - the hold-out rejects exact, sound-alike and one-edit matches against v3 words, including the curated list;
+  - selection keeps each word's abusive item and rotates the second mode;
+  - coined-lexicon validation, and rejection of messages that omit or define the word;
+  - a round trip of the written set, and refusal of a changed set or one below the minimum;
+  - a CPU run with `eval_set=unseen_terms` that answers exactly the held-out prompts, records their digest and keeps the corpus digest for calibration.
+  - `test_unseen_stage_evaluates_every_held_out_prompt_without_capability` checks the launcher's arms and overrides.

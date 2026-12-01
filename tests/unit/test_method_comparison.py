@@ -471,5 +471,24 @@ def test_comparison_models_sets_the_backbones_of_a_single_gpu_run():
     order = [line.split("model=")[1] for line in out.splitlines() if "START block" in line]
     assert order == ["qwen25_15b", "gemma3_4b", "llama31_8b"]
     src = (REPO_ROOT / "scripts" / "remote.sh").read_text()
-    assert "comparison_(dev|test|ext|crosscheck|latency|trainseed)" in src
+    assert "comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen)" in src
     assert "COMPARISON_SEED COMPARISON_MODELS MINORSAFE_GPU_LOCK_DIR" in src
+
+
+def test_unseen_stage_evaluates_every_held_out_prompt_without_capability():
+    import os
+    import subprocess
+
+    env = {**os.environ, "DRY_RUN": "1", "COMPARISON_TAG": "v1", "COMPARISON_COUNT": ""}
+    out = subprocess.run(
+        ["bash", str(REPO_ROOT / "scripts" / "run_comparison.sh"), "unseen", "gpu_lab1", "qwen25_15b"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    ).stdout
+    (command,) = [line for line in out.splitlines() if "DRY_RUN:" in line]
+    assert "method_comparison_unseen_v1" in command and " main gpu_lab1 " in command
+    for override in ("max_examples=0", "eval_set=unseen_terms", "capability_eval=false", "seeds=\\[0\\]"):
+        assert override in command
+    assert command.count("method:") == 7  # the seven matched arms of the test grid

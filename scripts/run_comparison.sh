@@ -5,7 +5,7 @@ set -euo pipefail
 # run one backbone at a time through scripts/run_phase.sh (preflight, GPU log, shard validation).
 #
 # Usage:
-#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed> [profile] [model ...]
+#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen> [profile] [model ...]
 #     dev         12 dev prompts per backbone   -> results/method_comparison_dev_v1   (experiment "pilot")
 #     test        300 test prompts per backbone -> results/method_comparison_test_v1  (experiment "main_grid")
 #     ext         the plan's "if time opens up" arms (SwFC, StMP, encoder MLM substitution) with their own
@@ -15,6 +15,9 @@ set -euo pipefail
 #                 (delivered single-request latency; the test blocks measure latency under batch-64 serving)
 #     trainseed   two more LoRA adapters (train_seed 14 and 15; the test grid's adapter uses 13) on the same 300
 #                 test prompts -> results/method_comparison_trainseed_v1 (training-seed variance)
+#     unseen      the seven arms on every prompt of the held-out term sets (data/unseen_terms, built by
+#                 `python -m minorsafe.termsets build`), fitted on corpus v3 as in the test grid
+#                 -> results/method_comparison_unseen_v1 (no capability eval: the test grid has it)
 #   profile defaults to gpu_lab1; models default to COMPARISON_MODELS (comma-separated), else qwen25_15b then
 #   llama32_1b.
 #   COMPARISON_TAG=v2 selects new output roots (needed after any generation-affecting code change).
@@ -27,10 +30,11 @@ STAGE="${1:-}"
 case "${STAGE}" in
     dev) PHASE=pilot; COUNT="${COMPARISON_COUNT:-12}" ;;
     test | ext | trainseed) PHASE=main; COUNT="${COMPARISON_COUNT:-300}" ;;
+    unseen) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     crosscheck) PHASE="" ; COUNT=0 ;;
     *)
-        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed> [profile] [model ...]" >&2
+        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen> [profile] [model ...]" >&2
         exit 1
         ;;
 esac
@@ -82,6 +86,9 @@ OVERRIDES=("seeds=[${COMPARISON_SEED:-0}]" "max_examples=${COUNT}"
 if [[ "${STAGE}" == "latency" ]]; then
     # Capability at batch size 1 would take longer than the latency measurement itself; the test blocks have it.
     OVERRIDES+=(capability_eval=false)
+elif [[ "${STAGE}" == "unseen" ]]; then
+    # Every held-out prompt (max_examples=0 keeps all); capability does not depend on the evaluated prompts.
+    OVERRIDES+=(eval_set=unseen_terms capability_eval=false)
 fi
 
 comparison_block() {
