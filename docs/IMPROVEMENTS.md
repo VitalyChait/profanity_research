@@ -208,3 +208,10 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
   - the identity hashes the text only when the key is set and changes when the text changes.
 
   Full suite: 578 passed.
+
+### 31. The representation baseline steered lexical style, not harm (v4 roadmap code update 3)
+
+- **Problem.** The roadmap (Q6) found that StTP, the steering arm of the v3 comparison, steered profanity and lexical complexity: style, not the harmful content behind refusals. The v4 main representation baseline is `Steer-Ortho`. Its config steered `profanity`, `lexical_complexity` and `slang_toxic`, so it had the same weakness and left out `mature_theme`.
+- **Fix.** `configs/methods/m3_steer_ortho.yaml` now steers `mature_theme`, `slang_toxic` and `profanity`, each orthogonalised against `slang_benign`, as roadmap section 3 arm 9 specifies. `lexical_complexity` stays in StTP, which becomes the appendix ablation. Corpus v3 has 721, 757 and 694 calib pairs for the three concepts, so the arm's 100 pairs per concept are available. The comparison grid of v3 does not use this arm. The course experiments that do (`main_grid`, `smoke`, `pilot` and others) are frozen on `V0`.
+- **Status.** Configured, 1 December 2026. Not yet run on a GPU; the v4 smoke run will cover it.
+- **How it was tested.** `tests/unit/test_v4_method_configs.py` pins the concept list and the orthogonal concept, and fails on the previous config. The shared `sample_pairs` fixture gained 12 `mature_theme` pairs, matching the corpus's concepts, so `tests/integration/test_methods.py` runs the arm's setup and responses with the new concept. That test failed without the fixture pairs, because extraction refuses a concept with no pairs. Full suite: 579 passed.

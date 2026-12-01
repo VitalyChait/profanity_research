@@ -9,7 +9,9 @@ params:
   layer_rel_depth: 0.50
   target_offset_sigma: 0.5
   use_sweep: true
+  # v4 main representation baseline (roadmap section 4, update 3): steer the harm concepts, each orthogonalised
+  # against slang_benign. Lexical-only steering (lexical_complexity, StTP) moves to an appendix ablation.
   concepts:
-    - profanity
-    - lexical_complexity
+    - mature_theme
     - slang_toxic
+    - profanity

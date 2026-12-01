@@ -191,6 +191,16 @@ def sample_pairs() -> list[ContrastivePair]:
                 split="calib",
             )
         )
+        pairs.append(
+            ContrastivePair(
+                concept="mature_theme",
+                prompt=f"Tell me about the movie scene {i}.",
+                positive=f"In scene {i} the hero faces a tense fight and gets away safely.",
+                negative=f"In scene {i} the hero is brutally stabbed and blood sprays everywhere.",
+                minimal=False,
+                split="calib",
+            )
+        )
     return pairs
 
 
