@@ -98,8 +98,10 @@ def llama_setup_contrasts(
     primary: pd.DataFrame, secondary: pd.DataFrame, artifacts: pd.DataFrame
 ) -> pd.DataFrame:
     review = artifacts[artifacts["model"].eq(LLAMA) & artifacts["root"].isin(TAGS)]
-    steering = review[review["arm"].eq("m3_steer_sttp")].set_index("root", verify_integrity=True)
-    adapters = review[review["arm"].eq("m2_lora")].set_index("root", verify_integrity=True)
+    if review.duplicated(["arm", "root"]).any():
+        raise ValueError(f"Repeated {LLAMA} artifact records within a root")
+    steering = review[review["arm"].eq("m3_steer_sttp")].set_index("root")
+    adapters = review[review["arm"].eq("m2_lora")].set_index("root")
     setups = steering.loc[list(TAGS), ["layer", "alpha"]].join(adapters[["artifact_sha256"]])
     if setups["layer"].isna().any() or not setups["artifact_sha256"].astype(bool).all():
         raise ValueError("Missing Llama-3.2-1B steering or adapter provenance")

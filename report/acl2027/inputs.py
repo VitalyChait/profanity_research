@@ -30,8 +30,17 @@ def read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def unique_index(frame: pd.DataFrame, keys: str | list[str]) -> pd.DataFrame:
+    """Index ``frame`` by ``keys`` and reject repeated keys, which pandas 4 no longer checks in set_index."""
+    indexed = frame.set_index(keys)
+    if not indexed.index.is_unique:
+        repeated = indexed.index[indexed.index.duplicated()].unique().tolist()
+        raise ValueError(f"Repeated {keys} keys: {repeated[:5]}")
+    return indexed
+
+
 def checked_table(path: Path, roster: pd.MultiIndex = GRID) -> pd.DataFrame:
-    table = pd.read_csv(path).set_index(["model", "arm"], verify_integrity=True)
+    table = unique_index(pd.read_csv(path), ["model", "arm"])
     if set(table.index) != set(roster):
         raise ValueError(f"{path} has an unexpected model/arm roster")
     return table.loc[roster]

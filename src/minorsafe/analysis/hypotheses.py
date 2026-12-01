@@ -245,7 +245,7 @@ def _h2(df: pd.DataFrame, responses: pd.DataFrame | None) -> Verdict:
     swfc = _agg("m3_steer_swfc")
     tests: list[tuple[str, dict[str, float]]] = []
     for other in ("m3_steer_sttp", "m3_steer_stmp"):
-        joined = swfc.join(_agg(other), how="inner", lsuffix="_a", rsuffix="_b")
+        joined = swfc.add_suffix("_a").join(_agg(other).add_suffix("_b"), how="inner")
         if joined.empty:
             return _not_evaluated("H2", rule, f"No paired SwFC/{other} responses.")
         for metric in (ppl_col, "repetition_rate"):

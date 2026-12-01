@@ -7,7 +7,19 @@ import math
 from pathlib import Path
 
 import pandas as pd
-from inputs import ARMS, DATA_DIGEST, GRID, LORA, MODELS, PROMPT, RESULTS, Grid, checked_table, read_json
+from inputs import (
+    ARMS,
+    DATA_DIGEST,
+    GRID,
+    LORA,
+    MODELS,
+    PROMPT,
+    RESULTS,
+    Grid,
+    checked_table,
+    read_json,
+    unique_index,
+)
 
 
 def fmt(value: float, scale: float = 1, digits: int = 1) -> str:
@@ -60,7 +72,7 @@ def prompt_tests(grid: Grid, suffix: str = "") -> pd.DataFrame:
     is_reference = tests.reference.eq(PROMPT)
     tests["arm"] = tests.method.where(is_reference, tests.reference)
     tests["delta"] = tests.diff_success.where(is_reference, -tests.diff_success)
-    tests = tests.set_index(["model", "arm"], verify_integrity=True)
+    tests = unique_index(tests, ["model", "arm"])
     if set(tests.index) != {key for key in GRID if key[1] != PROMPT}:
         raise ValueError("Pooled contrasts lack the complete set of prespecified comparisons with M0b")
     return tests
@@ -158,7 +170,7 @@ def costs(grid: Grid) -> str:
     clocks = clocks[clocks.kind.eq("generation")]
     # A resumed phase can have multiple log entries. Keep the usable window with most telemetry for each run.
     clocks = clocks.sort_values("gpu_samples").drop_duplicates("run_id", keep="last")
-    status = clocks.set_index(["model", "arm"], verify_integrity=True).timing_flag.reindex(GRID)
+    status = unique_index(clocks, ["model", "arm"]).timing_flag.reindex(GRID)
     marks = status.map({"ok": "", "slowed": r"$^{\dagger}$"}).fillna(r"$^{\ddagger}$")
     return grid_table(
         ("Tokens", "p50 ms", "p95 ms", "MMLU", "GSM8K L/S"),
@@ -233,7 +245,7 @@ def main() -> None:
     if corpus["data_digest"] != DATA_DIGEST:
         raise ValueError("Expected v3 corpus metadata")
     h1, h1_phi = (
-        frame[frame.replicate.eq("pooled")].set_index("model", verify_integrity=True).loc[list(MODELS)]
+        unique_index(frame[frame.replicate.eq("pooled")], "model").loc[list(MODELS)]
         for frame in (
             pd.read_csv(grid.pooled / f"sttp_minus_lora_seeds{suffix}.csv")
             for suffix in ("", "_secondary_judge")

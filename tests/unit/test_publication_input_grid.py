@@ -6,7 +6,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from report.acl2027.inputs import DATA_DIGEST, GRID, TAGS, Grid
+from report.acl2027.inputs import DATA_DIGEST, GRID, TAGS, Grid, unique_index
 
 pytestmark = pytest.mark.unit
 
@@ -71,3 +71,11 @@ def test_text_ranges_keep_the_sign_of_negative_endpoints(monkeypatch):
     assert span(pd.Series([-0.01, 0.02])) == "$-$1.0 to 2.0"
     assert span(pd.Series([0.917, 1.0])) == "91.7 to 100.0"
     assert span(pd.Series([0.5, 0.5])) == "50.0"
+
+
+def test_unique_index_rejects_repeated_keys():
+    frame = pd.DataFrame({"model": ["a", "a"], "arm": ["x", "x"], "value": [1, 2]})
+
+    with pytest.raises(ValueError, match="Repeated"):
+        unique_index(frame, ["model", "arm"])
+    assert unique_index(frame.iloc[:1], ["model", "arm"]).loc[("a", "x"), "value"] == 1

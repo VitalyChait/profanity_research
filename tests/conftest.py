@@ -58,6 +58,14 @@ def _snapshot() -> dict[str, tuple[int, int]]:
     return out
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    # Fail on pandas APIs that pandas 4 removes. Python 3.10 resolves to pandas 2, which lacks the category.
+    import pandas.errors
+
+    if hasattr(pandas.errors, "Pandas4Warning"):
+        config.addinivalue_line("filterwarnings", "error::pandas.errors.Pandas4Warning")
+
+
 def pytest_sessionstart(session: pytest.Session) -> None:
     session.config._minorsafe_snapshot = _snapshot()  # type: ignore[attr-defined]
 
