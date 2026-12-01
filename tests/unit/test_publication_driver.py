@@ -59,7 +59,8 @@ def test_grid_analysis_regenerates_the_review_tables(tmp_path):
 
     calls = (tmp_path / "calls.log").read_text().splitlines()
     review = "python report/acl2027/review_grid.py --results results --out results/acl2027/review"
-    assert calls[-1] == review
+    audit = "python report/acl2027/audit_findings.py --results results --out results/acl2027/review"
+    assert calls[-2:] == [review, audit]
     assert any(call.startswith("minorsafe comparison-seeds") for call in calls)
 
 
