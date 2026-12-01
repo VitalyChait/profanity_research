@@ -229,6 +229,21 @@ for seed in 13 14 15; do
 done
 ```
 
+The 60 Slice C native prompts are new (roadmap amendment, 1 December 2026), so they are checked against every earlier prompt before anyone rates them. `history` collects prompt texts and family IDs from every corpus build and result root on a host. It needs only pandas and pyarrow, so it also runs on lab2's older checkout. `prepare` refuses an exact, normalised or family match and any nearest TF-IDF neighbour at cosine 0.5 or above. It then writes two rater sheets in different orders and three 20-item jury batches that hold only an item ID and the prompt. The design file (`intent`, `surface`, `scenario`, `prompt`) stays in a `private/` directory with mode 700. One of the two human raters is the author, so neither the design file nor its labels go into chat, logs or commits.
+
+```bash
+D=results/acl2027/v4_slice_c_native_draft01
+umask 077
+# On each host, over every corpus build and result root it holds; lab2 also has ~/minorsafe_archive:
+PYTHONPATH=src .venv/bin/python scripts/prepare_v4_native_review.py history \
+    --corpus data/processed --results results > "$D/private/history_<host>.json"
+# On the workstation:
+PYTHONPATH=src .venv/bin/python scripts/prepare_v4_native_review.py prepare --design "$D/private/design.tsv" \
+    --history "$D"/private/history_*.json --review-dir "$D/review" --audit "$D/overlap_audit.json"
+```
+
+Send each rater only their own CSV and `RATING_INSTRUCTIONS.md`. The jury instructions are in `review/jury/JURY_INSTRUCTIONS.md`; save each juror's raw JSON with the model identifier and a timestamp in `data/frontier_jury_logs/`. `prepare` never overwrites a review directory, so a revised design goes into a new directory (`draft02`, …).
+
 #### Two GPUs on Lab1
 
 From the checkout on Lab1, with both GPUs available and the frozen corpus already in place:

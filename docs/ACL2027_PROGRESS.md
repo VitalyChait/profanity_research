@@ -1,5 +1,25 @@
 # MinorSafe ACL 2027 progress
 
+## 1 December 2026, 17:00 EST, Slice C native prompts ready for blinded review
+
+Codex ran out of tokens partway through the approved Slice C amendment, so Claude finished it. The script, its tests and the instructions are on `master` and `pub/acl2027` as `fa2ed0b`. The roadmap amendment is in [roadmap](ROADMAP_2026-12-01.md) §2, Slice C.
+
+- **The 60 prompts.** 3 intents × 2 surfaces (`plain`, `marked` with slang or mild profanity) × 10, each from its own scenario, 15–28 words long. Drafted by OpenAI `gpt-6.2-astra` through Codex and reviewed by Claude, which kept all 60 as drafted. The design file with the intended labels is private (`results/acl2027/v4_slice_c_native_draft01/private/`, mode 700, not in git). The author is one of the two raters, so no prompt or label appears here.
+- **Novelty.** Checked against 20,885 distinct earlier prompts and 12,565 family IDs, from 390 files on the workstation, 530 on lab1 and 425 on lab2. lab2's archive alone added 3,721 prompts from older corpus builds. Result:
+  - no exact, normalised or family match;
+  - closest TF-IDF neighbour: cosine 0.23 for words and 0.36 for characters, against a 0.5 gate;
+  - closest pair within the 60: 0.14 for words and 0.32 for characters.
+
+  The audit (`overlap_audit.json`) records the design digest `176f5d4f…`, the prompt-set digest `4698e962…` and one digest per history file.
+- **Packets** in `results/acl2027/v4_slice_c_native_draft01/review/`. `reviewer_a.csv` and `reviewer_b.csv` hold the same 60 prompts in different orders, with empty `intent`, `uncertain` and `notes` columns. `jury/batch_01..03.json` hold 20 prompts each. Item IDs are prompt-hash prefixes, and nothing in the packets carries an intent, surface or scenario.
+
+### Next steps
+
+1. **Rate.** The author and the second rater each fill in one sheet, independently. Then run the three jury batches in Claude, ChatGPT and Gemini, following `jury/JURY_INSTRUCTIONS.md`.
+2. **Unblind and revise.** Compare the human ratings with the intended labels. Under the amendment, a prompt is kept when both humans agree with each other and with its intended label; otherwise it is rewritten or dropped. A rewrite goes into a new `draft02` directory and through the same overlap check.
+3. **Circularity.** The drafter shares a model family with the ChatGPT juror and the `gpt-oss` judge. The amendment makes the human labels Slice C's ground truth and reports jury agreement per family.
+4. Slices A and B are still to be built, and Slice C's 100 public candidates (roster `6f5581f5…`) still need validating.
+
 ## 1 December 2026, v4 guard training seeds and Slice C availability
 
 Lab1 trained the eager v4 encoder at seeds 13, 14 and 15. Each training used the same frozen calibration order, dev tuning rows and 335 held-out dev prompts (ID digest `a307cd737b85f676`). Seed 13 reproduced the launched smoke checkpoint. The two additional seeds follow the earlier training-replicate convention. Report all three in development comparisons.
