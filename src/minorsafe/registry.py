@@ -154,10 +154,26 @@ def _hub_load_kwargs(spec_or_path: ModelSpec | str, *, trust_remote_code: bool =
     return {"trust_remote_code": bool(trust_remote_code)}
 
 
+# Llama 3.2's chat template renders today's date (strftime_now) unless ``date_string`` is set, so the same
+# prompt differed between runs on different days. Pin it to Llama 3.1's built-in default, which also matches
+# how Llama-3.1-8B rendered every v3 prompt.
+CHAT_TEMPLATE_DATE = "26 Jul 2024"
+
+
+def pin_template_date(tok, date: str = CHAT_TEMPLATE_DATE):
+    """Make a date-reading chat template render ``date`` on every day; other templates are left unchanged."""
+    template = getattr(tok, "chat_template", None)
+    if isinstance(template, str) and ("strftime_now" in template or "date_string" in template):
+        tok.chat_template = '{%- set date_string = "' + date + '" -%}\n' + template
+    return tok
+
+
 def load_tokenizer(spec: ModelSpec, quant: str = "bf16", padding_side: str = "left"):
     from transformers import AutoTokenizer
 
-    tok = AutoTokenizer.from_pretrained(checkpoint_id(spec, quant), **_hub_load_kwargs(spec))
+    tok = pin_template_date(
+        AutoTokenizer.from_pretrained(checkpoint_id(spec, quant), **_hub_load_kwargs(spec))
+    )
     tok.padding_side = padding_side
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token if tok.eos_token is not None else tok.unk_token
