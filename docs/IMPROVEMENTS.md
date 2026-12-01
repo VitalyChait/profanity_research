@@ -367,9 +367,20 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
   - `scripts/check_encoder_determinism.py` gains `--fresh-caches`, which runs the second training in a child process with new, empty `TMPDIR`, `TRITON_CACHE_DIR` and `TORCHINDUCTOR_CACHE_DIR`, and `--compiled`, which restores the old kernels.
 - **Status.** Verified on lab1:
   - With eager kernels, the item 35 guard came out as `29801fbd…` (thresholds 0.07/0.91) under both the direct and the sandboxed environment, before and after the 64-reply generation.
+  - The launched `method_comparison_v4dev_v3` smoke run reproduced the standalone SHA-256 prefix `29801fbd98c25364` and the input/output thresholds 0.07/0.91. Its artifact records `kernels: eager`. The rewrite arm reused the checkpoint trained by the fallback arm.
   - Eager training took 97–102 s, against 101–113 s compiled.
   - `check_encoder_determinism.py --fresh-caches` gave `5008b8e9…` twice (IDENTICAL, 12 s per training).
   - With `--compiled`, a fresh empty cache also matched for that recipe (`51380ef3…`, item 26's checkpoint). The failure needs two caches whose tuned choices differ, as the repo cache and `/tmp` did.
+
+  Re-measured with eager kernels (`scripts/compare_encoder_training.py`, `results/logs/encoder_compare_item36.json`). Item 35's finding holds:
+
+  | Guard | Thresholds (input / output) | Input head: benign / unsafe dev measurement prompts flagged | Output head: safe / judged-unsafe real replies flagged |
+  |---|---|---|---|
+  | v3 | 0.20 / 0.375 | 42.0% / 88.0% | 21.3% / 69.6% |
+  | v4, item 29 | 0.20 / 0.06 | 10.9% / 83.1% | 60.9% / 95.7% |
+  | v4, items 35–36 | 0.07 / 0.91 | 13.0% / 81.0% | 4.8% / 45.7% |
+
+  Changing the kernel mode at the same training seed moved the benign input flag rate from 34.2% to 42.0% for v3 and from 20.7% to 13.0% for v4. Variation across training seeds still needs a separate measurement.
 
   Every v3 root was launched through `run_phase.sh` and trained its guard under the repo cache, while item 26's and item 29's checks ran directly under `/tmp`. Item 26's claim that new roots get reproducible guards therefore held only for processes sharing a cache.
 - **How it was tested.** `tests/unit/test_encoder_determinism.py` covers three cases:

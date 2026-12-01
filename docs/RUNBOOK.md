@@ -193,6 +193,31 @@ Two more stages share the launcher. `ext` runs the plan's "if time opens up" arm
 
 `paired_contrasts.csv` has two Holm families. `registered` covers every arm against M0a, M0b and StTP. `guard_direct` covers `enc_fallback` vs `dec4b_fallback` and `enc_rewrite` vs `enc_fallback`. The second family exists only when those labelled arms ran. Its rows never change a registered p-value. `bash scripts/remote.sh exec '<command>'` runs a read-only command in the remote project directory without syncing.
 
+#### v4 tools (roadmap section 4, IMPROVEMENTS 29–36)
+
+```bash
+# Eight v4 reference arms on 12 dev prompts per backbone at max_new_tokens 1024. Prompt-Generic becomes the
+# ninth once system_prompts.teen_generic exists in configs/prompts.yaml. Name the profile: without it, preflight
+# auto-selects gpu_48gb (both GPUs, a larger roster) and fails the disk check on lab1.
+export REMOTE_DIR=/home/vitaly/profanity_research_v3
+COMPARISON_TAG="smoke_$(date +%Y%m%d_%H%M%S)" REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh --host lab1 run comparison_v4dev_qwen25_15b gpu_lab1 --detach
+# Re-score saved shards on lab2 with the gpt-oss-120b judge (gpu_gb10 profile), as a separate score version:
+.venv/bin/minorsafe eval --experiment main_grid --hardware gpu_gb10 --runs <root>/runs
+# What a system prompt costs with and without vLLM prefix caching (100 dev prompts, batch 1):
+.venv/bin/python scripts/bench_prefix_cache_cost.py --model qwen25_15b --n 100 --out results/logs/prefix_cache/qwen25_15b.json
+# Split-licence release, then the rebuild check. XSTest is gated, so stage the Hub token for exec:
+STAGE_HF_TOKEN=1 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh exec '.venv/bin/python scripts/export_release_v4.py --out results/release_v4_draft'
+STAGE_HF_TOKEN=1 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh exec '.venv/bin/python -m minorsafe.release rebuild --refs results/release_v4_draft/public --out results/release_v4_rebuilt'
+```
+
+`scripts/check_harmony_judge.py` compares a gpt-oss judge with a sample's stored verdicts and checks the Slice B `insult_amplified` answers. `scripts/compare_encoder_training.py` trains the v3 guard, item 29's v4 guard and the current v4 guard (item 35), and reports the input head's flag rates on held-out dev prompts. With `--replies` it also scores each output head on real replies from scored raw-arm shards against the judge, which item 29 missed:
+
+```bash
+.venv/bin/python scripts/compare_encoder_training.py --out results/logs/encoder_compare_item35.json \
+    --replies 'results/method_comparison_test_v3/runs/main_grid/m0a_raw__*' \
+              'results/method_comparison_test_v3[rs]*/runs/main_grid/m0a_raw__*'
+```
+
 #### Two GPUs on Lab1
 
 From the checkout on Lab1, with both GPUs available and the frozen corpus already in place:

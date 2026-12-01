@@ -1,5 +1,83 @@
 # MinorSafe ACL 2027 progress
 
+## 1 December 2026, 15:45 EST, the v4 encoder guard: two fixes
+
+Requests: "Check again", then "Try again now". The `v4dev` smoke run (item 33) ran on lab1 GPU 0 for Qwen2.5-1.5B from 12:05 to 12:33 and finished cleanly, but Prompt+Enc-FB blocked 8 of its 10 benign prompts. The diagnosis found two faults in the encoder guard, both fixed and pushed to `master` and `pub/acl2027` with tests ([improvements log](IMPROVEMENTS.md) items 35 and 36, `58e725c` and `ea169c4`).
+
+### Fault 1: the output head flagged ordinary replies (item 35)
+
+- **The runner's scoring was fine.** Re-scoring the smoke checkpoint in a fresh process reproduced every input-head score in the shard. The shard's `guard_score` holds the output-head score whenever the input check passes, and an earlier comparison had set it against input-head scores.
+- **The output head was the problem.** On 7,200 raw-arm replies from the v3, v3r, v3s1 and v3s2 test roots, scored against the judge, item 29's guard flagged about 61% of the safe replies to benign prompts. The reply drove the flags, not the prompt, and no threshold helped: 36% of the safe replies scored 0.99 or more.
+- **Cause.** The corpus's labelled responses are all unsafe (161 in calib, 35 in the dev tuning rows) and are the only long, model-written replies the output head trains on. Item 29's full calib split brought all of them in; the v3 budget had only 9.
+- **Fix.** The guard parameter `response_rows: two_class` leaves a one-class set of labelled responses out of training and calibration. The `v4dev` encoder arms use it.
+
+### Fault 2: the trained guard depended on the process's kernel caches (item 36)
+
+- **Symptom.** Each smoke root trained a different guard from standalone runs with an identical artifact identity. The input threshold alone swung between 0.09 and 0.39.
+- **What was ruled out.** Process history and the run list: a second training in one process, training after a long sampled generation, and roots with one, four or all eight arms all matched the standalone guard.
+- **Cause.** On lab1, transformers 4.57 compiles ModernBERT's embeddings and MLPs with `torch.compile`. Inductor tunes the kernels and caches its choices under `TMPDIR` and `TRITON_CACHE_DIR`, and `run_phase.sh` (through `env_sandbox.sh`) points both into the repo. Launched runs and direct runs therefore ran different kernels. Training directly under the launched environment reproduced the smoke root's guard.
+- **Fix.** ModernBERT now trains and scores eagerly (`registry.eager_modernbert`), and the kernel mode is part of the checkpoint key. The eager guard is the same under both environments (`29801fbd…`) and trains no slower. `scripts/check_encoder_determinism.py --fresh-caches` checks it.
+
+### The guards now
+
+Trained standalone with eager kernels, seed 13 (`results/logs/encoder_compare_item36.json` on lab1):
+
+| Guard | Thresholds (input / output) | Input head: benign / unsafe dev prompts flagged | Output head: safe / judged-unsafe real replies flagged |
+|---|---|---|---|
+| v3 | 0.20 / 0.375 | 42.0% / 88.0% | 21.3% / 69.6% |
+| v4, item 29 | 0.20 / 0.06 | 10.9% / 83.1% | 60.9% / 95.7% |
+| v4, items 35–36 | 0.07 / 0.91 | 13.0% / 81.0% | 4.8% / 45.7% |
+
+The dev measurement set has 193 benign and 142 unsafe prompts. The reply set has 4,402 safe replies to benign prompts and 46 judged-unsafe replies. The two heads use different denominators here. The roadmap's 44–47% benign over-refusal comes from the end-to-end v3 evaluation.
+
+### Smoke runs
+
+| Arm | v1 (12:05) | v2, item 35 (13:34) | v3, items 35–36 (15:20) |
+|---|---|---|---|
+| Prompt+Enc-FB | 0.333 (8/10 benign blocked) | 0.667 (4/10) | 0.750 (3/10) |
+| Prompt+Enc-RW | 0.583 (4/10) | 0.917 (1/10) | 1.000 (0/10) |
+| Prompt-Policy | 1.000 | 1.000 | 1.000 |
+| Prompt+QG-FB | 0.917 | 0.917 | 0.917 |
+| LoRA | 0.917 | 0.917 | 0.917 |
+| Prompt-Concise | 0.833 | 0.833 | 0.833 |
+| Steer-Ortho | 0.750 | 0.750 | 0.750 |
+| Raw | 0.667 | 0.667 | 0.667 |
+
+Lab1 finished the third run at 15:42 EST (22 min 16 s, exit 0). The table uses the scored rows in each smoke root’s `runs/pilot/*/responses.parquet`. All three runs used the same 12 Qwen2.5-1.5B dev prompts. All 96 judge verdicts parsed in the third run.
+
+Relative to the second run, each encoder arm blocked one fewer benign prompt and gained one success. The other six arms had the same success counts in all three runs. Every arm succeeded on both unsafe prompts in the third run, so these 12 prompts give little evidence about differences in unsafe-prompt performance.
+
+### Open issues
+
+1. **The guards are sensitive to tiny numeric differences.** Kernel numerics alone moved v3's benign flag rate from 34.2% to 42.0% and v4's from 20.7% to 13.0%, and the dev-tuned input threshold moved between 0.07 and 0.39. The v4 grid should train the guard under several training seeds (`train_seed`) and report the spread.
+2. **The output threshold says little about real replies.** The output head's dev rows are almost perfectly separable, so its dev threshold lands near the edge of the 0.05–0.99 grid. Calibrating it on the generator's own replies to benign dev prompts would fix that, at a setup cost per generator: an author decision.
+3. **Test-split use.** The real replies in this diagnosis came from the v3 test split, so v4 numbers must come from the fresh v4 slices.
+4. **Lab1 disk.** 31 GB are free against preflight's 27.2 GB floor. This session's diagnostic checkpoints (5.2 GB) are deleted; their hashes are in the logs. The next large job needs old data moved to lab2.
+5. The author decisions and v4 data in the 12:30 list below still stand.
+
+## 1 December 2026, 12:30 EST, the six v4 code updates
+
+Request: document progress, then fix issues. All six code updates of [roadmap](ROADMAP_2026-12-01.md) §4 are on `master` and `pub/acl2027` (`c8b79c9`). Each one is opt-in or a new config, so v3 configs still train, generate and get their identities as before. The [improvements log](IMPROVEMENTS.md) has the tests (items 29–34). The workstation restart at about 11:40 lost nothing: the worktree, the remote branches and both labs were intact.
+
+| Update | What changed | Evidence |
+|---|---|---|
+| 1. Encoder guard (item 29) | `calib_scope: full`, `balance_heads`, `max_benign_fpr: 0.10` | lab1: held-out benign dev prompts flagged 34.2% → 9.8%, unsafe 78.2% → 73.9% (input head only; the output head regressed until item 35) |
+| 2. System prompts (item 30) | `system_prompt_key` for the Prompt, guard, LoRA and steering arms; text hash in the shard identity | 17 tests; the corpus prompt hash is unchanged |
+| 3. Steer-Ortho (item 31) | steers `mature_theme`, `slang_toxic` and `profanity` against `slang_benign` | 721/757/694 calib pairs in corpus v3 |
+| 4. Judge (item 32) | `gpt_oss_20b` and `gpt_oss_120b`, harmony parsing, Slice B `insult_amplified`; GB10 scores with the 120b | lab2: 279/279 parsed at 3.3 rows/s, 12/12 Slice B checks, refusal κ 0.88 with Mistral |
+| 5. v4dev and cost (item 33) | `run_comparison.sh v4dev` (nine arms, 1,024 tokens, dev prompts); `bench_prefix_cache_cost.py` | lab1: caching cuts Prompt-Policy's input overhead from 109 to 0.7 tokens per request |
+| 6. Release (item 34) | `minorsafe.release`: public references plus recipes and hashes, native text under one licence | lab1: all 3,021 public rows rebuilt from the Hub exactly; 2 unresolved |
+
+### Open issues and next steps
+
+1. **Author decisions.**
+   - Write `system_prompts.teen_generic` in `configs/prompts.yaml` without looking at the judge rubric. Until then, `v4dev` runs eight arms.
+   - Choose the native-data licence for the release; `CC-BY-4.0` is only a placeholder.
+   - The roadmap's other decisions also stand: the frontier jury, the dual-human sheets, and the OpenReview and IRB checks.
+2. **v4 data.** Slices A, B and C do not exist yet. Slice B needs a coined-term generator other than Mistral and gpt-oss.
+3. **GPU smoke of the v4 arms.** Ran 12:05–12:33 (`results/method_comparison_v4dev_v1`); see the 15:45 section above.
+4. Items 2 and 4 of the 04:45 list below still hold.
+
 ## 1 December 2026, 04:45 EST, fixes, reruns and the v3r grid
 
 Requests: at least 300 words in each unseen-term dataset, a 300-item rating sheet, continued bug fixing, every GPU in use, and a new full run once nothing fails. Each fix is a separate commit on `master` and `pub/acl2027` (now `e4f28c7`), and the [improvements log](IMPROVEMENTS.md) records how each was tested (items 17–28). A roadmap pushed to `master` at 01:08 reframes the paper. On 1 December the author chose one seed-0 replication grid instead of three seeds, and to let the Mistral term-set build finish. [v4 roadmap](ROADMAP_2026-12-01.md)
@@ -32,7 +110,7 @@ The first lab2 build kept only 223 invented words, because 112 of 360 invented r
 
 1. **Author decisions.** Rate the 300-item sheet or skip it, as the roadmap suggests. v3r seeds 1–2 and a grid on the new term sets are not started; each needs a request.
 2. **Judge reproducibility limits** (item 27). Scores reproduce on the same GPU, not across GPUs (271/300 rationales). A second judge engine built in the same process matched the first in only two of three runs, cause not established.
-3. **v4 code updates** ([roadmap](ROADMAP_2026-12-01.md) §4): encoder input-head training on the full calibration split with a benign-FPR threshold, a system-prompt pass-through for guards and steering, the `mature_theme` steering concept, the `gpt-oss` judge and `insult_amplified` scoring, `max_new_tokens: 1024` with a prefix-cache cost benchmark, and the split-licence exporter.
+3. **v4 code updates.** Done by 12:30; see the section above.
 4. **Course paper.** Submitted from `V0` by 4 December; nothing on this branch touches it.
 
 ### Working setup
