@@ -22,11 +22,24 @@ flock -n 9
 log() { printf '[%s] %s\n' "$(date -Iseconds)" "$*"; }
 trap 'log "Stopped at line $LINENO. Inspect the last command before resuming."' ERR
 lab() { "${remote[@]}" exec "$1"; }
+# Return a lab1 check's own exit status. A lost connection or VPN yields no status line, so wait and
+# retry rather than read the gap as a missing result and relaunch finished work.
+probe() {
+    local out status
+    while true; do
+        out=$(lab "$1; s=\$?; echo; echo probe-status=\$s") || true
+        status=$(sed -n 's/^probe-status=//p' <<<"$out")
+        sed -e '/^probe-status=/d' -e '/^$/d' <<<"$out"
+        if [[ -n "$status" ]]; then return "$status"; fi
+        log "Lost lab1 during a check; retrying in ${MINORSAFE_RETRY_S:-180} s."
+        sleep "${MINORSAFE_RETRY_S:-180}"
+    done
+}
 
 milestone() {
     log "$1. $2"
     [[ "$(git branch --show-current)" == pub/acl2027 ]]
-    if rg -Fq "**$1.**" "$plan"; then return 0; fi
+    if grep -Fq -- "**$1.**" "$plan"; then return 0; fi
     git diff --quiet HEAD -- "$plan"
     .venv/bin/python - "$plan" "$1" "$2" <<'PY'
 from datetime import datetime
@@ -61,7 +74,7 @@ wait_idle() {
 }
 
 verify() {
-    lab ".venv/bin/python report/acl2027/verify_stage.py $1 $2 $3 $4 $5 $6"
+    probe ".venv/bin/python report/acl2027/verify_stage.py $1 $2 $3 $4 $5 $6"
 }
 
 launch() {
@@ -128,9 +141,9 @@ milestone 'LoRA training replicates admitted' 'Validated both extra adapters on 
 
 for tag in "${tags[@]}"; do
     root="results/method_comparison_test_$tag"
-    if ! lab "test -s $root/judge_crosscheck_phi4.json && test -s $root/judge_crosscheck_phi4.csv"; then
+    if ! probe "test -s $root/judge_crosscheck_phi4.json && test -s $root/judge_crosscheck_phi4.csv"; then
         launch crosscheck "$tag" 0 "" ""
-        lab "test -s $root/judge_crosscheck_phi4.json && test -s $root/judge_crosscheck_phi4.csv"
+        probe "test -s $root/judge_crosscheck_phi4.json && test -s $root/judge_crosscheck_phi4.csv"
     fi
 done
 milestone 'Phi-4 crosschecks complete' 'Saved label-blind scores in all three test roots.'

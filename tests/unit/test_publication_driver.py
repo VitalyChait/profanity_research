@@ -63,32 +63,35 @@ def test_grid_analysis_regenerates_the_review_tables(tmp_path):
     assert any(call.startswith("minorsafe comparison-seeds") for call in calls)
 
 
-@pytest.mark.parametrize("use_deployed", [False, True])
-def test_lab1_driver_can_resume_without_syncing(tmp_path, use_deployed):
+def _mock_driver(tmp_path, verify_case):
     source = Path(__file__).resolve().parents[2] / "report/acl2027/run_lab1.sh"
     driver = tmp_path / "report/acl2027/run_lab1.sh"
     driver.parent.mkdir(parents=True)
     shutil.copy2(source, driver)
-
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     git = bin_dir / "git"
-    git.write_text("#!/bin/sh\nprintf '%s\\n' pub/acl2027\n")
+    git.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> mock-git.log\nprintf '%s\\n' pub/acl2027\n")
     git.chmod(0o700)
     remote = tmp_path / "scripts/remote.sh"
     remote.parent.mkdir()
     remote.write_text(
-        """#!/bin/bash
+        f"""#!/bin/bash
 printf '%s\\n' "$*" >> mock-remote.log
 case "$*" in
     *ms_project_pids*) exit 0 ;;
-    *verify_stage.py*) exit 31 ;;
+    *verify_stage.py*) {verify_case} ;;
     *comparison_test*) exit 32 ;;
     *) exit 33 ;;
 esac
 """
     )
-    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
+    return driver, dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", MINORSAFE_RETRY_S="0")
+
+
+@pytest.mark.parametrize("use_deployed", [False, True])
+def test_lab1_driver_can_resume_without_syncing(tmp_path, use_deployed):
+    driver, env = _mock_driver(tmp_path, "echo probe-status=1")
     args = ["--use-deployed"] if use_deployed else []
 
     result = subprocess.run(
@@ -108,3 +111,41 @@ esac
         assert result.returncode != 0
         assert "comparison_dev_detached.log" in calls
         assert "run comparison_test" not in calls
+
+
+def test_lost_connection_is_not_read_as_missing_shards(tmp_path):
+    # The first check drops without a status line, as when SSH closes; only a real status decides a launch.
+    drop_once = "if [[ ! -e dropped ]]; then touch dropped; exit 255; fi; echo probe-status=1"
+    driver, env = _mock_driver(tmp_path, drop_once)
+
+    result = subprocess.run(
+        ["bash", str(driver), "--use-deployed"], env=env, cwd=tmp_path, text=True, capture_output=True
+    )
+
+    calls = (tmp_path / "mock-remote.log").read_text()
+    launch = calls.index("run comparison_test gpu_lab1 --detach --no-sync")
+    assert result.returncode == 32
+    assert "Lost lab1 during a check" in result.stdout
+    assert calls[:launch].count("verify_stage.py test v3") == 2
+
+
+def test_recorded_milestone_is_not_committed_twice(tmp_path):
+    driver = Path(__file__).resolve().parents[2] / "report/acl2027/run_lab1.sh"
+    milestone = re.search(r"^milestone\(\) \{.*?^\}$", driver.read_text(), re.M | re.S).group(0)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (
+        ("git", "printf '%s\\n' \"$*\" >> mock-git.log; echo pub/acl2027"),
+        ("rg", "exit 127"),
+    ):
+        (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+        (bin_dir / name).chmod(0o700)
+    plan = tmp_path / "plan.md"
+    plan.write_text("### Publication execution log\n\n- **Test seed 0 admitted.** earlier.\n")
+    script = f"plan={plan}; log() {{ :; }}\n{milestone}\nmilestone 'Test seed 0 admitted' 'Again.'"
+    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
+
+    subprocess.run(["bash", "-c", script], env=env, cwd=tmp_path, check=True)
+
+    assert "commit" not in (tmp_path / "mock-git.log").read_text()
+    assert plan.read_text().count("Test seed 0 admitted") == 1
