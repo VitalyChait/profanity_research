@@ -147,3 +147,46 @@ def test_runner_uses_one_shared_store_and_passes_the_data_digest(monkeypatch, tm
     )
     assert seen["artifact_dir"] == tmp_path / "out" / "artifacts"
     assert seen["data_digest"] == check_dataset(tmp_path / "data").data_digest
+
+
+def test_a_changed_chat_template_rebuilds_steering_vectors(
+    dummy_lm, dummy_tokenizer, sample_pairs, tmp_path: Path, monkeypatch
+):
+    # The date pin changed how Llama prompts render without touching any other identity field.
+    def render(messages, tokenize=False, add_generation_prompt=True, **_):
+        return "".join(m["content"] for m in messages)
+
+    monkeypatch.setattr(dummy_tokenizer, "apply_chat_template", render, raising=False)
+    store = tmp_path / "artifacts"
+    dummy_tokenizer.chat_template = "{{ 'Today Date: 1 Dec 2026' }}{{ messages[0]['content'] }}"
+    assert _extract(dummy_lm, dummy_tokenizer, sample_pairs, store)[1].cached is False
+    assert _extract(dummy_lm, dummy_tokenizer, sample_pairs, store)[1].cached is True
+
+    dummy_tokenizer.chat_template = "{{ 'Today Date: 26 Jul 2024' }}{{ messages[0]['content'] }}"
+    assert _extract(dummy_lm, dummy_tokenizer, sample_pairs, store)[1].cached is False
+    assert len(list(store.glob("steer_tiny_llama_fp32_*"))) == 2
+
+
+def test_only_template_rendered_artifacts_carry_the_template_hash():
+    from types import SimpleNamespace
+
+    spec = ModelSpec(alias="g", hf_id="dummy/g", arch="decoder", role="generator", family="llama")
+    common = dict(
+        model_spec=spec,
+        quant="bf16",
+        device="cpu",
+        params={},
+        inputs=[],
+        data_digest="d",
+        code_modules=("minorsafe.methods.artifacts",),
+    )
+    guard = artifact_identity("encoder_guard", **common)
+    assert "chat_template" not in guard  # encoder guards keep their existing identities
+
+    first = artifact_identity("lora", tokenizer=SimpleNamespace(chat_template="a"), **common)
+    second = artifact_identity("lora", tokenizer=SimpleNamespace(chat_template="b"), **common)
+    assert first["chat_template"] != second["chat_template"]
+    assert (
+        artifact_identity("lora", tokenizer=SimpleNamespace(chat_template=None), **common)["chat_template"]
+        is None
+    )

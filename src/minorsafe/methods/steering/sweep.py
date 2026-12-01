@@ -194,6 +194,7 @@ def sweep_steering_hyperparams(
         },
         data_digest=data_digest,
         code_modules=("minorsafe.methods.steering.sweep", "minorsafe.methods.steering.extract"),
+        tokenizer=tokenizer,
     )
     setup_key = sweep_setup_key(
         gen_spec.alias,

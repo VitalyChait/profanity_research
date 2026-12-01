@@ -117,3 +117,10 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
 - **Fix.** `termsets.build` defaults `VLLM_WORKER_MULTIPROC_METHOD` to `spawn` before seeding, as the comparison crosscheck already does. The CLI runs as `python -m minorsafe.termsets`, so spawned workers can re-import it.
 - **Status.** Fixed. The build was relaunched on lab2.
 - **How it was tested.** `test_build_spawns_vllm_because_seeding_has_started_cuda` stops the build at its first teacher call and checks the setting. It fails on the previous code. The lab2 relaunch is the GPU check; item 14 records its outcome.
+
+### 21. Cached LoRA adapters and steering vectors ignored the chat template
+
+- **Problem.** LoRA targets, steering prompts and the steering sweep are all rendered through the generator's chat template, but their artifact identities recorded only the model, revision, parameters, inputs, corpus digest and their own code. The date pin (item 12) changed the rendered Llama prompts without changing any of those fields. A run resumed in a root, or sharing an artifact store, from before the pin would have reused steering vectors extracted under the old template. LoRA escaped only because `train.py` itself changed. No published result is affected: the date-pinned rerun used fresh roots.
+- **Fix.** `artifact_identity` takes the tokenizer for template-rendered artifacts and records a hash of its chat template. LoRA, steering extraction, the BF16 vector transfer and the sweep pass it. Encoder guards are not rendered through a chat template, so their identities and caches are unchanged.
+- **Status.** Fixed. New roots build under the new identities. The completed v3 roots are not resumed.
+- **How it was tested.** `test_a_changed_chat_template_rebuilds_steering_vectors` extracts directions, reuses them under the same template, and rebuilds them when only the template's date changes. `test_only_template_rendered_artifacts_carry_the_template_hash` checks that guard identities are unchanged and that LoRA identities differ by template. Both fail on the previous code.

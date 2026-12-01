@@ -72,8 +72,15 @@ def artifact_identity(
     inputs: Any,
     data_digest: str | None,
     code_modules: Sequence[str],
+    tokenizer: Any = None,
 ) -> dict[str, Any]:
-    return {
+    """What shapes a trained artifact. Pass ``tokenizer`` when its chat template renders the training text.
+
+    LoRA targets and steering prompts are rendered through the generator's chat template, which the date pin
+    (``registry.pin_template_date``) changed without changing any of the other fields, so a cached artifact
+    from the previous template would have been reused. The template's hash makes such a change rebuild it.
+    """
+    identity = {
         "kind": kind,
         "format": ARTIFACT_FORMAT,
         "model": {
@@ -89,6 +96,14 @@ def artifact_identity(
         "data_digest": data_digest,
         "code": code_digest(*code_modules),
     }
+    if tokenizer is not None:
+        identity["chat_template"] = template_digest(tokenizer)
+    return identity
+
+
+def template_digest(tokenizer: Any) -> str | None:
+    template = getattr(tokenizer, "chat_template", None)
+    return stable_hash(template, 16) if template else None
 
 
 def identity_suffix(identity: dict[str, Any] | None) -> str:

@@ -527,8 +527,9 @@ def steering_identity(
     orthogonal_concept: str | None,
     pairs: list[ContrastivePair],
     data_digest: str | None,
+    tokenizer: Any = None,
 ) -> dict:
-    """Everything that shapes a set of extracted steering directions (R3)."""
+    """Everything that shapes a set of extracted steering directions (R3), including the chat template."""
     ortho = orthogonal_concept if estimator == "ortho" and orthogonal_concept else None
     return artifact_identity(
         "steering_vectors",
@@ -546,6 +547,7 @@ def steering_identity(
         inputs=pair_inputs(pairs, [*concepts, *([ortho] if ortho else [])], n_calib),
         data_digest=data_digest,
         code_modules=("minorsafe.methods.steering.extract",),
+        tokenizer=tokenizer,
     )
 
 
@@ -654,6 +656,7 @@ def extract_or_load_directions(
         orthogonal_concept=orthogonal_concept,
         pairs=pairs,
         data_digest=data_digest,
+        tokenizer=tokenizer,
     )
     key = steering_setup_key(
         model_alias, quant, estimator, pooling, layer_indices, n_calib, concepts, orthogonal_concept, identity

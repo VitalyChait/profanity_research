@@ -129,6 +129,7 @@ class SteeringResponseMethod(ResponseMethod):
                 orthogonal_concept=self.orthogonal_concept,
                 pairs=ctx.calib_pairs,
                 data_digest=ctx.data_digest,
+                tokenizer=self.tokenizer,
             )
             bf16_key = steering_setup_key(
                 ctx.generator_spec.alias,

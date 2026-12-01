@@ -304,6 +304,7 @@ def train_lora_adapter(
         inputs=item_ids(filtered),
         data_digest=data_digest,
         code_modules=("minorsafe.methods.lora.train",),
+        tokenizer=tokenizer,
     )
     setup_key = lora_setup_key(
         gen_spec.alias,
