@@ -13,8 +13,10 @@ from minorsafe.config import (
     ModelSpec,
     Quant,
     load_method,
+    load_prompts,
     select_generators,
 )
+from minorsafe.methods.system_prompts import resolve_system_prompt
 from minorsafe.utils import stable_hash
 
 
@@ -130,6 +132,11 @@ def expand_experiment_grid(
                             "hardware": profile.name,
                             **(run_identity or {}),
                         }
+                        if "system_prompt_key" in merged_params:
+                            # The key names the text; hash the text too, so editing a prompt never reuses
+                            # shards generated under the old one. Configs without the key keep v3 identities.
+                            text = resolve_system_prompt(merged_params, load_prompts(), age_band)
+                            identity["system_prompt_sha"] = stable_hash(text or "", length=12)
                         suffix_hash = stable_hash(identity, length=8)
                         # Sweep variants must be distinguishable in results (e.g. the four M1 actions).
                         sweep_suffix = ".".join(f"{k}-{v}" for k, v in zip(sweep_keys, combo, strict=True))

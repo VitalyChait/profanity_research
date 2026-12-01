@@ -189,3 +189,22 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
   All three enter the artifact identity and the checkpoint key. `configs/methods/m1_encoder_guard.yaml` documents them; the v4 experiment configs will turn them on.
 - **Status.** Implemented and measured on lab1, 1 December 2026, with `scripts/compare_encoder_training.py` (results in `results/logs/encoder_v3_vs_v4.json`). On the held-out dev measurement prompts, which neither training nor calibration sees, the v4 guard flags 9.8% of benign prompts (from 34.2%) and 73.9% of unsafe ones (from 78.2%). On the tuning rows its dev benign FPR is 7.1% for the input head and 0.1% for the output head. Training takes 107 s instead of 14 s. The setting belongs to the v4 grid and was not run in a grid.
 - **How it was tested.** `tests/unit/test_encoder_v4_training.py` covers five cases: the full scope selects every safety pair and labelled prompt; balanced batches give equal per-head batch counts with every input row used evenly and deterministically; the capped threshold stays within the cap where the Macro-F1 threshold does not, and falls back when no threshold qualifies; a tiny-BERT training run with all three options records them, uses all 24 labelled prompts, doubles the batch count and caches under a different key; and the guard method's parameters reach the trainer. The module fails on the previous code.
+
+### 30. Only the Prompt arm could run under a system prompt (v4 roadmap code update 2)
+
+- **Problem.** Decision 4 hard-wired the system prompt into the Prompt arm (`use_system_prompt`). The v4 arms Prompt-Generic, Prompt-Policy+Concise and the wrapped guard and steering arms need any arm to run under a named system prompt, and the shard identity recorded only the switch, not the text.
+- **Fix.** A method parameter `system_prompt_key` (`null`, `teen_12_18`, `teen_concise`, or another key of the new `system_prompts` block in `configs/prompts.yaml`), resolved in `minorsafe/methods/system_prompts.py`.
+  - The Prompt, guard, LoRA and steering arms put that prompt in front of every generation, including the steering probe guard's generations and a guard's regeneration.
+  - Setup stays shared with the unwrapped arm: guard training, the LoRA adapter, steering directions, the sweep and the probe's prefill scoring all run without the prompt. The guard's LLM rewrite is a separate instruction and also runs without it.
+  - A key with no text fails at grid expansion. `teen_generic` is deliberately left out: the author writes it without seeing the judge rubric.
+  - When a config sets the key, the shard identity adds `system_prompt_sha`, a hash of the resolved text, so editing a prompt never reuses old shards.
+  - Configs without the key keep their v3 behaviour and v3 identities. The corpus's synth-prompt hash is unchanged (`d1564f1f3061d763`), since run-time prompts are outside it.
+- **Status.** Implemented, 1 December 2026. No v4 config uses it yet.
+- **How it was tested.** `tests/unit/test_system_prompt_key.py` (17 cases; 11 fail on the previous code):
+  - resolution of each key, including the error for unknown and unwritten keys;
+  - each arm (raw, encoder guard, LoRA, steering) sends exactly the wrapped prompt, or none for `null`, to its generator;
+  - arms without the key generate as in v3;
+  - a regeneration answers under the prompt;
+  - the identity hashes the text only when the key is set and changes when the text changes.
+
+  Full suite: 578 passed.

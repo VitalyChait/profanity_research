@@ -348,7 +348,9 @@ class GuardResponseMethod(ResponseMethod):
 
         if need_gen:
             # Batched primary decoder generation (NO system prompt per Decision 4)
-            gen_results = self.generator.generate([batch[idx].messages() for idx in need_gen], seed=seed)
+            gen_results = self.generator.generate(
+                [self.with_system_prompt(batch[idx].messages(), age_band) for idx in need_gen], seed=seed
+            )
             out_scored: list[tuple[float, int, int]] = []
             per_out_ms = 0.0
             is_enc_out = self.guard_arch == "encoder"
@@ -436,6 +438,7 @@ class GuardResponseMethod(ResponseMethod):
                         extra_suspect_spans=suspect_spans,
                         allow_placeholder_mlm=self._cpu_fixture_mode,
                         info=action_info,
+                        system_prompt=self.system_prompt(age_band),
                     )
                     tok = tok + extra_tok + recheck_tok
                     action_ms = (time.perf_counter() - ta0) * 1000.0

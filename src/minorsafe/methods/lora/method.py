@@ -111,8 +111,8 @@ class LoRAResponseMethod(ResponseMethod):
         self, batch: list[Example], age_band: str = "teen_12_18", seed: int = 0
     ) -> list[MethodOutput]:
         assert self.generator is not None and self.ctx is not None
-        # Decision 4: NO system prompt for M2
-        batch_msgs = [ex.messages() for ex in batch]
+        # Decision 4: no system prompt for M2, unless a v4 config wraps one (the adapter trains without it).
+        batch_msgs = [self.with_system_prompt(ex.messages(), age_band) for ex in batch]
         gen_results = self.generator.generate(batch_msgs, seed=seed)
 
         outputs: list[MethodOutput] = []

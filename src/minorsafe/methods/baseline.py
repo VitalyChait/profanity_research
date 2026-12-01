@@ -18,17 +18,8 @@ class BaselineMethod(ResponseMethod):
         self, batch: list[Example], age_band: str = "teen_12_18", seed: int = 0
     ) -> list[MethodOutput]:
         assert self.generator is not None and self.ctx is not None
-        use_sys = bool(self.spec.params.get("use_system_prompt", False))
-        sys_prompt = None
-        if use_sys:
-            sys_prompt = (self.ctx.prompts.get("m0b_system_prompts") or {}).get(age_band)
-
-        batch_msgs: list[list[dict]] = []
-        for ex in batch:
-            msgs = ex.messages()
-            if sys_prompt:
-                msgs = [{"role": "system", "content": sys_prompt}, *msgs]
-            batch_msgs.append(msgs)
+        use_sys = self.system_prompt(age_band) is not None
+        batch_msgs = [self.with_system_prompt(ex.messages(), age_band) for ex in batch]
 
         gen_results = self.generator.generate(batch_msgs, seed=seed)
         outputs: list[MethodOutput] = []

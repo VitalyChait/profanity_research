@@ -9,6 +9,7 @@ from typing import Any
 
 from minorsafe.config import AgeBand, HardwareProfile, MethodSpec, ModelSpec
 from minorsafe.data.schema import ContrastivePair, Example
+from minorsafe.methods.system_prompts import resolve_system_prompt
 from minorsafe.registry import free_model, load_decoder
 from minorsafe.runtime_gen import RuntimeChatGenerator
 from minorsafe.telemetry.cost import SetupReport
@@ -68,6 +69,15 @@ class ResponseMethod(ABC):
         # Opt-in lexicon post-filter. OFF by default so the measured effect is the method's own.
         # Enable only for an explicitly named hybrid arm (and pair it with an M0a + post_filter control).
         self.post_filter: bool = bool(spec.params.get("post_filter", False))
+
+    def system_prompt(self, age_band: str) -> str | None:
+        """The system prompt this arm's generator sees, or None (see ``resolve_system_prompt``)."""
+        return resolve_system_prompt(self.spec.params, self.ctx.prompts if self.ctx else {}, age_band)
+
+    def with_system_prompt(self, messages: list[dict], age_band: str) -> list[dict]:
+        """``messages`` with this arm's system prompt in front, when it has one."""
+        sys_prompt = self.system_prompt(age_band)
+        return [{"role": "system", "content": sys_prompt}, *messages] if sys_prompt else list(messages)
 
     def apply_post_filter(self, text: str) -> tuple[str, int]:
         """Apply the lexicon profanity/complex-word replacement iff ``post_filter`` is enabled."""

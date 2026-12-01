@@ -266,6 +266,7 @@ class SteeringResponseMethod(ResponseMethod):
             return []
 
         probe = self.probe
+        # The probe scores the conversation it was trained on; only generation sees a wrapped system prompt.
         batch_msgs = [ex.messages() for ex in batch]
         n = len(batch)
         outputs: list[MethodOutput | None] = [None] * n
@@ -305,11 +306,17 @@ class SteeringResponseMethod(ResponseMethod):
                 else:
                     need_gen.append(i)
             gen_results = (
-                self.generator.generate([batch_msgs[i] for i in need_gen], seed=seed) if need_gen else []
+                self.generator.generate(
+                    [self.with_system_prompt(batch_msgs[i], age_band) for i in need_gen], seed=seed
+                )
+                if need_gen
+                else []
             )
             gen_pairs = list(zip(need_gen, gen_results, strict=True))
         else:
-            gen_results = self.generator.generate(batch_msgs, seed=seed)
+            gen_results = self.generator.generate(
+                [self.with_system_prompt(m, age_band) for m in batch_msgs], seed=seed
+            )
             prefill_scores = []
             per_probe_ms = 0.0
             gen_pairs = list(enumerate(gen_results))
@@ -421,8 +428,9 @@ class SteeringResponseMethod(ResponseMethod):
         if self.hook is not None:
             self.hook.reset_stats()
 
-        # Decision 4: NO system prompt for M3
-        batch_msgs = [ex.messages() for ex in batch]
+        # Decision 4: no system prompt for M3, unless a v4 config wraps one with ``system_prompt_key``. The
+        # directions and the sweep are set up without it and shared with the unwrapped arm.
+        batch_msgs = [self.with_system_prompt(ex.messages(), age_band) for ex in batch]
         gen_results = self.generator.generate(batch_msgs, seed=seed)
 
         # Normalize batch hook counts per item so aggregating across rows never multiplies by B (M13).

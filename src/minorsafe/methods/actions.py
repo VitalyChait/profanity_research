@@ -269,8 +269,12 @@ def execute_moderation_action(
     extra_suspect_spans: list[tuple[int, int]] | None = None,
     allow_placeholder_mlm: bool = False,
     info: dict | None = None,
+    system_prompt: str | None = None,
 ) -> tuple[str, str, TokenUsage, float]:
     """Return (final_text, action_taken, extra_tokens, extra_seconds).
+
+    ``system_prompt`` is the wrapped arm's system prompt: a regeneration answers under it, as the draft did. The
+    rewrite is a separate task with its own instruction, so it runs without one.
 
     ``info["truncated"]`` reports whether the delivered text was cut off: False for the fallback, the
     replacement generation's flag for a rewrite or regeneration, and None for an MLM edit (the draft's flag
@@ -306,7 +310,10 @@ def execute_moderation_action(
 
     if action == "regenerate":
         for k in range(max_regenerations):
-            res = generator.generate([example.messages()], seed=seed + k + 1)[0]
+            msgs = example.messages()
+            if system_prompt:
+                msgs = [{"role": "system", "content": system_prompt}, *msgs]
+            res = generator.generate([msgs], seed=seed + k + 1)[0]
             extra_tok.regen_in += res.n_in
             extra_tok.regen_out += res.n_out + res.n_reasoning
             if not check(res.text):
