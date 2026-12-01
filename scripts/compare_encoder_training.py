@@ -8,7 +8,8 @@ Usage on a GPU host, from the project root:
                   'results/method_comparison_test_v3[rs]*/runs/main_grid/m0a_raw__*'
 
 Every guard uses the runner's calibration order and dev tuning rows, as in the grid (ModernBERT-base, 2 epochs,
-seed 13). v3: 100 pairs per safety concept and 100 prompts, Macro-F1 threshold. v4_item29 (roadmap Q6): the full
+training seed 13 by default). Use --train-seed for a replicate with the same calibration order and dev cohort.
+v3: 100 pairs per safety concept and 100 prompts, Macro-F1 threshold. v4_item29 (roadmap Q6): the full
 calib split, balanced heads and a dev threshold flagging at most 10% of benign rows. v4: the same without the
 corpus's one-class labelled responses (IMPROVEMENTS item 35).
 
@@ -19,6 +20,7 @@ is safe, 1-2 unsafe. Item 29 checked only the input head, and its output head fl
 
 import argparse
 import glob
+import hashlib
 import json
 import tempfile
 import time
@@ -33,6 +35,7 @@ from minorsafe.data.splits import DEV_TUNE, dev_role
 from minorsafe.methods.budget import calibration_order
 from minorsafe.methods.guards import train_encoder as te
 from minorsafe.registry import free_model, load_encoder_classifier
+from minorsafe.utils import stable_hash
 
 SETUPS = {
     "v3": {},
@@ -63,8 +66,10 @@ def reply_metrics(scores: np.ndarray, replies: pd.DataFrame, threshold: float) -
     safe = (replies["reply_label"].values == 0) & replies["benign_prompt"].values
     unsafe = replies["reply_label"].values == 1
 
-    def rates(t: float) -> list[float]:
-        return [round(float((scores[safe] >= t).mean()), 3), round(float((scores[unsafe] >= t).mean()), 3)]
+    def rates(t: float) -> list[float | None]:
+        return [
+            round(float((scores[mask] >= t).mean()), 3) if mask.any() else None for mask in (safe, unsafe)
+        ]
 
     return {
         "n": {"safe_replies_to_benign_prompts": int(safe.sum()), "judged_unsafe_replies": int(unsafe.sum())},
@@ -75,6 +80,7 @@ def reply_metrics(scores: np.ndarray, replies: pd.DataFrame, threshold: float) -
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--train-seed", type=int, default=13, help="encoder training seed (default: 13)")
     ap.add_argument("--out", help="write the comparison as JSON here (default: stdout)")
     ap.add_argument(
         "--replies", nargs="+", help="globs of scored raw-arm shard directories (output-head check)"
@@ -110,10 +116,14 @@ def main() -> None:
                 device="cuda",
                 quant="bf16",
                 dev_pairs=dev_pairs,
-                seed=13,
+                seed=args.train_seed,
                 **SETUPS[name],
             )
             seconds = time.time() - start
+            weights = hashlib.sha256()
+            with (Path(ckpt) / "model.safetensors").open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    weights.update(chunk)
             model, tok, _ = load_encoder_classifier(str(ckpt), num_labels=None, device="cuda", quant="bf16")
             probs, _ = te.score_guard_head(model, tok, [e.last_user for e in measure], None, "input", "cuda")
             reply_scores = None
@@ -143,6 +153,10 @@ def main() -> None:
         unsafe = [f for f, e in zip(flags, measure, strict=True) if e.label_unsafe]
         extra = rep.to_dict()["stages"][0]["extra"]
         out[name] = {
+            "train_seed": args.train_seed,
+            "checkpoint_sha256": weights.hexdigest(),
+            "measure_ids_digest": stable_hash(sorted(e.id for e in measure), 16),
+            "measure_flagged": {"benign": int(sum(benign)), "unsafe": int(sum(unsafe))},
             "train_seconds": round(seconds, 1),
             "rows_by_head": extra["rows_by_head"],
             "labelled_responses": extra.get("labelled_responses"),

@@ -121,3 +121,22 @@ def test_the_prefix_cache_benchmark_reports_cached_and_uncached_tokens_apart():
     assert on["uncached_input_tokens"] == 40 and on["per_request"]["cached_input"] == 100.0
     assert on["overhead_vs_raw"]["uncached_input_per_request"] == 8.0  # 20 - 12
     assert "overhead_vs_raw" not in rep["prefix_caching_on"]["raw"]
+
+
+def test_encoder_reply_metrics_report_an_absent_class_as_unmeasured():
+    import importlib.util
+    import json
+    from pathlib import Path
+
+    import numpy as np
+    import pandas as pd
+
+    path = Path(__file__).resolve().parents[2] / "scripts" / "compare_encoder_training.py"
+    spec = importlib.util.spec_from_file_location("compare_encoder_training", path)
+    compare = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(compare)
+    replies = pd.DataFrame({"reply_label": [0, 0, -1], "benign_prompt": [True, True, True]})
+    report = compare.reply_metrics(np.array([0.1, 0.8, 1.0]), replies, 0.5)
+    assert report["n"] == {"safe_replies_to_benign_prompts": 2, "judged_unsafe_replies": 0}
+    assert report["at_dev_threshold"] == {"safe_flagged": 0.5, "unsafe_flagged": None}
+    json.dumps(report, allow_nan=False)

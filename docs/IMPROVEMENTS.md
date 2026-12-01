@@ -389,3 +389,5 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
   - the kernel mode is part of the guard's cache key.
 
   All three fail on the previous code. Full suite: 600 passed.
+
+The follow-up diagnostic varies `--train-seed` while keeping calibration and measurement inputs fixed. It also reports the checkpoint hash and exact flag counts, and emits JSON `null` for rates with zero eligible replies. The new empty-class regression test and a three-seed lab1 run verify those outputs. [Development results](ACL2027_PROGRESS.md#1-december-2026-v4-guard-training-seeds-and-slice-c-availability)

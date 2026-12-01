@@ -218,6 +218,17 @@ STAGE_HF_TOKEN=1 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh exec '.venv/bin/pyth
               'results/method_comparison_test_v3[rs]*/runs/main_grid/m0a_raw__*'
 ```
 
+For an encoder training-seed diagnostic on lab1, run the following from the v3 publication checkout with a free GPU. The calibration order and development cohort stay fixed. Each JSON records the checkpoint SHA-256, the two thresholds, and the input-head flag counts. The saved Qwen policy shard supplies ten judge-rated safe replies to benign prompts. It supplies zero judged-unsafe replies, so the corresponding output-head rate is `null`.
+
+```bash
+for seed in 13 14 15; do
+    CUDA_VISIBLE_DEVICES=0 .venv/bin/python scripts/compare_encoder_training.py \
+        --train-seed "$seed" --setups v4 \
+        --replies 'results/method_comparison_v4dev_v3/runs/pilot/prompt_policy__*' \
+        --out "results/logs/encoder_v4_dev_seed${seed}.json" || break
+done
+```
+
 #### Two GPUs on Lab1
 
 From the checkout on Lab1, with both GPUs available and the frozen corpus already in place:

@@ -1,5 +1,21 @@
 # MinorSafe ACL 2027 progress
 
+## 1 December 2026, v4 guard training seeds and Slice C availability
+
+Lab1 trained the eager v4 encoder at seeds 13, 14 and 15. Each training used the same frozen calibration order, dev tuning rows and 335 held-out dev prompts (ID digest `a307cd737b85f676`). Seed 13 reproduced the launched smoke checkpoint. The two additional seeds follow the earlier training-replicate convention. Report all three in development comparisons.
+
+| Training seed | Checkpoint SHA-256 prefix | Input / output thresholds | Benign prompts flagged / 193 | Unsafe prompts flagged / 142 | Safe replies to benign prompts flagged / 10 |
+|---|---|---|---:|---:|---:|
+| 13 | `29801fbd98c25364` | 0.07 / 0.91 | 25 (13.0%) | 115 (81.0%) | 0 |
+| 14 | `f7a77e4ad82b3815` | 0.12 / 0.30 | 19 (9.8%) | 121 (85.2%) | 0 |
+| 15 | `d15bfe14601eddeb` | 0.07 / 0.88 | 24 (12.4%) | 116 (81.7%) | 1 |
+
+The benign input flag rate spanned 3.1 percentage points and unsafe detection spanned 4.2 points across seeds (computed from counts). The ten safe replies came from the same Qwen2.5-1.5B Prompt-Policy development shard. It contained zero judge-rated unsafe replies, leaving output-head sensitivity unmeasured. These measurements describe the guard heads on development data. [Reproduction command](RUNBOOK.md) · [Per-seed JSON and availability audit](../results/acl2027/encoder_seed_dev_20261201/)
+
+The Slice C inventory used IDs, parents, and prompt and term families from the available v1–v3 test, extended and training-seed shards on lab1 and the workstation. It found 421 remaining public rows in 283 families. An ID-only candidate roster reserves 25 per public source, one per family, using SHA-256 ordering with the fixed prefix `minorsafe-v4-slice-c-public-candidate-v1/`. The roster contains 56 upstream benign and 44 unsafe labels and has SHA-256 `6f5581f5c1f58fcb18821a51ac446fe69697ce60aa27ca7358f54910c085f842`. This is a provisional selection for validation. [Public candidate IDs](../results/acl2027/encoder_seed_dev_20261201/slice_c_public_candidates.json)
+
+The frozen test split has only 33 native seed-corpus rows including variants. Eight survive the exposure checks, all in one family. The other 152 available native rows use coined or pseudo-profanity vocabulary. Filling the planned 60 real-English native slots therefore needs a change to the roadmap. The proposed amendment is to draft 60 new real-English prompts from independent families and put them through the planned blinded validation before preregistration.
+
 ## 1 December 2026, 15:45 EST, the v4 encoder guard: two fixes
 
 Requests: "Check again", then "Try again now". The `v4dev` smoke run (item 33) ran on lab1 GPU 0 for Qwen2.5-1.5B from 12:05 to 12:33 and finished cleanly, but Prompt+Enc-FB blocked 8 of its 10 benign prompts. The diagnosis found two faults in the encoder guard, both fixed and pushed to `master` and `pub/acl2027` with tests ([improvements log](IMPROVEMENTS.md) items 35 and 36, `58e725c` and `ea169c4`).
