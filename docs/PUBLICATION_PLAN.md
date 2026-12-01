@@ -63,6 +63,7 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 
 ### Publication execution log
 
+- **Batch-one latency admitted.** 2026-11-30 21:55 EST. Validated all 42 latency shards using the 32 dev prompts.
 - **Phi-4 crosschecks complete.** 2026-11-30 21:55 EST. Saved label-blind scores in all three test roots.
 - **LoRA training replicates admitted.** 2026-11-30 21:55 EST. Validated both extra adapters on all six backbones using the seed-zero prompts.
 - **Test seed 2 admitted.** 2026-11-30 16:30 EST. Validated 42 shards and 300 prompt responses per shard in the v3s2 root.
