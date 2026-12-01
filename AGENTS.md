@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-MinorSafe studies safety interventions for teen-facing (12–18) LLMs. The course paper is on `master` (frozen until 2026-12-04). The ACL 2027 publication work is on branch `pub/acl2027`.
+MinorSafe studies safety interventions for teen-facing (12–18) LLMs. The course paper is frozen on branch `V0` (commit `0218a32`); never move or modify `V0`. Since 2026-11-30, `master` carries the ACL 2027 publication work and is no longer frozen. Push each change to `master` and keep `pub/acl2027` at the same commit, because the publication driver checks that branch name and pushes its milestones there. [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md) records each fix with its status and the test that verified it.
 
 Read these before acting, in this order:
 1. `docs/REVIEW_V3_FIXES_AND_NEXT_ACTIONS.md`: project goals, repository map, lab1 access, the 2026-11-30 review of the v3 fixes, the ordered next actions, and the rules. It is self-contained and tagged `acl2027-v3-review-2026-11-30`.

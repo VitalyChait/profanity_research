@@ -16,7 +16,7 @@ The live status of the experiments is kept in `docs/PUBLICATION_PLAN.md` §0. Th
 
 **MinorSafe** studies how to make small open LLMs safe for users aged 12–18 without making them useless. There are two papers:
 
-- **Course paper.** Done; on `master` (snapshot branch `V0`, commit `0218a32`), source `report/comparison/main.tex`, due Fri 2026-12-04. Two backbones, corpus v2. **Do not modify `master` or the v2 results before 2026-12-04.**
+- **Course paper.** Done; frozen on branch `V0` (commit `0218a32`), source `report/comparison/main.tex`, due Fri 2026-12-04. Two backbones, corpus v2. **Do not modify `V0` or the v2 results.** Since 2026-11-30, `master` carries the publication work.
 - **Publication.** ACL 2027 via ACL Rolling Review, deadline **Mon 2027-01-04, 23:59 AoE**. Branch `pub/acl2027`, corpus v3, manuscript `report/acl2027/main.tex` (anonymous ACL long paper, 8 pages plus Limitations and Ethics). Sole author. Working title: *Does anything beat a system prompt? Safety interventions for teen-facing LLMs across three families and two scales.*
 
 **Design: a matched comparison.** Every arm answers the same prompts with the same backbone, and trained components share a small calibration budget.
@@ -297,7 +297,7 @@ These stages must not change the evaluator code the admitted shards depend on. E
   - Use only `/home/vitaly/profanity_research_v3`; never touch `/home/vitaly/profanity_research` (the course v2 checkout).
   - GPU 1 is shared with other lab users; respect a "busy" refusal.
   - Analysis writes to `/tmp` or new files, never to a root's `analysis/` before the driver's own analysis stage.
-- **R6. Branches.** Work on `pub/acl2027`. Don't modify `master`, `V0` or the course paper before 2026-12-04.
-- **R7. Commits.** One logical change per commit, with a unit test, after the CPU suite passes (`.venv/bin/pytest -q -m "not gpu"`). Push to `origin pub/acl2027`.
+- **R6. Branches.** Work on `pub/acl2027` and push each commit to both `master` and `pub/acl2027`. Never modify `V0` or the course paper.
+- **R7. Commits.** One logical change per commit, with a unit test, after the CPU suite passes (`.venv/bin/pytest -q -m "not gpu"`). Push to `origin master` and `origin pub/acl2027`.
 - **R8. Tooling.** Don't install or download tectonic; the author compiles PDFs on Overleaf. Don't overwrite `report/paper.md` or `report/main.tex`.
 - **R9. Honest reporting.** Numbers in the paper come from generated files only. State failures and limitations as they are.
