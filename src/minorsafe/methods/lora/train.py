@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -203,6 +206,32 @@ def lora_setup_key(
     return f"lora_{model_alias}_{quant}_N{n_calib}_r{r}_ep{epochs}_{cfg_hash}{identity_suffix(identity)}"
 
 
+@contextmanager
+def deterministic_training() -> Iterator[None]:
+    """Run the enclosed training steps with deterministic kernels, then restore the caller's settings.
+
+    The memory-efficient SDPA kernel has a non-deterministic backward pass. Gemma 3's sliding-window masks
+    route training through it, so identical runs fitted different Gemma adapters. The math kernel is
+    deterministic. Other operations without a deterministic implementation warn rather than fail.
+    """
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+
+    enabled, warn_only = (
+        torch.are_deterministic_algorithms_enabled(),
+        torch.is_deterministic_algorithms_warn_only_enabled(),
+    )
+    cudnn = torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    torch.use_deterministic_algorithms(True, warn_only=True)
+    torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = True, False
+    try:
+        with sdpa_kernel(SDPBackend.MATH):
+            yield
+    finally:
+        torch.use_deterministic_algorithms(enabled, warn_only=warn_only)
+        torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = cudnn
+
+
 def train_lora_adapter(
     model,
     tokenizer,
@@ -318,6 +347,7 @@ def train_lora_adapter(
             batch_size=max(1, batch_size),
             shuffle=True,
             collate_fn=lambda b: _collate_sft(b, pad_id=pad_id),
+            generator=torch.Generator().manual_seed(seed),  # batch order independent of other RNG use
         )
 
         trainable = [p for p in peft_model.parameters() if p.requires_grad]
@@ -328,20 +358,21 @@ def train_lora_adapter(
         )
 
         peft_model.train()
-        for _ in range(max(1, epochs)):
-            for batch in loader:
-                input_ids = batch["input_ids"].to(dev)
-                attention_mask = batch["attention_mask"].to(dev)
-                labels = batch["labels"].to(dev)
-                st.tokens += int(attention_mask.sum().item())
+        with deterministic_training():
+            for _ in range(max(1, epochs)):
+                for batch in loader:
+                    input_ids = batch["input_ids"].to(dev)
+                    attention_mask = batch["attention_mask"].to(dev)
+                    labels = batch["labels"].to(dev)
+                    st.tokens += int(attention_mask.sum().item())
 
-                opt.zero_grad(set_to_none=True)
-                out = peft_model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
-                loss = out.loss
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-                opt.step()
-                scheduler.step()
+                    opt.zero_grad(set_to_none=True)
+                    out = peft_model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
+                    loss = out.loss
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+                    opt.step()
+                    scheduler.step()
 
         peft_model.eval()
 
