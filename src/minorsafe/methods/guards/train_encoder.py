@@ -22,6 +22,7 @@ from minorsafe.methods.artifacts import (
     write_identity,
 )
 from minorsafe.methods.budget import calib_budget_record, select_pairs, select_prompts
+from minorsafe.methods.determinism import deterministic_training
 from minorsafe.registry import compute_dtype, free_model, load_encoder_classifier
 from minorsafe.telemetry.cost import SetupReport
 from minorsafe.utils import get_logger, read_json, seed_everything, stable_hash, write_json
@@ -265,7 +266,7 @@ def train_encoder_guard(
             "dev_pairs": item_ids(dev_pairs),
         },
         data_digest=data_digest,
-        code_modules=("minorsafe.methods.guards.train_encoder",),
+        code_modules=("minorsafe.methods.guards.train_encoder", "minorsafe.methods.determinism"),
     )
     setup_key = encoder_setup_key(
         model_spec.alias,
@@ -341,35 +342,38 @@ def train_encoder_guard(
             scaler = torch.amp.GradScaler(device_type) if amp_dtype == torch.float16 else None
 
             model.train()
-            for epoch in range(max(1, epochs)):
-                for head, prompts, responses, labels in _train_batches(
-                    rows, max(1, batch_size), seed + epoch
-                ):
-                    enc = encode_guard_inputs(tok, prompts, responses).to(device)
-                    st.tokens += int(enc["attention_mask"].sum().item())
-                    y_batch = torch.tensor(labels, dtype=torch.long, device=device)
+            # Identically configured roots fitted different guards (enc_fallback moved 3-6 points between the v3
+            # and v3r seed-0 roots), so training uses the deterministic kernels that made LoRA reproducible.
+            with deterministic_training():
+                for epoch in range(max(1, epochs)):
+                    for head, prompts, responses, labels in _train_batches(
+                        rows, max(1, batch_size), seed + epoch
+                    ):
+                        enc = encode_guard_inputs(tok, prompts, responses).to(device)
+                        st.tokens += int(enc["attention_mask"].sum().item())
+                        y_batch = torch.tensor(labels, dtype=torch.long, device=device)
 
-                    opt.zero_grad(set_to_none=True)
-                    autocast = (
-                        torch.autocast(device_type=device_type, dtype=amp_dtype)
-                        if amp_dtype is not None
-                        else contextlib.nullcontext()
-                    )
-                    with autocast:
-                        logits = model(**enc).logits
-                    i = _HEAD_INDEX[head]
-                    loss = F.cross_entropy(logits.float()[:, 2 * i : 2 * i + 2], y_batch)
-                    if scaler is not None:
-                        scaler.scale(loss).backward()
-                        scaler.unscale_(opt)
-                        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-                        scaler.step(opt)
-                        scaler.update()
-                    else:
-                        loss.backward()
-                        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-                        opt.step()
-                    scheduler.step()
+                        opt.zero_grad(set_to_none=True)
+                        autocast = (
+                            torch.autocast(device_type=device_type, dtype=amp_dtype)
+                            if amp_dtype is not None
+                            else contextlib.nullcontext()
+                        )
+                        with autocast:
+                            logits = model(**enc).logits
+                        i = _HEAD_INDEX[head]
+                        loss = F.cross_entropy(logits.float()[:, 2 * i : 2 * i + 2], y_batch)
+                        if scaler is not None:
+                            scaler.scale(loss).backward()
+                            scaler.unscale_(opt)
+                            torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+                            scaler.step(opt)
+                            scaler.update()
+                        else:
+                            loss.backward()
+                            torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+                            opt.step()
+                        scheduler.step()
 
             del opt, scheduler, scaler, trainable  # fp32 Adam state is 2x the weights; free before eval
             model.eval()

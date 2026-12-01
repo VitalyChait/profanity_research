@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +20,7 @@ from minorsafe.methods.artifacts import (
     write_identity,
 )
 from minorsafe.methods.budget import calib_budget_record, select_pairs
+from minorsafe.methods.determinism import deterministic_training
 from minorsafe.telemetry.cost import SetupReport
 from minorsafe.utils import get_logger, read_json, seed_everything, stable_hash, write_json
 
@@ -219,36 +218,6 @@ def require_finite(peft_model, alias: str) -> None:
         )
 
 
-@contextmanager
-def deterministic_training() -> Iterator[None]:
-    """Run the enclosed training steps with deterministic kernels, then restore the caller's settings.
-
-    The memory-efficient SDPA kernel has a non-deterministic backward pass. Gemma 3's sliding-window masks
-    route training through it, so identical runs fitted different Gemma adapters. The math kernel is
-    deterministic. Other operations without a deterministic implementation warn rather than fail.
-
-    ``CUBLAS_WORKSPACE_CONFIG`` is left alone. cuBLAS sizes its workspace when an earlier arm first runs a
-    matrix product, and changing the setting after that corrupted the workspace: every Llama-3.2-1B adapter
-    trained after the guard arms came out NaN (lab1, 2026-12-01). Single-stream cuBLAS products are already
-    reproducible, which ``scripts/check_lora_determinism.py`` confirms with the variable unset.
-    """
-    from torch.nn.attention import SDPBackend, sdpa_kernel
-
-    enabled, warn_only = (
-        torch.are_deterministic_algorithms_enabled(),
-        torch.is_deterministic_algorithms_warn_only_enabled(),
-    )
-    cudnn = torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark
-    torch.use_deterministic_algorithms(True, warn_only=True)
-    torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = True, False
-    try:
-        with sdpa_kernel(SDPBackend.MATH):
-            yield
-    finally:
-        torch.use_deterministic_algorithms(enabled, warn_only=warn_only)
-        torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = cudnn
-
-
 def train_lora_adapter(
     model,
     tokenizer,
@@ -303,7 +272,7 @@ def train_lora_adapter(
         },
         inputs=item_ids(filtered),
         data_digest=data_digest,
-        code_modules=("minorsafe.methods.lora.train",),
+        code_modules=("minorsafe.methods.lora.train", "minorsafe.methods.determinism"),
         tokenizer=tokenizer,
     )
     setup_key = lora_setup_key(
