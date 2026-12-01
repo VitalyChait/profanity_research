@@ -68,7 +68,9 @@ case "${1:-grid}" in
         ;;
     rubric|author-rubric)
         # Crosschecks start vLLM before the first CUDA forward pass. Use the same launch mode as Phi-4.
-        export CUDA_VISIBLE_DEVICES=0 VLLM_WORKER_MULTIPROC_METHOD=spawn MINORSAFE_ALLOW_BUSY=1
+        # One device: GPU 0 unless the caller picks another (the first of a list), e.g. while GPU 0 runs a grid.
+        gpu="${CUDA_VISIBLE_DEVICES:-0}"
+        export CUDA_VISIBLE_DEVICES="${gpu%%,*}" VLLM_WORKER_MULTIPROC_METHOD=spawn MINORSAFE_ALLOW_BUSY=1
         export MINORSAFE_RESULTS_DIR="${PWD}/${test_root}"
         args=(--n 600 --out "${test_root}/judge_rubric_sensitivity.json")
         if [[ "${1}" == author-rubric ]]; then

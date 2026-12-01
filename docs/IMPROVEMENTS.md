@@ -138,3 +138,10 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
 - **Fix.** `/.git` is excluded without the slash. The stray file was deleted from both remote checkouts, which never have git metadata (they carry `.minorsafe_source.json` instead).
 - **Status.** Fixed. The v4 grid was relaunched.
 - **How it was tested.** `test_sync_never_sends_worktree_links_or_its_git_file` (the item 20 test, extended) adds a `.git` file to the local folder and checks that it never reaches the remote. It fails on the previous pattern.
+
+### 24. The judge stages of the lab1 analysis always used GPU 0
+
+- **Problem.** `analyze_lab1.sh rubric` and `author-rubric` exported `CUDA_VISIBLE_DEVICES=0` unconditionally. While a grid held GPU 0 on 1 December, the label-aware verdicts for the 300-item sheet could not run through the script and had to be started by hand on GPU 1.
+- **Fix.** Both stages use the caller's device, or the first one in a list, and GPU 0 when none is set, so vLLM still sees exactly one device. The driver and the lab1 queue set no device, so they behave as before.
+- **Status.** Verified.
+- **How it was tested.** `test_judge_stages_use_one_gpu_the_caller_can_choose` runs `author-rubric` against a mock CLI with no device, `1` and `1,0`, and checks that the judge sees `0`, `1` and `1`. Both cases with a chosen device fail on the previous script.

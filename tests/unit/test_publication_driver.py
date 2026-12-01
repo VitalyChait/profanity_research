@@ -176,3 +176,25 @@ def test_lab_rating_steps_use_the_300_item_sheet(tmp_path):
     assert f"--human-csv {sheet}_labeled.csv --key {sheet}_key.csv" in calls
     assert f"--judge-detail {sheet}_label_aware.csv" in calls
     assert "human_eval_150" not in calls
+
+
+@pytest.mark.parametrize(("visible", "expected"), [(None, "0"), ("1", "1"), ("1,0", "1")])
+def test_judge_stages_use_one_gpu_the_caller_can_choose(tmp_path, visible, expected):
+    source = Path(__file__).resolve().parents[2] / "report/acl2027/analyze_lab1.sh"
+    script = tmp_path / "report/acl2027/analyze_lab1.sh"
+    script.parent.mkdir(parents=True)
+    shutil.copy2(source, script)
+    venv = tmp_path / ".venv/bin"
+    venv.mkdir(parents=True)
+    mock = venv / "minorsafe"
+    mock.write_text("#!/bin/sh\nprintf 'gpu=%s\\n' \"$CUDA_VISIBLE_DEVICES\" >> calls.log\n")
+    mock.chmod(0o700)
+    env = {k: v for k, v in os.environ.items() if k != "CUDA_VISIBLE_DEVICES"}
+    if visible is not None:
+        env["CUDA_VISIBLE_DEVICES"] = visible
+
+    subprocess.run(
+        ["bash", str(script), "author-rubric"], cwd=tmp_path, env=env, check=True, capture_output=True
+    )
+
+    assert (tmp_path / "calls.log").read_text().splitlines() == [f"gpu={expected}"]
