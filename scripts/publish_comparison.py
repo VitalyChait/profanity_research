@@ -12,9 +12,12 @@ from minorsafe.analysis.comparison import ARM_ORDER, EXT_ARM_ORDER
 from minorsafe.hardware import acquire_run_lock
 from minorsafe.runner.shards import load_shards
 
+# Stages run_comparison.sh runs as phase "main" (experiment main_grid); the others run as "pilot".
+MAIN_GRID_STAGES = ("test", "ext", "trainseed", "unseen")
+
 
 def publish(root: Path, stage: str, models: list[str]) -> Path:
-    experiment = "main_grid" if stage in ("test", "ext") else "pilot"
+    experiment = "main_grid" if stage in MAIN_GRID_STAGES else "pilot"
     expected_arms = set(EXT_ARM_ORDER if stage == "ext" else ARM_ORDER)
     sources: dict[str, Path] = {}
     cohorts = set()
@@ -73,7 +76,7 @@ def publish(root: Path, stage: str, models: list[str]) -> Path:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("stage", choices=("dev", "test", "ext", "latency"))
+    parser.add_argument("stage", choices=("dev", "test", "ext", "latency", "unseen"))
     parser.add_argument("models", nargs=2)
     args = parser.parse_args()
     try:

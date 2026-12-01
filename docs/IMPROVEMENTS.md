@@ -82,3 +82,10 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
   - a round trip of the written set, and refusal of a changed set or one below the minimum;
   - a CPU run with `eval_set=unseen_terms` that answers exactly the held-out prompts, records their digest and keeps the corpus digest for calibration.
   - `test_unseen_stage_evaluates_every_held_out_prompt_without_capability` checks the launcher's arms and overrides.
+
+### 15. Two-GPU launches looked for main-phase shards in the pilot folder
+
+- **Problem.** `publish_comparison.publish` and `launch_comparison._check_not_published` mapped only the `test` and `ext` stages to the `main_grid` experiment. Every other stage was treated as `pilot`, although `trainseed` (and now `unseen`) run as phase `main`. A two-GPU launch of those stages would have searched the wrong folder: the publisher would fail to find the finished shards, and the duplicate check would never see a published backbone.
+- **Fix.** The duplicate check resolves the experiment from the phase, as the launcher's input check already does. The publisher lists every main-phase stage and accepts `unseen`.
+- **Status.** Verified.
+- **How it was tested.** `test_a_six_backbone_grid_publishes_pair_by_pair_into_one_root` now also requires the duplicate check to refuse an already-published backbone for the `trainseed` and `unseen` stages. `test_unseen_term_blocks_publish_into_main_grid` publishes an `unseen` pair into `runs/main_grid`. Both checks fail on the previous code, which searched `pilot`.

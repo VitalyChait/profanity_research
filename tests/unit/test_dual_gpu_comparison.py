@@ -277,10 +277,16 @@ def test_a_six_backbone_grid_publishes_pair_by_pair_into_one_root(tmp_path, monk
         _write_scored_block(root, model)
     publish(root, "test", list(first))
     # The next pair may launch into the same root, but not a backbone that is already published.
-    args = SimpleNamespace(out=root, stage="test")
+    args = SimpleNamespace(out=root, stage="test", phase="main")
     launch_comparison._check_not_published(args, [SimpleNamespace(model=m) for m in second])
     with pytest.raises(RuntimeError, match="already published"):
         launch_comparison._check_not_published(args, [SimpleNamespace(model="llama32_1b")])
+    # Every stage that runs as phase "main" is checked against main_grid, not only "test" and "ext".
+    for stage in ("trainseed", "unseen"):
+        with pytest.raises(RuntimeError, match="already published"):
+            launch_comparison._check_not_published(
+                SimpleNamespace(out=root, stage=stage, phase="main"), [SimpleNamespace(model="llama32_1b")]
+            )
     publish(root, "test", list(second))
     publish(root, "test", list(second))  # re-running an interrupted publish skips what is already there
     admitted, rejected = shards.load_shards(root / "runs" / "main_grid")
@@ -295,3 +301,13 @@ def test_a_six_backbone_grid_publishes_pair_by_pair_into_one_root(tmp_path, monk
             shutil.copytree(run_dir, root / "workers" / model / "runs" / "main_grid" / run_dir.name)
     with pytest.raises(ValueError, match="another corpus"):
         publish(root, "test", ["llama31_8b", "qwen25_7b"])
+
+
+def test_unseen_term_blocks_publish_into_main_grid(tmp_path):
+    """The held-out term-set stage runs as phase "main", so its shards publish under main_grid."""
+    from publish_comparison import publish
+
+    root = tmp_path / "results" / "method_comparison_unseen_v1"
+    for model in ("qwen25_15b", "llama32_1b"):
+        _write_scored_block(root, model)
+    assert publish(root, "unseen", ["qwen25_15b", "llama32_1b"]) == root / "runs" / "main_grid"

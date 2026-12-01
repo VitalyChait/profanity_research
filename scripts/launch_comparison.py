@@ -248,7 +248,7 @@ def _run_workers(args, workers, leases, digest: str) -> bool:
 
 def _check_not_published(args: argparse.Namespace, workers: list[Worker]) -> None:
     """A root may grow pair by pair (six backbones on two GPUs), but a backbone is published only once."""
-    experiment = "main_grid" if args.stage in ("test", "ext") else "pilot"
+    experiment = "main_grid" if args.phase == "main" else args.phase  # as _verify_inputs resolves it
     published_dir = args.out / "runs" / experiment
     if not published_dir.exists():
         return
