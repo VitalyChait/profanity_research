@@ -27,6 +27,12 @@ clocks() {
     done
 }
 
+review() {
+    # Supplemental aggregates for the manuscript: per-category outcomes, the hard-unsafe subset, benign
+    # refusal routes, fitted-artifact checksums and the Llama-3.2-1B setup sensitivity. Needs the Phi-4 checks.
+    .venv/bin/python report/acl2027/review_grid.py --results results --out results/acl2027/review
+}
+
 case "${1:-grid}" in
     grid)
         pool_args=()
@@ -42,6 +48,10 @@ case "${1:-grid}" in
         comparison results/method_comparison_latency_v3 pilot
         clocks results/method_comparison_latency_v3
         cp data/processed/build_meta.json results/corpus_v3_meta.json
+        review
+        ;;
+    review)
+        review
         ;;
     rubric|author-rubric)
         # Crosschecks start vLLM before the first CUDA forward pass. Use the same launch mode as Phi-4.
@@ -66,5 +76,5 @@ case "${1:-grid}" in
         "${cli[@]}" judge agreement "${args[@]}" --judge-detail "${test_root}/human_judge_label_aware.csv" \
             --out "${test_root}/human_judge_agreement_label_aware.json"
         ;;
-    *) echo 'Usage: bash report/acl2027/analyze_lab1.sh [grid|rubric|export|author-rubric|agreement]' >&2; exit 2 ;;
+    *) echo 'Usage: bash report/acl2027/analyze_lab1.sh [grid|review|rubric|export|author-rubric|agreement]' >&2; exit 2 ;;
 esac

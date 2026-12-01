@@ -21,6 +21,8 @@ def test_workstation_snapshot_keeps_the_rating_key_remote(tmp_path):
     root.mkdir(parents=True)
     (results / "pooled").mkdir()
     (results / "corpus_v3_meta.json").touch()
+    (results / "acl2027/review").mkdir(parents=True)
+    (results / "acl2027/review/hard_unsafe.csv").touch()
     for name in (
         "human_eval_150.csv",
         "human_eval_150_key.csv",
@@ -32,9 +34,33 @@ def test_workstation_snapshot_keeps_the_rating_key_remote(tmp_path):
     with archive.open("wb") as target:
         subprocess.run(["bash", "-c", command], cwd=tmp_path, stdout=target, check=True)
     with tarfile.open(archive) as handle:
-        assert [name for name in handle.getnames() if name.endswith(".csv")] == [
-            "test_root/human_eval_150.csv"
+        assert sorted(name for name in handle.getnames() if name.endswith(".csv")) == [
+            "acl2027/review/hard_unsafe.csv",
+            "test_root/human_eval_150.csv",
         ]
+
+
+def test_grid_analysis_regenerates_the_review_tables(tmp_path):
+    source = Path(__file__).resolve().parents[2] / "report/acl2027/analyze_lab1.sh"
+    script = tmp_path / "report/acl2027/analyze_lab1.sh"
+    script.parent.mkdir(parents=True)
+    shutil.copy2(source, script)
+    venv = tmp_path / ".venv/bin"
+    venv.mkdir(parents=True)
+    for tool in ("python", "minorsafe"):
+        mock = venv / tool
+        mock.write_text(f"#!/bin/sh\nprintf '{tool} %s\\n' \"$*\" >> calls.log\n")
+        mock.chmod(0o700)
+    (tmp_path / "data/processed").mkdir(parents=True)
+    (tmp_path / "data/processed/build_meta.json").write_text("{}")
+    (tmp_path / "results").mkdir()
+
+    subprocess.run(["bash", str(script), "grid"], cwd=tmp_path, check=True, capture_output=True)
+
+    calls = (tmp_path / "calls.log").read_text().splitlines()
+    review = "python report/acl2027/review_grid.py --results results --out results/acl2027/review"
+    assert calls[-1] == review
+    assert any(call.startswith("minorsafe comparison-seeds") for call in calls)
 
 
 @pytest.mark.parametrize("use_deployed", [False, True])

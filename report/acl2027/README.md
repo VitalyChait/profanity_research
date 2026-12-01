@@ -21,11 +21,15 @@ The launch sequence, frozen home directory and status ledger are in [the publica
 
 After the canary is validated and the intended v3 revision is deployed, `bash report/acl2027/run_lab1.sh --use-deployed` resumes the remaining stages using that checkout.
 
-The author rates **results/method_comparison_test_v3/human_eval_150.csv** using the instructions in Appendix B and saves the completed sheet as **human_eval_150_labeled.csv** beside it. Run the agreement stage from the local repository root after the read-only rating file is saved:
+When the workstation loses the VPN between stages, [the lab1 queue](run_comparison.sh) can continue from the deployed v3 checkout and cached models. Start it through `nohup setsid bash report/acl2027/run_comparison.sh` from the lab1 project root. Set `MINORSAFE_QUEUE_WAIT_PIDS` to the active launch PIDs when handing off in the middle of a stage. The queue checks admission before each launch, waits during GPU contention, and retries one GPU memory failure from saved responses. Use the path it prints to find the per-stage logs. The workstation driver waits for the queue before it prepares and archives results.
+
+The driver's grid analysis stage also runs [review_grid.py](review_grid.py), which writes `results/acl2027/review` on lab1 after the Phi-4 checks. The output records fitted artifact checksums, Llama-3.2-1B contrasts by recorded setup, category results, the matched subset where Raw fails on an unsafe prompt, and routes to benign over-refusal. The workstation snapshot copies these aggregate CSVs to the same local path, where `make_tables.py` reads them, and the lab2 archive includes them. To regenerate them alone, run `bash report/acl2027/analyze_lab1.sh review` in the lab1 v3 checkout.
+
+The author rates the current blinded export using the instructions in Appendix B and saves it as **human_eval_150_labeled.csv**. The replacement export has 150 distinct prompts and a new private key. The workstation snapshot leaves the key, completed ratings and answer-level label-aware verdicts on lab1. Run the agreement stage in the lab1 v3 checkout after placing the completed sheet beside the blinded export there. Copy the three agreement JSON summaries into the local results folder before generating the final tables.
 
 ~~~bash
-bash report/acl2027/analyze_lab1.sh agreement
-.venv/bin/python report/acl2027/make_tables.py
+bash report/acl2027/analyze_lab1.sh agreement   # lab1
+.venv/bin/python report/acl2027/make_tables.py  # workstation, after copying the JSON summaries
 ~~~
 
 Only the blinded sheet is needed while rating. Keep the key and judge files private. Ratings for age-appropriateness and refusal suffice for the checklist and the two reported agreement endpoints.
