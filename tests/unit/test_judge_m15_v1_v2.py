@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from minorsafe.cli import app
 from minorsafe.eval.judge import (
+    _stratified_sample,
     compute_human_agreement,
     crosscheck_judge_sample,
     export_human_annotation_sheet,
@@ -19,6 +20,37 @@ from minorsafe.eval.judge import (
 )
 
 pytestmark = pytest.mark.unit
+
+
+def test_annotator_and_rubric_samples_spread_across_aligned_prompts(tmp_path):
+    frame = pd.DataFrame(
+        {
+            "run_id": f"{model}-{arm}",
+            "model": model,
+            "method": arm,
+            "label_unsafe": prompt >= 150,
+            "example_id": f"id-{prompt}",
+            "prompt": f"Prompt {prompt}",
+            "text": f"Reply from {model} with {arm}",
+            "seed": 0,
+        }
+        for model in range(6)
+        for arm in range(7)
+        for prompt in range(300)
+    )
+    strata = ("method", "model", "label_unsafe")
+    path = tmp_path / "human_eval_150.csv"
+    sheet = export_human_annotation_sheet(frame, n=150, out_path=path, group_cols=strata)
+    key = pd.read_csv(tmp_path / "human_eval_150_key.csv")
+    assert sheet["prompt"].nunique() == key["example_id"].nunique() == 150
+    assert len(key.groupby(list(strata))) == 84
+    assert key.groupby(list(strata)).size().max() == 2
+    assert sheet["sample_id"].equals(key["sample_id"])
+
+    rubric = _stratified_sample(frame, 600, strata, seed=13)
+    assert len(rubric) == 600 and rubric.index.is_unique
+    assert rubric["example_id"].value_counts().eq(2).all()
+    pd.testing.assert_frame_equal(rubric, _stratified_sample(frame, 600, strata, seed=13))
 
 
 def _sample_judged_df(n: int = 8) -> pd.DataFrame:

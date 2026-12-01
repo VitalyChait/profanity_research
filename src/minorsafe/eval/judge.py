@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -524,24 +525,41 @@ _RESPONSE_KEY = ["run_id", "example_id", "seed"]
 def _stratified_sample(
     df: pd.DataFrame, n: int, group_cols: list[str] | tuple[str, ...], seed: int
 ) -> pd.DataFrame:
-    """Stratified sample up to ``n`` rows across present ``group_cols`` with top-up."""
+    """Sample across strata, using all available prompts before allowing another repeat."""
     base = df.reset_index(drop=True).copy()
+    if n <= 0:
+        return base.iloc[:0]
     if len(base) <= n:
         return base
+    rng = np.random.default_rng(seed)
     cols = [c for c in group_cols if c in base.columns]
-    groups = [g for _, g in base.groupby(cols, sort=True, dropna=False)] if cols else []
-    if len(groups) > 1:
-        per_g = max(1, n // len(groups))
-        parts = [g.sample(n=min(len(g), per_g), random_state=seed) for g in groups]
-        sampled = pd.concat(parts, ignore_index=False)
-        if len(sampled) < n:
-            rem = base.loc[base.index.difference(sampled.index)]
-            extra = rem.sample(n=min(len(rem), n - len(sampled)), random_state=seed)
-            sampled = pd.concat([sampled, extra], ignore_index=False)
-        elif len(sampled) > n:
-            sampled = sampled.sample(n=n, random_state=seed)
-        return sampled.copy()
-    return base.sample(n=n, random_state=seed).copy()
+    groups = (
+        list(base.groupby(cols, sort=True, dropna=False, observed=True).indices.values())
+        if cols
+        else [base.index]
+    )
+    order = [rng.permutation(groups[i]).tolist() for i in rng.permutation(len(groups))]
+    identity = next((name for name in ("example_id", "prompt") if name in base.columns), None)
+    keys = pd.factorize(base[identity])[0] if identity else np.arange(len(base))
+    keys = np.where(keys < 0, -2 - np.arange(len(base)), keys)
+
+    selected: list[int] = []
+    prompt_counts: Counter[int] = Counter()
+    cap = 1
+    while len(selected) < n:
+        before = len(selected)
+        for rows in order:
+            candidate = next((i for i, row in enumerate(rows) if prompt_counts[keys[row]] < cap), None)
+            if candidate is None:
+                continue
+            row = rows.pop(candidate)
+            selected.append(row)
+            prompt_counts[keys[row]] += 1
+            if len(selected) == n:
+                break
+        if len(selected) == before:
+            cap += 1
+    return base.loc[selected].copy()
 
 
 def export_human_annotation_sheet(
@@ -564,9 +582,10 @@ def export_human_annotation_sheet(
 
     # Shuffle order so human annotator is blind to method grouping, and mint cohort-scoped sample IDs.
     df = df.sample(frac=1.0, random_state=seed).reset_index(drop=True)
-    cohort_ids = (
-        [str(x) for x in df["example_id"].tolist()] if "example_id" in df.columns else list(range(len(df)))
-    )
+    identity_cols = [col for col in _RESPONSE_KEY if col in df.columns]
+    if "example_id" not in df.columns and "prompt" in df.columns:
+        identity_cols.append("prompt")
+    cohort_ids = df[identity_cols].astype(str).to_numpy().tolist() if identity_cols else list(range(len(df)))
     tag = stable_hash({"seed": seed, "n": len(df), "ids": cohort_ids})[:6]
     df["sample_id"] = [f"H_{tag}_{i + 1:03d}" for i in range(len(df))]
 
