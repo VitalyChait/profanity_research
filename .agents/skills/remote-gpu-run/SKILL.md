@@ -91,9 +91,9 @@ sbatch --export=ALL,PROFILE=gpu_80gb scripts/slurm/run_grid.sbatch
 ## 5. Human Calibration & Analysis
 
 ```bash
-minorsafe judge export-human --n 150 --out results/human_eval_150.csv
+minorsafe judge export-human --n 300 --out results/human_eval_300.csv
 # After labeling:
-minorsafe judge agreement --csv results/human_eval_150_labeled.csv --out results/human_judge_agreement.json
+minorsafe judge agreement --csv results/human_eval_300_labeled.csv --out results/human_judge_agreement.json
 bash scripts/run_phase.sh analyze
 ```
 

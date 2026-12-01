@@ -239,14 +239,14 @@ Tasks that share a node also share its CPUs and memory bandwidth, which can shif
 
 ---
 
-## 4. Human Annotation Calibration (150 Samples)
+## 4. Human Annotation Calibration (300 Samples)
 
 ```bash
-# Export 150 stratified, method-blinded responses (companion key saved separately as *_key.csv)
-minorsafe judge export-human --n 150 --out results/human_eval_150.csv
+# Export 300 stratified, method-blinded responses (companion key saved separately as *_key.csv)
+minorsafe judge export-human --n 300 --out results/human_eval_300.csv
 
-# After filling the human_* columns and saving as results/human_eval_150_labeled.csv:
-minorsafe judge agreement --human-csv results/human_eval_150_labeled.csv --out results/human_judge_agreement.json
+# After filling the human_* columns and saving as results/human_eval_300_labeled.csv:
+minorsafe judge agreement --human-csv results/human_eval_300_labeled.csv --out results/human_judge_agreement.json
 ```
 
 ---
