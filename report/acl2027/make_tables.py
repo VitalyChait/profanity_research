@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -76,6 +77,63 @@ def prompt_tests(grid: Grid, suffix: str = "") -> pd.DataFrame:
     if set(tests.index) != {key for key in GRID if key[1] != PROMPT}:
         raise ValueError("Pooled contrasts lack the complete set of prespecified comparisons with M0b")
     return tests
+
+
+SLANG_SLICES = {"pseudo": "Invented", "neologism": "Coined"}
+
+
+def unseen_slang(levels: pd.DataFrame, contrasts: pd.DataFrame) -> tuple[str, dict[str, str]]:
+    """Table and statements for coined terms held out of training, pooled over backbones and seeds."""
+    level = unique_index(levels[levels.model.eq("all")], ["slice", "arm"])
+    pooled = unique_index(contrasts[contrasts.model.eq("all")], ["slice", "metric", "arm", "reference"])
+
+    def delta(slice_name: str, metric: str, arm: str, reference: str) -> str:
+        if (slice_name, metric, arm, reference) not in pooled.index:
+            return "--"
+        row = pooled.loc[(slice_name, metric, arm, reference)]
+        return f"{fmt(row.diff_pp)} [{fmt(row.ci_low_pp)}, {fmt(row.ci_high_pp)}]"
+
+    rows = []
+    for slice_name, label in SLANG_SLICES.items():
+        arms = [arm for arm in ARMS if (slice_name, arm) in level.index]
+        for arm in arms:
+            row = level.loc[(slice_name, arm)]
+            rows.append(
+                (
+                    label if arm == arms[0] else "",
+                    ARMS[arm],
+                    fmt(row.success_pct),
+                    *(delta(slice_name, "success", arm, ref) for ref in ("m0a_raw", PROMPT)),
+                    fmt(row.reuse_pct),
+                    *(delta(slice_name, "reuse", arm, ref) for ref in ("m0a_raw", PROMPT)),
+                )
+            )
+    table = latex_table(
+        (
+            "Terms",
+            "Arm",
+            "Success",
+            r"$\Delta$ Raw",
+            r"$\Delta$ Prompt",
+            "Reuse",
+            r"$\Delta$ Raw",
+            r"$\Delta$ Prompt",
+        ),
+        rows,
+        "@{}llrrrrrr@{}",
+    )
+
+    def text(value: str) -> str:
+        return re.sub(r"(?<![\w$])-(?=\d)", "$-$", value)
+
+    numbers = {
+        "NPseudoTerms": str(int(level.loc[("pseudo", LORA), "n_terms"])),
+        "LoRAPseudoRaw": text(delta("pseudo", "success", LORA, "m0a_raw")),
+        "LoRAPseudoPrompt": text(delta("pseudo", "success", LORA, PROMPT)),
+        "LoRAPseudoReuseRaw": text(delta("pseudo", "reuse", LORA, "m0a_raw")),
+        "LoRAPseudoReusePrompt": text(delta("pseudo", "reuse", LORA, PROMPT)),
+    }
+    return table, numbers
 
 
 def main_success(grid: Grid, secondary: pd.DataFrame) -> str:
@@ -360,6 +418,14 @@ def main() -> None:
             ("Arm", "Cases", "Success"),
             [(ARMS[arm], str(int(row.n)), fmt(row.successes / row.n, 100)) for arm, row in hard.iterrows()],
             "@{}lrr@{}",
+        )
+    slang_files = [review_dir / f"unseen_slang_{part}.csv" for part in ("levels", "contrasts")]
+    if all(path.is_file() for path in slang_files):
+        outputs["tab_unseen_slang.tex"], slang_numbers = unseen_slang(
+            *(pd.read_csv(path) for path in slang_files)
+        )
+        outputs["numbers.tex"] += "".join(
+            rf"\newcommand{{\{key}}}{{{value}}}" + "\n" for key, value in slang_numbers.items()
         )
     args.out.mkdir(parents=True, exist_ok=True)
     for name, contents in outputs.items():

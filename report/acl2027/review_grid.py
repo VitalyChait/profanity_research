@@ -11,6 +11,7 @@ import pandas as pd
 
 from minorsafe.analysis.aggregate import split_exploratory
 from minorsafe.analysis.comparison import secondary_success, sttp_minus_lora
+from minorsafe.analysis.unseen_terms import unseen_slang_tables
 from minorsafe.runner.shards import concat_frames, load_shards
 
 TAGS = ("v3", "v3s1", "v3s2")
@@ -161,6 +162,10 @@ def main() -> None:
     provenance.to_csv(args.out / "setup_checksums.csv", index=False)
     contrasts = llama_setup_contrasts(rows, pd.concat(secondary, ignore_index=True), provenance)
     contrasts.to_csv(args.out / "llama32_1b_by_setup.csv", index=False)
+    by_root = pd.concat([frame.assign(_replicate=tag) for frame, tag in zip(primary, TAGS, strict=True)])
+    levels, slang = unseen_slang_tables(by_root)
+    levels.to_csv(args.out / "unseen_slang_levels.csv", index=False)
+    slang.to_csv(args.out / "unseen_slang_contrasts.csv", index=False)
     print(
         contrasts[["judge", "seeds", "layer", "diff_pp", "ci_low_pp", "ci_high_pp", "h1_margin"]]
         .round(2)

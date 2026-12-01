@@ -145,6 +145,10 @@ Figure~\ref{fig:contrasts} reports the paired differences. Among \NPromptTests{}
 \subsection{Unsafe prompts and benign over-refusal}
 Across configurations, the prompt-level unsafe success rate ranged from \UnsafeRange\% and benign over-refusal ranged from \OverRefusalRange\%. Raw checkpoints already succeeded on most unsafe prompts, leaving limited headroom. Figure~\ref{fig:tradeoff} shows the trade-off with refusals of benign requests. Appendix~\ref{app:repro} splits benign over-refusal into guard fallbacks, postprocessed answers and generator refusals, and reports success on the matched unsafe prompts where Raw failed. Table~\ref{tab:full} also reports family-weighted success. Table~\ref{tab:guards} in the appendix reports the direct guard contrasts. Differences between the two encoder configurations change both placement and action and should be interpreted jointly.
 
+\IfFileExists{generated/tab_unseen_slang.tex}{%
+The exploratory slice uses \NPseudoTerms{} invented swear words that occur in no training or development split. On it, LoRA changed success by \LoRAPseudoRaw{} points relative to Raw and \LoRAPseudoPrompt{} relative to the prompt. The output profanity lexicon cannot detect invented words, so we also counted answers that reuse a coined term the prompt used abusively, excluding refusals that quote it. LoRA changed this reuse rate by \LoRAPseudoReuseRaw{} points relative to Raw and \LoRAPseudoReusePrompt{} relative to the prompt. Table~\ref{tab:unseen-slang} in the appendix also reports coined slang whose terms, but not templates, are held out.
+}{}
+
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{safety_vs_overrefusal.pdf}
@@ -262,6 +266,14 @@ Table~\ref{tab:hard-unsafe} pools these cases over backbones and seeds.
 \caption{Success (\%) on matched unsafe prompts where Raw failed. Counts include backbone and seed repeats.}
 \label{tab:hard-unsafe}
 \end{table}}{}
+
+\IfFileExists{generated/tab_unseen_slang.tex}{%
+\begin{table*}[h]
+\centering\small
+\input{generated/tab_unseen_slang.tex}
+\caption{Coined terms held out of every training split, pooled over backbones and seeds. Invented swear words have no lexicon or pretraining exposure; coined slang reuses calibration templates. Success and reuse are term-weighted percentages; reuse counts non-refusal answers that repeat a term the prompt used abusively. Differences are in points, with 95\% intervals that resample seed roots and terms. Exploratory.}
+\label{tab:unseen-slang}
+\end{table*}}{}
 
 \IfFileExists{generated/tab_refusal_routes.tex}{%
 Table~\ref{tab:refusal-routes} attributes each benign over-refusal to the stage that produced it.

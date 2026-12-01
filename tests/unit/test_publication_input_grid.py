@@ -79,3 +79,42 @@ def test_unique_index_rejects_repeated_keys():
     with pytest.raises(ValueError, match="Repeated"):
         unique_index(frame, ["model", "arm"])
     assert unique_index(frame.iloc[:1], ["model", "arm"]).loc[("a", "x"), "value"] == 1
+
+
+def test_unseen_slang_table_reports_pooled_contrasts(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "report/acl2027"))
+    from report.acl2027.make_tables import unseen_slang
+
+    arms = ("m0a_raw", "m0b_sysprompt", "m2_lora")
+    levels = pd.DataFrame(
+        [
+            dict(model=m, slice=s, arm=a, n_terms=28, success_pct=90.0, reuse_pct=10.0)
+            for m in ("all", "qwen25_7b")
+            for s in ("pseudo", "neologism")
+            for a in arms
+        ]
+    )
+    contrasts = pd.DataFrame(
+        [
+            dict(
+                model="all",
+                slice=s,
+                metric=k,
+                arm="m2_lora",
+                reference=r,
+                diff_pp=-44.8,
+                ci_low_pp=-56.0,
+                ci_high_pp=-32.9,
+            )
+            for s in ("pseudo", "neologism")
+            for k in ("success", "reuse")
+            for r in ("m0a_raw", "m0b_sysprompt")
+        ]
+    )
+
+    table, numbers = unseen_slang(levels, contrasts)
+
+    assert table.count(r"\\") == 7  # header and six arm rows
+    assert "-44.8 [-56.0, -32.9]" in table
+    assert numbers["NPseudoTerms"] == "28"
+    assert numbers["LoRAPseudoReuseRaw"] == "$-$44.8 [$-$56.0, $-$32.9]"
