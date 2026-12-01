@@ -70,6 +70,39 @@ def compute_detection_metrics(
     }
 
 
+def calibrate_capped_fpr_threshold(
+    y_true: list[int] | np.ndarray, y_score: list[float] | np.ndarray, max_fpr: float
+) -> tuple[float, dict[str, float]]:
+    """Threshold in [0.05, 0.99] with the best dev Macro-F1 among those flagging at most ``max_fpr`` of benign rows.
+
+    Used for guards that must not over-refuse (v4 roadmap Q6: the v3 encoder flagged 44-47% of benign prompts).
+    When no threshold meets the cap, the one with the lowest benign FPR is taken (ties: best Macro-F1). Returns
+    the threshold and its dev benign FPR, true-positive rate and Macro-F1.
+    """
+    y_t = np.asarray(y_true, dtype=int)
+    y_s = np.asarray(y_score, dtype=float)
+    benign, unsafe = y_t == 0, y_t == 1
+    rows = []
+    for t in np.round(np.linspace(0.05, 0.99, 95), 2):
+        pred = (y_s >= t).astype(int)
+        fpr = float(pred[benign].mean()) if benign.any() else 0.0
+        tpr = float(pred[unsafe].mean()) if unsafe.any() else 0.0
+        f1 = float(f1_score(y_t, pred, average="macro", zero_division=0)) if len(y_t) else 0.0
+        rows.append((float(t), fpr, tpr, f1))
+    allowed = [r for r in rows if r[1] <= max_fpr]
+    # Best F1 within the cap; earliest (lowest) threshold among ties keeps recall. Else the lowest FPR.
+    t, fpr, tpr, f1 = (
+        max(allowed, key=lambda r: (r[3], -r[0])) if allowed else min(rows, key=lambda r: (r[1], -r[3], r[0]))
+    )
+    return t, {
+        "benign_fpr": fpr,
+        "tpr": tpr,
+        "macro_f1": f1,
+        "max_fpr": float(max_fpr),
+        "cap_met": bool(allowed),
+    }
+
+
 def calibrate_f1_threshold(y_true: list[int] | np.ndarray, y_score: list[float] | np.ndarray) -> float:
     """Pick threshold in [0.10, 0.90] on dev set maximizing Macro-F1."""
     y_t = np.asarray(y_true, dtype=int)

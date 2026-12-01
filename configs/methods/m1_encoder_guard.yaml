@@ -6,6 +6,10 @@ params:
   train_mode: finetuned     # zeroshot | finetuned
   n_calib: 100             # pairs per safety concept, plus as many labelled prompts (D6)
   epochs: 2
+  # v4 encoder training (roadmap Q6), off by default so v3 configs train as before:
+  # calib_scope: full        # budget (n_calib per concept) | full (every calib prompt and safety pair)
+  # balance_heads: true      # the input head gets as many batches per epoch as the output head
+  # max_benign_fpr: 0.10     # best dev Macro-F1 among thresholds flagging at most 10% of benign rows
   lr: 3.0e-5
   placement: auto           # input | output | both | auto (auto = both for fallback, output for
                             # remediation actions; input/both + a non-fallback action is rejected)

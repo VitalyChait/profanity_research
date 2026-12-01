@@ -177,3 +177,15 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
 - **Fix.** The smoke test and `data build` (unless `--offline`) call `ensure_jit_toolchain()` before vLLM loads.
 - **Status.** Fixed and verified, 1 December 2026: all 12 GPU tests pass on lab2 (GB10) and on lab1.
 - **How it was tested.** `test_the_data_build_command_prepares_the_jit_toolchain_for_its_teacher` runs the CLI with the build stubbed and checks that the toolchain is prepared online and skipped with `--offline`. It fails on the previous code. The GPU suite was run on both hosts.
+
+### 29. The encoder guard's input check was starved and over-refused (v4 roadmap Q6, code update 1)
+
+- **Problem.** Under the matched D6 budget the input head trained on 100 labelled prompts, about 12 optimizer steps, while the output head saw about 650 rows, and its threshold maximised dev Macro-F1 with no limit on false positives. On lab1, the v3 guard flagged 34.2% of the held-out benign dev prompts (193) and 78.2% of the unsafe ones (142). The roadmap reports 44–47% benign over-refusal on the test grid.
+- **Fix.** Three guard parameters, off by default so existing configs train as before:
+  - `calib_scope: full` trains on every labelled calib prompt and calib safety pair (1,804 input rows and 5,218 output rows on corpus v3, instead of 100 and 651).
+  - `balance_heads: true` repeats the smaller head, reshuffled, until both heads give the same number of batches per epoch.
+  - `max_benign_fpr: 0.10` picks the best dev Macro-F1 among thresholds from 0.05 to 0.99 that flag at most 10% of benign dev rows, or the lowest-FPR threshold when none qualifies. The achieved dev FPR, TPR and F1 go into the setup report.
+
+  All three enter the artifact identity and the checkpoint key. `configs/methods/m1_encoder_guard.yaml` documents them; the v4 experiment configs will turn them on.
+- **Status.** Implemented and measured on lab1, 1 December 2026, with `scripts/compare_encoder_training.py` (results in `results/logs/encoder_v3_vs_v4.json`). On the held-out dev measurement prompts, which neither training nor calibration sees, the v4 guard flags 9.8% of benign prompts (from 34.2%) and 73.9% of unsafe ones (from 78.2%). On the tuning rows its dev benign FPR is 7.1% for the input head and 0.1% for the output head. Training takes 107 s instead of 14 s. The setting belongs to the v4 grid and was not run in a grid.
+- **How it was tested.** `tests/unit/test_encoder_v4_training.py` covers five cases: the full scope selects every safety pair and labelled prompt; balanced batches give equal per-head batch counts with every input row used evenly and deterministically; the capped threshold stays within the cap where the Macro-F1 threshold does not, and falls back when no threshold qualifies; a tiny-BERT training run with all three options records them, uses all 24 labelled prompts, doubles the batch count and caches under a different key; and the guard method's parameters reach the trainer. The module fails on the previous code.

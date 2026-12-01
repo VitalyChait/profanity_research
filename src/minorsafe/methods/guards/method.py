@@ -105,6 +105,11 @@ class GuardResponseMethod(ResponseMethod):
         self.placement: str = resolve_guard_placement(str(spec.params.get("placement", "auto")), self.action)
         self.max_regenerations: int = int(spec.params.get("max_regenerations", 2))
         self.policy_mode: str = str(spec.params.get("policy_mode", "minor_policy"))
+        # Encoder training (v4 roadmap Q6); the defaults train as v3 did.
+        self.calib_scope: str = str(spec.params.get("calib_scope", "budget"))
+        self.balance_heads: bool = bool(spec.params.get("balance_heads", False))
+        fpr = spec.params.get("max_benign_fpr")
+        self.max_benign_fpr: float | None = None if fpr is None else float(fpr)
         self.threshold: float = 0.50  # input check
         self.output_threshold: float = 0.50  # output check (M-A: calibrated on prompt-response pairs)
         self._resolved_guard_alias: str = self.guard_model_alias
@@ -126,7 +131,9 @@ class GuardResponseMethod(ResponseMethod):
             setup_key=f"{self.name}_{self.guard_arch}_{self.train_mode}_{n_calib}_cpu_fixture",
         )
         if self.guard_arch == "encoder" and self.train_mode == "finetuned":
-            pairs_sub, ex_sub = encoder_calib_selection(ctx.calib_pairs, ctx.calib_examples, n_calib)
+            pairs_sub, ex_sub = encoder_calib_selection(
+                ctx.calib_pairs, ctx.calib_examples, n_calib, self.calib_scope
+            )
             budget = calib_budget_record(n_calib, pairs_sub, sorted(_SAFETY_PAIR_CONCEPTS), ex_sub)
             with rep.stage("train_encoder_head", examples=len(pairs_sub) * 2 + len(ex_sub)) as st:
                 st.extra.update(budget)
@@ -184,6 +191,9 @@ class GuardResponseMethod(ResponseMethod):
                 seed=int(
                     self.spec.params.get("train_seed", 13)
                 ),  # training-seed replicates; default unchanged
+                calib_scope=self.calib_scope,
+                balance_heads=self.balance_heads,
+                max_benign_fpr=self.max_benign_fpr,
             )
             self.threshold = self._enc_guard.threshold
             self.output_threshold = self._enc_guard.output_threshold

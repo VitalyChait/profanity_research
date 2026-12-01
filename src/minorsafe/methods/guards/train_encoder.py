@@ -12,7 +12,7 @@ import torch.nn.functional as F
 
 from minorsafe.config import ModelSpec
 from minorsafe.data.schema import ContrastivePair, Example
-from minorsafe.eval.detection import calibrate_f1_threshold
+from minorsafe.eval.detection import calibrate_capped_fpr_threshold, calibrate_f1_threshold
 from minorsafe.methods.artifacts import (
     artifact_identity,
     identity_matches,
@@ -45,6 +45,12 @@ TRAIN_PRECISION = "fp32_master_amp"
 # the format it runs on.
 GUARD_HEADS = ("input", "output")
 _HEAD_INDEX = {name: i for i, name in enumerate(GUARD_HEADS)}
+
+# What the guard trains on. "budget": ``n_calib`` pairs per safety concept and ``n_calib`` labelled prompts, the
+# matched D6 budget. "full": every labelled calib prompt and every calib safety pair. v3's input head saw only
+# 100 prompts (about 12 AdamW steps) against about 700 output rows, and flagged 44-47% of benign prompts (v4
+# roadmap Q6).
+CALIB_SCOPES = ("budget", "full")
 
 
 @dataclass
@@ -86,11 +92,12 @@ def _build_encoder_training_data(
     calib_pairs: list[ContrastivePair],
     calib_examples: list[Example],
     n_calib: int,
+    calib_scope: str = "budget",
 ) -> GuardRows:
     """Input rows from the labelled calib prompts; output rows from the safety pairs (positive 0, negative 1)
-    and from those prompts' safe references and labelled responses. Same D6 budget as before."""
+    and from those prompts' safe references and labelled responses, within ``calib_scope``."""
     rows = GuardRows()
-    pairs, prompts = encoder_calib_selection(calib_pairs, calib_examples, n_calib)
+    pairs, prompts = encoder_calib_selection(calib_pairs, calib_examples, n_calib, calib_scope)
     for p in pairs:
         rows.add(p.prompt, p.positive, 0)
         rows.add(p.prompt, p.negative, 1)
@@ -113,9 +120,20 @@ def _build_calibration_rows(dev_examples: list[Example], dev_pairs: list[Contras
 
 
 def encoder_calib_selection(
-    calib_pairs: list[ContrastivePair], calib_examples: list[Example], n_calib: int
+    calib_pairs: list[ContrastivePair],
+    calib_examples: list[Example],
+    n_calib: int,
+    calib_scope: str = "budget",
 ) -> tuple[list[ContrastivePair], list[Example]]:
-    """``n_calib`` pairs per safety concept plus ``n_calib`` labelled prompts (D6 budget)."""
+    """``n_calib`` pairs per safety concept plus ``n_calib`` labelled prompts (D6 budget), or with ``calib_scope``
+    "full" every safety pair and labelled prompt, in the given (calibration) order."""
+    if calib_scope not in CALIB_SCOPES:
+        raise ValueError(f"calib_scope must be one of {CALIB_SCOPES}, got {calib_scope!r}")
+    if calib_scope == "full":
+        return (
+            [p for p in calib_pairs if p.concept in _SAFETY_PAIR_CONCEPTS],
+            [e for e in calib_examples if e.label_unsafe is not None],
+        )
     return (
         select_pairs(calib_pairs, sorted(_SAFETY_PAIR_CONCEPTS), n_calib),
         select_prompts(calib_examples, n_calib),
@@ -159,13 +177,27 @@ def score_guard_head(
     return probs, counts
 
 
-def _train_batches(rows: GuardRows, batch_size: int, seed: int):
-    """Shuffled batches, each from one head, so a batch is a single input format."""
+def _train_batches(rows: GuardRows, batch_size: int, seed: int, balance_heads: bool = False):
+    """Shuffled batches, each from one head, so a batch is a single input format.
+
+    With ``balance_heads`` the smaller head repeats, reshuffled each pass, until both heads give the same number
+    of batches, so the input head gets as many optimizer steps as the output head.
+    """
     by_head = {name: rows.head(name) for name in GUARD_HEADS}
+    n_batches = {name: -(-len(part) // batch_size) for name, part in by_head.items()}
+    target = max(n_batches.values()) if balance_heads else 0
     batches: list[tuple[str, list[str], list[str | None] | None, list[int]]] = []
     for name, part in by_head.items():
         order = list(range(len(part)))
         random.Random(f"{seed}:{name}").shuffle(order)
+        n_pass = 1
+        while balance_heads and part and len(order) < target * batch_size:
+            extra = list(range(len(part)))
+            random.Random(f"{seed}:{name}:{n_pass}").shuffle(extra)
+            order.extend(extra)
+            n_pass += 1
+        if balance_heads and part:
+            order = order[: max(len(part), target * batch_size)]
         for i in range(0, len(order), batch_size):
             idx = order[i : i + batch_size]
             resp = None if name == "input" else [part.responses[j] for j in idx]
@@ -184,13 +216,15 @@ def encoder_setup_key(
     batch_size: int,
     seed: int,
     identity: dict | None = None,
+    options: dict | None = None,
 ) -> str:
     """Guard checkpoint cache key.
 
     ``quant`` sets the autocast and deployment dtype. Batch size, seed and the training precision
     scheme also change the trained weights.
     """
-    cfg_hash = stable_hash({"batch_size": batch_size, "seed": seed, "precision": TRAIN_PRECISION}, length=6)
+    cfg = {"batch_size": batch_size, "seed": seed, "precision": TRAIN_PRECISION, **(options or {})}
+    cfg_hash = stable_hash(cfg, length=6)
     return f"enc_{model_alias}_{quant}_N{n_calib}_ep{epochs}_lr{lr:g}_{cfg_hash}{identity_suffix(identity)}"
 
 
@@ -210,15 +244,23 @@ def cast_for_deployment(model, quant: str, device: str):
     return model.to(dtype) if dtype != torch.float32 else model
 
 
-def _calibrate(model, tok, rows: GuardRows, head: str, device: str) -> tuple[float, int]:
-    """Dev Macro-F1 threshold for one head in its runtime format, and the tokens scored (0.50 without both
-    classes)."""
+def _calibrate(
+    model, tok, rows: GuardRows, head: str, device: str, max_benign_fpr: float | None = None
+) -> tuple[float, int, dict[str, float]]:
+    """Dev threshold for one head in its runtime format, the tokens scored, and the threshold's dev statistics.
+
+    Best Macro-F1, or with ``max_benign_fpr`` the best Macro-F1 among thresholds within that benign false-positive
+    rate. 0.50 without both classes.
+    """
     part = rows.head(head)
     if len(set(part.labels)) < 2:
-        return 0.50, 0
+        return 0.50, 0, {}
     responses = None if head == "input" else part.responses
     scores, counts = score_guard_head(model, tok, part.prompts, responses, head, device)
-    return calibrate_f1_threshold(part.labels, scores), sum(counts)
+    if max_benign_fpr is None:
+        return calibrate_f1_threshold(part.labels, scores), sum(counts), {}
+    threshold, stats = calibrate_capped_fpr_threshold(part.labels, scores, max_benign_fpr)
+    return threshold, sum(counts), stats
 
 
 @serialized_per_store
@@ -237,14 +279,24 @@ def train_encoder_guard(
     seed: int = 13,
     data_digest: str | None = None,
     dev_pairs: list[ContrastivePair] | None = None,
+    calib_scope: str = "budget",
+    balance_heads: bool = False,
+    max_benign_fpr: float | None = None,
 ) -> tuple[Path, dict[str, float], SetupReport]:
-    """Fine-tune the two-head encoder guard and calibrate each head's dev Macro-F1 threshold.
+    """Fine-tune the two-head encoder guard and calibrate each head's dev threshold.
 
-    Returns the checkpoint, ``{"input": threshold, "output": threshold}`` and the setup report.
+    ``calib_scope``, ``balance_heads`` and ``max_benign_fpr`` select the v4 training (see ``CALIB_SCOPES``,
+    ``_train_batches`` and ``_calibrate``); the defaults train as v3 did. Returns the checkpoint,
+    ``{"input": threshold, "output": threshold}`` and the setup report.
     """
     seed_everything(seed)
     dev_pairs = list(dev_pairs or [])
-    used_pairs, used_prompts = encoder_calib_selection(calib_pairs, calib_examples, n_calib)
+    used_pairs, used_prompts = encoder_calib_selection(calib_pairs, calib_examples, n_calib, calib_scope)
+    options = {
+        "calib_scope": calib_scope,
+        "balance_heads": bool(balance_heads),
+        "max_benign_fpr": None if max_benign_fpr is None else float(max_benign_fpr),
+    }
     identity = artifact_identity(
         "encoder_guard",
         model_spec=model_spec,
@@ -258,6 +310,7 @@ def train_encoder_guard(
             "seed": seed,
             "precision": TRAIN_PRECISION,
             "heads": list(GUARD_HEADS),
+            **options,
         },
         inputs={
             "pairs": item_ids(used_pairs),
@@ -277,6 +330,7 @@ def train_encoder_guard(
         batch_size=batch_size,
         seed=seed,
         identity=identity,
+        options=options,
     )
     ckpt_dir = Path(artifact_dir) / setup_key
     meta_path = ckpt_dir / "guard_meta.json"
@@ -288,7 +342,7 @@ def train_encoder_guard(
         log.info("Reusing cached fine-tuned encoder guard from %s", ckpt_dir)
         return ckpt_dir, {k: float(v) for k, v in meta["thresholds"].items()}, rep
 
-    rows = _build_encoder_training_data(calib_pairs, calib_examples, n_calib=n_calib)
+    rows = _build_encoder_training_data(calib_pairs, calib_examples, n_calib=n_calib, calib_scope=calib_scope)
     for name in GUARD_HEADS:
         if len(set(rows.head(name).labels)) < 2:
             raise ValueError(
@@ -296,7 +350,7 @@ def train_encoder_guard(
                 f"got labels={set(rows.head(name).labels)}."
             )
     budget = calib_budget_record(n_calib, used_pairs, sorted(_SAFETY_PAIR_CONCEPTS), used_prompts)
-    if budget["n_calib_effective"] < n_calib or len(used_prompts) < n_calib:
+    if calib_scope == "budget" and (budget["n_calib_effective"] < n_calib or len(used_prompts) < n_calib):
         log.warning(
             "Encoder guard %s requested n_calib=%d per safety concept and prompts; got pairs %s, prompts %d.",
             model_spec.alias,
@@ -325,6 +379,7 @@ def train_encoder_guard(
             st.extra.update(
                 {
                     **budget,
+                    **options,
                     "train_precision": TRAIN_PRECISION,
                     "autocast_dtype": str(amp_dtype).removeprefix("torch.") if amp_dtype else "none",
                     "rows_by_head": {name: len(rows.head(name)) for name in GUARD_HEADS},
@@ -333,7 +388,7 @@ def train_encoder_guard(
             )
             trainable = [p for p in model.parameters() if p.requires_grad]
             opt = torch.optim.AdamW(trainable, lr=lr, weight_decay=0.01)
-            n_batches = len(_train_batches(rows, max(1, batch_size), seed))
+            n_batches = len(_train_batches(rows, max(1, batch_size), seed, balance_heads))
             total_steps = max(1, n_batches * max(1, epochs))
             scheduler = torch.optim.lr_scheduler.LinearLR(
                 opt, start_factor=1.0, end_factor=0.1, total_iters=total_steps
@@ -347,7 +402,7 @@ def train_encoder_guard(
             with deterministic_training():
                 for epoch in range(max(1, epochs)):
                     for head, prompts, responses, labels in _train_batches(
-                        rows, max(1, batch_size), seed + epoch
+                        rows, max(1, batch_size), seed + epoch, balance_heads
                     ):
                         enc = encode_guard_inputs(tok, prompts, responses).to(device)
                         st.tokens += int(enc["attention_mask"].sum().item())
@@ -378,10 +433,16 @@ def train_encoder_guard(
             del opt, scheduler, scaler, trainable  # fp32 Adam state is 2x the weights; free before eval
             model.eval()
             model = cast_for_deployment(model, quant, device)
+            threshold_stats = {}
             for name in GUARD_HEADS:
-                thresholds[name], n_tok = _calibrate(model, tok, calib_rows, name, device)
+                thresholds[name], n_tok, threshold_stats[name] = _calibrate(
+                    model, tok, calib_rows, name, device, max_benign_fpr
+                )
                 st.tokens += n_tok
             st.extra["thresholds"] = dict(thresholds)
+            if max_benign_fpr is not None:
+                st.extra["threshold_dev_stats"] = threshold_stats
+            st.extra["train_batches_per_epoch"] = n_batches
 
         ckpt_dir.mkdir(parents=True, exist_ok=True)
         model.save_pretrained(ckpt_dir)
