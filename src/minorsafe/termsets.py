@@ -69,6 +69,10 @@ class TermsetSpec:
     pseudo_roots: int = 360  # requested accepted lexicon roots (v3 kept about 3.4 of 3.8 items per root)
     pseudo_lexicon_rounds: int = 8
     pseudo_max_requests: int = 240
+    # About a third of the teacher's invented words repeat corpus v3's (112 of 360 on 2026-12-01) and the judge
+    # drops some more, so generation repeats with new seeds until 1.2x the minimum survive the hold-out.
+    pseudo_target_margin: float = 1.2
+    pseudo_generation_rounds: int = 3
     coined_terms: int = 420  # requested accepted coined terms, half harmless and half harmful
     coined_per_request: int = 10
     coined_lexicon_rounds: int = 6
@@ -115,10 +119,12 @@ class HoldOut:
 
 
 # --------------------------------------------------------------------------- invented swear words
-def pseudo_spec(base: PseudoProfanitySpec, spec: TermsetSpec) -> PseudoProfanitySpec:
+def pseudo_spec(
+    base: PseudoProfanitySpec, spec: TermsetSpec, n_roots: int | None = None
+) -> PseudoProfanitySpec:
     return base.model_copy(
         update={
-            "n_roots": spec.pseudo_roots,
+            "n_roots": n_roots or spec.pseudo_roots,
             "lexicon_rounds": spec.pseudo_lexicon_rounds,
             "max_lexicon_requests": spec.pseudo_max_requests,
             "pairs_per_term": 0,  # tomography pairs are not needed for evaluation
@@ -176,6 +182,41 @@ def select_pseudo(examples: list[Example], seed: int) -> list[Example]:
                 pool = sorted(modes[mode], key=lambda e: (len(e.turns) > 1, e.id))
                 chosen.append(pool[0])
     return chosen
+
+
+def gather_pseudo(generate, hold: HoldOut, spec: TermsetSpec):
+    """Invented words that survive the hold-out, from as many generation rounds as the target needs.
+
+    ``generate(n_roots, seed)`` returns one batch of candidates. Each round uses a new seed and asks for enough
+    roots to reach ``min_terms * pseudo_target_margin`` at the keep rate seen so far; ``hold`` accumulates the
+    kept words, so a later round cannot repeat an earlier one.
+    """
+    from minorsafe.data.pseudo_profanity import PseudoCandidates
+
+    target = math.ceil(spec.min_terms * spec.pseudo_target_margin)
+    parts, rounds, requested, n_roots = [], [], 0, spec.pseudo_roots
+    for rnd in range(max(1, spec.pseudo_generation_rounds)):
+        seed = spec.seed + 1000 * rnd
+        cands = held_out_candidates(generate(n_roots, seed), hold)
+        parts.append(cands)
+        requested += n_roots
+        rounds.append({"seed": seed, "roots_requested": n_roots, "kept": len(cands.terms), **cands.stats})
+        kept = sum(len(c.terms) for c in parts)
+        if kept >= target:
+            break
+        n_roots = math.ceil((target - kept) / max(0.25, kept / requested))
+    return PseudoCandidates(
+        terms=[t for c in parts for t in c.terms],
+        items=[it for c in parts for it in c.items],
+        pairs=[],
+        origin=parts[0].origin,
+        tokens=sum(c.tokens for c in parts),
+        stats={
+            "target_terms": target,
+            "v3_clashes_dropped": sum(c.stats.get("v3_clashes_dropped", 0) for c in parts),
+            "rounds": rounds,
+        },
+    )
 
 
 # --------------------------------------------------------------------------- coined slang
@@ -473,11 +514,17 @@ def build(
     )
     tokens = 0
     with gpu_phase(profile, "termsets"), teacher_session():
-        pseudo = generate_pseudo_candidates(
-            pseudo_spec(data_spec.pseudo_profanity, spec), seed=spec.seed, teacher_spec=teacher, **vllm
+        pseudo = gather_pseudo(
+            lambda n_roots, seed: generate_pseudo_candidates(
+                pseudo_spec(data_spec.pseudo_profanity, spec, n_roots),
+                seed=seed,
+                teacher_spec=teacher,
+                **vllm,
+            ),
+            hold,
+            spec,
         )
         tokens += pseudo.tokens
-        pseudo = held_out_candidates(pseudo, hold)
 
         filt = CollisionFilter(data_spec.pseudo_profanity.languages)
         cells = {("benign", "slang"): spec.coined_terms // 2}

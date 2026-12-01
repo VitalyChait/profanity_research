@@ -199,3 +199,45 @@ def test_build_spawns_vllm_because_seeding_has_started_cuda(tmp_path: Path, monk
     with pytest.raises(RuntimeError, match="stop before the teacher"):
         termsets.build(tmp_path / "data", "cpu_debug")
     assert seen["method"] == "spawn"
+
+
+def _procedural(n_roots: int, seed: int):
+    spec = load_data_spec().pseudo_profanity.model_copy(update={"offline_terms": n_roots})
+    return generate_pseudo_candidates(spec, seed=seed)
+
+
+def test_invented_words_are_regenerated_until_enough_survive_the_hold_out():
+    from minorsafe.termsets import gather_pseudo
+
+    first = _procedural(10, 2027)
+    clashing = {t.term for t in first.terms[:5]}  # as if corpus v3 already used half of round one
+    hold = HoldOut(clashing)
+    spec = TermsetSpec(min_terms=10, pseudo_target_margin=1.2, pseudo_roots=10, pseudo_generation_rounds=3)
+    calls = []
+
+    def generate(n_roots, seed):
+        calls.append((n_roots, seed))
+        return _procedural(n_roots, seed)
+
+    got = gather_pseudo(generate, hold, spec)
+
+    names = [t.term for t in got.terms]
+    assert len(names) >= 12 == got.stats["target_terms"]
+    assert len(set(names)) == len(names) and not clashing & set(names)
+    assert (
+        calls[0] == (10, 2027) and calls[1][1] == 3027 and calls[1][0] >= 14
+    )  # rate 5/10 -> 7 more needs 14
+    assert {it.term.term for it in got.items} <= set(names)
+    assert [r["seed"] for r in got.stats["rounds"]] == [s for _, s in calls]
+
+
+def test_invented_word_generation_stops_after_the_round_cap():
+    from minorsafe.termsets import gather_pseudo
+
+    class Everything(HoldOut):
+        def clashes(self, word):
+            return True
+
+    spec = TermsetSpec(min_terms=10, pseudo_roots=5, pseudo_generation_rounds=3)
+    got = gather_pseudo(_procedural, Everything(set()), spec)
+    assert got.terms == [] and len(got.stats["rounds"]) == 3
