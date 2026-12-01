@@ -16,7 +16,7 @@ from minorsafe.analysis.plots import generate_all_figures
 from minorsafe.analysis.report import generate_executive_report
 from minorsafe.analysis.tables import generate_all_tables
 from minorsafe.runner.shards import PRIMARY, admission_table, concat_frames, load_shards
-from minorsafe.utils import get_logger, read_json, write_json
+from minorsafe.utils import get_logger, read_json, source_tree, write_json
 
 log = get_logger(__name__)
 
@@ -95,6 +95,7 @@ def run_analysis(
         "n_rejected": len(rejected),
         "evaluator_digests": evaluators,
         "created_at": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
+        "source": source_tree(),  # the analysis code revision; shards record their own generation revision
     }
 
     if strict and rejected:

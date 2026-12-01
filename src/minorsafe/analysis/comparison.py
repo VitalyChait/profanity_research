@@ -29,6 +29,7 @@ from minorsafe.analysis.stats import (
     paired_significance_test,
 )
 from minorsafe.runner.shards import concat_frames, load_shards
+from minorsafe.utils import source_tree, write_json
 
 ARM_ORDER: tuple[str, ...] = (
     "m0a_raw",
@@ -1008,7 +1009,12 @@ def write_seed_replication(
         "h1_csv": out_dir / "sttp_minus_lora_seeds.csv",
         "pooled_contrasts": out_dir / "comparison_paired_contrasts_pooled.csv",
         "table_md": out_dir / "comparison_seed_replication.md",
+        "source": out_dir / "seed_replication_source.json",
     }
+    write_json(
+        paths["source"],
+        {"source": source_tree(), "runs": [str(Path(rd)) for rd in runs_dirs], "labels": list(per_seed)},
+    )
     table.to_csv(paths["table_csv"], index=False)
     h1.to_csv(paths["h1_csv"], index=False)
     paired.to_csv(paths["pooled_contrasts"], index=False)

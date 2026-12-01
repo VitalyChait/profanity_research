@@ -13,6 +13,7 @@ from minorsafe.analysis.aggregate import split_exploratory
 from minorsafe.analysis.comparison import secondary_success, sttp_minus_lora
 from minorsafe.analysis.unseen_terms import unseen_slang_tables
 from minorsafe.runner.shards import concat_frames, load_shards
+from minorsafe.utils import source_tree, write_json
 
 TAGS = ("v3", "v3s1", "v3s2")
 KEYS = ["model", "seed", "example_id"]
@@ -164,6 +165,7 @@ def main() -> None:
     contrasts.to_csv(args.out / "llama32_1b_by_setup.csv", index=False)
     by_root = pd.concat([frame.assign(_replicate=tag) for frame, tag in zip(primary, TAGS, strict=True)])
     levels, slang = unseen_slang_tables(by_root)
+    write_json(args.out / "source.json", {"source": source_tree(), "results": str(args.results)})
     levels.to_csv(args.out / "unseen_slang_levels.csv", index=False)
     slang.to_csv(args.out / "unseen_slang_contrasts.csv", index=False)
     print(

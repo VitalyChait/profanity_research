@@ -112,6 +112,7 @@ def audit(
 
 def main() -> None:
     from minorsafe.runner.shards import concat_frames, load_shards
+    from minorsafe.utils import source_tree
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results", type=Path, default=Path("results"))
@@ -141,6 +142,7 @@ def main() -> None:
         },
         review,
     )
+    report["source"] = source_tree()
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "audit.json").write_text(json.dumps(report, indent=2, default=float) + "\n", encoding="utf-8")
     print(json.dumps({key: value for key, value in report.items() if key != "h1_pooled"}, default=float))

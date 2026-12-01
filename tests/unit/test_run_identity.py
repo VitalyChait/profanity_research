@@ -15,7 +15,7 @@ from minorsafe.runner import shards as sh
 from minorsafe.runner.grid import expand_experiment_grid
 from minorsafe.runner.run import run_experiment
 from minorsafe.testing import DummyCausalLM, DummyTokenizer
-from minorsafe.utils import read_json, write_json
+from minorsafe.utils import read_json, source_tree, write_json
 
 pytestmark = pytest.mark.unit
 
@@ -177,6 +177,7 @@ def test_analysis_admits_only_valid_shards_and_publishes_nothing_when_empty(
     (rd,) = _run(data_dir, runs)
     res = run_analysis(runs, out)
     assert res.status == "ok" and res.n_admitted == 1 and (out / "REPORT.md").exists()
+    assert read_json(out / "analysis_manifest.json")["source"] == source_tree()  # the analysis code revision
     assert (out / "summary.parquet").exists() and list((out / "figures").glob("*.pdf"))
     assert "Data Admitted" in (out / "REPORT.md").read_text()
 
@@ -313,3 +314,18 @@ def test_manifest_records_revisions_of_every_checkpoint_it_can_resolve(
     revs = read_json(rd / "manifest.json")["resolved_revisions"]
     assert revs["capability_datasets"]["tinyBenchmarks/tinyMMLU"] == "abc123"
     assert "tinyBenchmarks/tinyGSM8K" in revs["capability_datasets"]
+
+
+def test_seed_replication_records_the_analysis_source(data_dir: Path, tmp_path: Path):
+    from minorsafe.analysis.comparison import write_seed_replication
+
+    roots = []
+    for name in ("a", "b"):
+        runs = tmp_path / name / "runs"
+        _run(data_dir, runs)
+        roots.append(runs / "smoke")
+    paths = write_seed_replication(roots, tmp_path / "pooled", labels=["seed0", "seed1"])
+
+    recorded = read_json(paths["source"])
+    assert recorded["source"] == source_tree()
+    assert recorded["labels"] == ["seed0", "seed1"] and recorded["runs"] == [str(r) for r in roots]
