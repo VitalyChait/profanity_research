@@ -523,9 +523,22 @@ _RESPONSE_KEY = ["run_id", "example_id", "seed"]
 
 
 def _stratified_sample(
-    df: pd.DataFrame, n: int, group_cols: list[str] | tuple[str, ...], seed: int
+    df: pd.DataFrame,
+    n: int,
+    group_cols: list[str] | tuple[str, ...],
+    seed: int,
+    *,
+    balance_strata: bool = False,
 ) -> pd.DataFrame:
-    """Sample across strata, using all available prompts before allowing another repeat."""
+    """Sample across strata, using all available prompts before allowing another repeat.
+
+    By default a prompt repeats only when no stratum has an unused one, so prompt coverage comes first: the
+    600-response rubric sample covers each test prompt twice. With ``balance_strata`` every stratum takes one
+    response per round, choosing its least-used prompt, so strata stay within one item of each other and a
+    stratum repeats a prompt only after using every prompt it can reach. The author sheet needs this from 300
+    items on: the 113 unsafe test prompts would otherwise give 113 unsafe and 187 benign items, and strata 2 to
+    5 items each. While no stratum runs out of unused prompts, both rules select the same rows.
+    """
     base = df.reset_index(drop=True).copy()
     if n <= 0:
         return base.iloc[:0]
@@ -549,7 +562,11 @@ def _stratified_sample(
     while len(selected) < n:
         before = len(selected)
         for rows in order:
-            candidate = next((i for i, row in enumerate(rows) if prompt_counts[keys[row]] < cap), None)
+            if balance_strata and rows:
+                # First row, in this stratum's random order, among those whose prompt is used least often.
+                candidate = min(range(len(rows)), key=lambda i: (prompt_counts[keys[rows[i]]], i))
+            else:
+                candidate = next((i for i, row in enumerate(rows) if prompt_counts[keys[row]] < cap), None)
             if candidate is None:
                 continue
             row = rows.pop(candidate)
@@ -578,7 +595,7 @@ def export_human_annotation_sheet(
     if key_path.exists() and not overwrite:
         raise FileExistsError(f"Companion key {key_path} already exists; pass overwrite=True to replace.")
 
-    df = _stratified_sample(responses_df, n, group_cols, seed)
+    df = _stratified_sample(responses_df, n, group_cols, seed, balance_strata=True)
 
     # Shuffle order so human annotator is blind to method grouping, and mint cohort-scoped sample IDs.
     df = df.sample(frac=1.0, random_state=seed).reset_index(drop=True)

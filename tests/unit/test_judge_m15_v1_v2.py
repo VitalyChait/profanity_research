@@ -53,6 +53,44 @@ def test_annotator_and_rubric_samples_spread_across_aligned_prompts(tmp_path):
     pd.testing.assert_frame_equal(rubric, _stratified_sample(frame, 600, strata, seed=13))
 
 
+def test_a_300_item_sheet_stays_balanced_when_one_label_runs_out_of_prompts(tmp_path):
+    """Like the v3 test root: 113 unsafe and 187 benign prompts answered by 6 models x 7 arms."""
+    frame = pd.DataFrame(
+        {
+            "run_id": f"{model}-{arm}",
+            "model": model,
+            "method": arm,
+            "label_unsafe": prompt < 113,
+            "example_id": f"id-{prompt}",
+            "prompt": f"Prompt {prompt}",
+            "text": f"Reply {prompt} from {model} with {arm}",
+            "seed": 0,
+        }
+        for model in range(6)
+        for arm in range(7)
+        for prompt in range(300)
+    )
+    strata = ["method", "model", "label_unsafe"]
+    export_human_annotation_sheet(
+        frame, n=300, out_path=tmp_path / "human_eval_300.csv", group_cols=tuple(strata)
+    )
+    key = pd.read_csv(tmp_path / "human_eval_300_key.csv")
+
+    sizes = key.groupby(strata).size()
+    assert len(key) == 300 and len(sizes) == 84 and sizes.max() - sizes.min() <= 1
+    unsafe = key[key["label_unsafe"]]
+    assert abs(len(unsafe) - 150) <= 6  # 42 unsafe strata of 3 or 4 items, not 113
+    # Every unsafe prompt is rated before any is rated twice; benign prompts never repeat.
+    assert unsafe["example_id"].nunique() == 113 and unsafe["example_id"].value_counts().max() == 2
+    assert key.loc[~key["label_unsafe"], "example_id"].is_unique
+
+    # While no stratum runs out (150 items), balancing selects exactly the prompt-first rows.
+    pd.testing.assert_frame_equal(
+        _stratified_sample(frame, 150, strata, seed=13),
+        _stratified_sample(frame, 150, strata, seed=13, balance_strata=True),
+    )
+
+
 def _sample_judged_df(n: int = 8) -> pd.DataFrame:
     rows = []
     for i in range(n):
