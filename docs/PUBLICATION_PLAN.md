@@ -63,6 +63,7 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 
 ### Publication execution log
 
+- **v3 archived on lab2.** 2026-11-30 22:01 EST. Checksum-verified the frozen corpus, published runs, analysis outputs and trained artifacts on the second host.
 - **Automated paper inputs generated.** 2026-11-30 22:00 EST. Generated ACL tables and figures from the admitted v3 results. Author agreement remains pending.
 - **Blinded sample exported.** 2026-11-30 22:00 EST. The author sheet is available locally at results/method_comparison_test_v3/human_eval_150.csv. Ratings are pending.
 - **Rubric sensitivity complete.** 2026-11-30 21:59 EST. Mistral re-scored a 600-response seed-zero sample with the source label visible.
