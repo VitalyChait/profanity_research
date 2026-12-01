@@ -29,7 +29,7 @@ set -euo pipefail
 # owned-process matching and the duplicate-launch check.
 #   status                       Show remote live status, autopilot state, GPU utilization, and log tail
 #   logs                         Stream remote results/logs/latest.log
-#   exec '<command>'             Run a command inside REMOTE_DIR without syncing (read-only inspection)
+#   exec '<command>'             Run a command inside REMOTE_DIR without syncing (STAGE_HF_TOKEN=1 stages HF_TOKEN)
 #   pull                         Rsync results/ back from the remote server (excluding weights)
 #   pull-artifacts [root]        Rsync every artifact store under results/ (or results/<root>/artifacts) back,
 #                                including adapter/guard/steering weights (A2)
@@ -734,7 +734,14 @@ EOF
             echo "Usage: bash scripts/remote.sh exec '<command>'" >&2
             exit 1
         fi
-        run_ssh "cd '${REMOTE_DIR}' && $*"
+        # STAGE_HF_TOKEN=1 stages HF_TOKEN as a launch does (owner-only file over ssh stdin, deleted when read),
+        # for a command that reads gated Hub data, e.g. the release exporter. The token never enters argv.
+        EXEC_PRE=""
+        if [[ "${STAGE_HF_TOKEN:-0}" == "1" && -n "${HF_TOKEN:-}" ]]; then
+            stage_remote_hf_token
+            EXEC_PRE="if [ -f ${HF_STAGE_FILE} ]; then . ${HF_STAGE_FILE} && rm -f ${HF_STAGE_FILE}; fi; "
+        fi
+        run_ssh "cd '${REMOTE_DIR}' && ${EXEC_PRE}$*"
         ;;
 
     pull)

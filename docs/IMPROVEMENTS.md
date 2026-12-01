@@ -276,3 +276,29 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
   - the benchmark's summary separates cached from uncached tokens and computes the overhead.
 
   `tests/unit/test_method_comparison.py` now expects `v4dev` among remote.sh's comparison stages. Full suite without update 6: 591 passed.
+
+### 34. Public and native data could not be released under their own licences (v4 roadmap code update 6)
+
+- **Problem.** The corpus merges ASSET (CC BY-SA 4.0), ToxicChat and BeaverTails (CC BY-NC 4.0) and XSTest (CC BY 4.0) with MinorSafe-native data, so no single licence can cover a release of it (roadmap Q10). The loaders keep no upstream row IDs, and they are fingerprinted, so they cannot change.
+- **Fix.** A new module, `minorsafe.release`, with `scripts/export_release_v4.py` (`--out DIR [--native-license CC-BY-4.0]`).
+  - **Public rows** become references. Each gives the dataset, the pinned revision from `configs/data.yaml`, config, split, row, field and template, plus the SHA-256 of the corpus prompt. The exporter finds the row by matching text over the rows the loader read.
+  - **Obfuscated variants** also get a recipe: mode, seed and injected expletive. The exporter finds it by searching the generator's seed schedule, and the parent's side of the text narrows the expletive candidates.
+  - **References and responses.** An upstream reference (ASSET's first simplification) and an upstream response are referenced by field. A teacher-written reference is native text.
+  - **Native rows** and all pairs go to `native/` as text under one licence; the default is a placeholder for the author to choose.
+  - `MANIFEST.json` lists counts, licences, file hashes, the corpus digest and the unresolved rows. `python -m minorsafe.release rebuild --refs DIR/public --out OUT` streams each upstream split at its revision, applies the recipes and checks every SHA-256.
+  - `scripts/remote.sh exec` gains `STAGE_HF_TOKEN=1` for gated sources such as XSTest. It reuses the launch staging: an owner-only file over ssh stdin, deleted when read.
+- **Status.** Run on corpus v3 on lab1 (`results/release_v4_draft`), 1 December 2026. The export took 6 s:
+  - 868 native examples and 5,732 native pairs;
+  - public references: ASSET 828, BeaverTails 536, ToxicChat 911, XSTest 746;
+  - 2 unresolved: ASSET variants whose parent is not in the corpus.
+
+  The counts account for all 3,891 examples. The rebuild from the Hub reproduced all 3,021 public prompts and their references exactly, and no public-source row is in the native files. The v4 slices will go through the same exporter once they exist. The native licence is the author's decision.
+- **How it was tested.** `tests/unit/test_release_v4.py` (5 cases) uses fake upstream rows and real variants from `generate_obfuscated_examples`:
+  - public rows become references with no upstream prompt, response or reference text, while a teacher reference stays;
+  - an unmatched row is reported;
+  - every reference rebuilds to the corpus text and reference, and a wrong hash raises;
+  - the files, the manifest and the rebuild command work end to end;
+  - a recipe is found for every mode and side, and none for unrelated text;
+  - `exec` stages the token only on request and never prints it.
+
+  Full suite: 596 passed.
