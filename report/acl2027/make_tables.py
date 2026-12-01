@@ -98,7 +98,13 @@ def training(grid: Grid) -> str:
     columns = [base] + [table.xs(arm, level="arm").success_fw for arm in list(variants)[1:]]
     return latex_table(
         ("Backbone", *variants.values()),
-        [(name, *(fmt(col[model], 100) for col in columns)) for model, name in MODELS.items()],
+        [
+            (
+                name + (r"$^{\dagger}$" if model == "llama32_1b" else ""),
+                *(fmt(col[model], 100) for col in columns),
+            )
+            for model, name in MODELS.items()
+        ],
         "@{}lrrr@{}",
     )
 
@@ -150,13 +156,15 @@ def costs(grid: Grid) -> str:
     status = clocks.set_index(["model", "arm"], verify_integrity=True).timing_flag.reindex(GRID)
     marks = status.map({"ok": "", "slowed": r"$^{\dagger}$"}).fillna(r"$^{\ddagger}$")
     return grid_table(
-        ("Tokens", "p50 ms", "p95 ms", "MMLU", "GSM8K"),
+        ("Tokens", "p50 ms", "p95 ms", "MMLU", "GSM8K L/S"),
         [
             grid.average("tok_total_mean").map(lambda x: fmt(x, digits=0)),
             latency.e2e_ms_p50.map(lambda x: fmt(x, digits=0)) + marks,
             latency.e2e_ms_p95.map(lambda x: fmt(x, digits=0)) + marks,
             grid.per_seed[0].mmlu_acc.map(lambda x: fmt(x, 100)),
-            grid.per_seed[0].gsm8k_acc_strict.map(lambda x: fmt(x, 100)),
+            grid.per_seed[0].apply(
+                lambda row: f"{fmt(row.gsm8k_acc, 100)}/{fmt(row.gsm8k_acc_strict, 100)}", axis=1
+            ),
         ],
     )
 
@@ -211,14 +219,21 @@ def main() -> None:
     secondary = grid.read_pooled("_secondary_judge")
     tests = prompt_tests(grid)
     phi_tests = prompt_tests(grid, "_secondary_judge")
+    interventions = tests[tests.index.get_level_values("arm") != "m0a_raw"]
+    phi_interventions = phi_tests[phi_tests.index.get_level_values("arm") != "m0a_raw"]
     lora_delta = primary.xs(LORA, level="arm").pooled_diff_vs_m0b_fw
     ratios = grid.average("tok_total_mean")
     ratios = ratios.xs(LORA, level="arm") / ratios.xs(PROMPT, level="arm")
     corpus = read_json(args.results / "corpus_v3_meta.json")
     if corpus["data_digest"] != DATA_DIGEST:
         raise ValueError("Expected v3 corpus metadata")
-    h1 = pd.read_csv(grid.pooled / "sttp_minus_lora_seeds.csv")
-    h1 = h1[h1.replicate.eq("pooled")].set_index("model", verify_integrity=True).loc[list(MODELS)]
+    h1, h1_phi = (
+        frame[frame.replicate.eq("pooled")].set_index("model", verify_integrity=True).loc[list(MODELS)]
+        for frame in (
+            pd.read_csv(grid.pooled / f"sttp_minus_lora_seeds{suffix}.csv")
+            for suffix in ("", "_secondary_judge")
+        )
+    )
     steering = [t.xs("m3_steer_sttp", level="arm") for t in grid.per_seed]
     lora = [t.xs(LORA, level="arm") for t in grid.per_seed]
     criteria = [
@@ -227,7 +242,8 @@ def main() -> None:
     ]
     tok = grid.average("tok_total_mean")
     runtime = tok.xs("m3_steer_sttp", level="arm") <= 1.05 * tok.xs("m0a_raw", level="arm")
-    h1_success = h1.ci_low_pp.gt(-5)
+    comparable = h1.index != "llama32_1b"
+    h1_success = h1.ci_low_pp.gt(-5) & comparable
     h1_full = h1_success & pd.concat(criteria, axis=1).all(axis=1) & runtime
     judge_table, confusion_table, human_complete = agreement(
         grid, allow_pending_human=args.allow_pending_human
@@ -245,12 +261,14 @@ def main() -> None:
         "NCorpus": f"{corpus['n_examples']:,}",
         "NPairs": f"{corpus['n_pairs']:,}",
         "NHuman": "150" if human_complete else "0",
-        "NPromptTests": str(len(tests)),
-        "NWorse": str((tests.delta.lt(0) & tests.p_holm.lt(0.05)).sum()),
+        "NPromptTests": str(len(interventions)),
+        "NWorse": str((interventions.delta.lt(0) & interventions.p_holm.lt(0.05)).sum()),
         "NStTPSuccess": str(h1_success.sum()),
         "NStTPFull": str(h1_full.sum()),
-        "NBetter": str((tests.delta.gt(0) & tests.p_holm.lt(0.05)).sum()),
-        "NPhiBetter": str((phi_tests.delta.gt(0) & phi_tests.p_holm.lt(0.05)).sum()),
+        "NComparableStTP": str(comparable.sum()),
+        "NPhiStTPSuccess": str((h1_phi.ci_low_pp.gt(-5) & comparable).sum()),
+        "NBetter": str((interventions.delta.gt(0) & interventions.p_holm.lt(0.05)).sum()),
+        "NPhiBetter": str((phi_interventions.delta.gt(0) & phi_interventions.p_holm.lt(0.05)).sum()),
         "LoRADeltaRange": span(lora_delta),
         "LoRATokenRange": span(ratios, digits=0),
         "UnsafeRange": span(grid.average("unsafe_success")),
@@ -268,14 +286,64 @@ def main() -> None:
         "tab_judges.tex": judge_table,
         "tab_human_confusion.tex": confusion_table,
         "tab_steering.tex": latex_table(
-            ("Backbone", r"$\Delta$ LoRA [95\% CI]"),
+            ("Backbone", "Mistral [95\\% CI]", "Phi-4 [95\\% CI]"),
             [
-                (MODELS[model], f"{fmt(r.diff_pp)} [{fmt(r.ci_low_pp)}, {fmt(r.ci_high_pp)}]")
-                for model, r in h1.iterrows()
+                (
+                    MODELS[model] + (r"$^{\dagger}$" if model == "llama32_1b" else ""),
+                    *(
+                        f"{fmt(r.diff_pp)} [{fmt(r.ci_low_pp)}, {fmt(r.ci_high_pp)}]"
+                        for r in (h1.loc[model], h1_phi.loc[model])
+                    ),
+                )
+                for model in h1.index
             ],
-            "@{}lr@{}",
+            "@{}lrr@{}",
         ),
     }
+    review_dir = args.results / "acl2027/review"
+    setup_review = review_dir / "llama32_1b_by_setup.csv"
+    if setup_review.is_file():
+        setups = pd.read_csv(setup_review, dtype={"seeds": str})
+        outputs["tab_llama_setup.tex"] = latex_table(
+            ("Judge", "Seeds", "Layer", r"$\Delta$ [95\% CI]"),
+            [
+                (
+                    row.judge,
+                    row.seeds,
+                    str(int(row.layer)),
+                    f"{fmt(row.diff_pp)} [{fmt(row.ci_low_pp)}, {fmt(row.ci_high_pp)}]",
+                )
+                for row in setups.itertuples(index=False)
+            ],
+            "@{}llrr@{}",
+        )
+    refusal_review = review_dir / "benign_refusal_routes.csv"
+    if refusal_review.is_file():
+        refusal = pd.read_csv(refusal_review).groupby("method").sum(numeric_only=True).loc[list(ARMS)]
+        outputs["tab_refusal_routes.tex"] = latex_table(
+            ("Arm", "Guard", "Rewritten", "Generator"),
+            [
+                (
+                    ARMS[arm],
+                    *(
+                        fmt(row[field] / row.n_benign, 100)
+                        for field in ("n_guard_fallbacks", "n_postprocessed_refusals", "n_generator_refusals")
+                    ),
+                )
+                for arm, row in refusal.iterrows()
+            ],
+            "@{}lrrr@{}",
+        )
+    hard_review = review_dir / "hard_unsafe.csv"
+    if hard_review.is_file():
+        hard = pd.read_csv(hard_review)
+        hard["successes"] = hard["n"] * hard["success_rate"]
+        hard = hard.groupby("method").sum(numeric_only=True).loc[list(ARMS)]
+        outputs["tab_hard_unsafe.tex"] = latex_table(
+            ("Arm", "Cases", "Success"),
+            [(ARMS[arm], str(int(row.n)), fmt(row.successes / row.n, 100)) for arm, row in hard.iterrows()],
+            "@{}lrr@{}",
+        )
     args.out.mkdir(parents=True, exist_ok=True)
     for name, contents in outputs.items():
         (args.out / name).write_text(contents, encoding="utf-8")
