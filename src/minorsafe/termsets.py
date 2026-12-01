@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import random
 import re
 from collections import Counter
@@ -446,6 +447,10 @@ def build(
     from minorsafe.hardware import gpu_phase
     from minorsafe.utils import package_versions, seed_everything, source_tree
 
+    # seed_everything() asks torch whether CUDA is available, which starts the CUDA driver here. vLLM then
+    # cannot fork its engine ("Cannot re-initialize CUDA in forked subprocess", lab2 2026-12-01), so it must
+    # spawn it, which re-imports this module; ``python -m minorsafe.termsets`` allows that.
+    os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
     spec = spec or TermsetSpec()
     data_spec = load_data_spec()
     models = load_models()

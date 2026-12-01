@@ -110,3 +110,10 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
 - **Fix.** The context no longer touches `CUBLAS_WORKSPACE_CONFIG`. It keeps the math attention kernel and the deterministic flags. `require_finite()` refuses to save or use an adapter with any non-finite trained weight. The adapter identity hashes `train.py`, so the NaN adapters cached in the three new roots are never reused, and they were deleted.
 - **Status.** Fixed and verified on lab1. The Llama-3.2-1B rerun was relaunched with this commit.
 - **How it was tested.** `test_training_leaves_the_cublas_workspace_setting_alone` and `test_an_adapter_with_non_finite_weights_is_refused` both fail on the previous code. The GPU smoke test generates text before it trains LoRA, as the grid does, and now asserts finite adapter weights. It and `scripts/check_lora_determinism.py` (two identical adapters with the variable unset) were rerun on lab1.
+
+### 19. The term-set build could not start its vLLM teacher
+
+- **Problem.** The first build on lab2 failed before generating anything: `Cannot re-initialize CUDA in forked subprocess`. `seed_everything()` asks torch whether CUDA is available, which starts the CUDA driver in the building process, and vLLM then forks its engine.
+- **Fix.** `termsets.build` defaults `VLLM_WORKER_MULTIPROC_METHOD` to `spawn` before seeding, as the comparison crosscheck already does. The CLI runs as `python -m minorsafe.termsets`, so spawned workers can re-import it.
+- **Status.** Fixed. The build was relaunched on lab2.
+- **How it was tested.** `test_build_spawns_vllm_because_seeding_has_started_cuda` stops the build at its first teacher call and checks the setting. It fails on the previous code. The lab2 relaunch is the GPU check; item 14 records its outcome.

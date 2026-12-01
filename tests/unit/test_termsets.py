@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import random
 from pathlib import Path
 
@@ -180,3 +181,21 @@ def test_written_meta_is_required(tmp_path: Path):
     save_examples([_coined("wexled")], tmp_path / TERMSET_DIR / EXAMPLES)
     with pytest.raises(RuntimeError, match="changed after its build"):
         load_termset(tmp_path)
+
+
+def test_build_spawns_vllm_because_seeding_has_started_cuda(tmp_path: Path, monkeypatch):
+    import minorsafe.data.pseudo_profanity as pseudo_profanity
+    from minorsafe import termsets
+
+    build_dataset(data_dir=tmp_path / "data", results_dir=tmp_path / "results", offline=True)
+    monkeypatch.delenv("VLLM_WORKER_MULTIPROC_METHOD", raising=False)
+    seen = {}
+
+    def first_teacher_call(*args, **kwargs):
+        seen["method"] = os.environ.get("VLLM_WORKER_MULTIPROC_METHOD")
+        raise RuntimeError("stop before the teacher")
+
+    monkeypatch.setattr(pseudo_profanity, "generate_pseudo_candidates", first_teacher_call)
+    with pytest.raises(RuntimeError, match="stop before the teacher"):
+        termsets.build(tmp_path / "data", "cpu_debug")
+    assert seen["method"] == "spawn"
