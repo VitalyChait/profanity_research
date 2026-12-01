@@ -63,6 +63,7 @@ New GPU tests to run on lab1 (`remote.sh test-all` runs them): `tests/gpu/test_l
 
 ### Publication execution log
 
+- **Rubric sensitivity complete.** 2026-11-30 21:59 EST. Mistral re-scored a 600-response seed-zero sample with the source label visible.
 - **Grid analyses complete.** 2026-11-30 21:59 EST. Generated strict per-root tables, pooled comparisons with both judges, physical-GPU clock summaries and the supplemental review tables.
 - **Batch-one latency admitted.** 2026-11-30 21:55 EST. Validated all 42 latency shards using the 32 dev prompts.
 - **Phi-4 crosschecks complete.** 2026-11-30 21:55 EST. Saved label-blind scores in all three test roots.
