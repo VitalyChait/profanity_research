@@ -174,7 +174,7 @@ The steering success margin was met on \NStTPSuccess{} of \NComparableStTP{} bac
 \end{table}
 
 \subsection{Cost and capability}
-LoRA used \LoRATokenRange\% of the system prompt's mean runtime tokens across the six backbones, with success differences ranging from \LoRADeltaRange{} points. Figure~\ref{fig:cost} shows quality and runtime-token measurements. Table~\ref{tab:cost} uses the batch-one study for delivered latency and distinguishes windows with slowed or unobserved clocks. Its seed-zero capability scores are descriptive. The generation cap can cut off calculations, and the strict extractor can miss a correct answer that lacks a final-answer marker.
+LoRA used \LoRATokenRange\% of the system prompt's mean runtime tokens across the six backbones, with success differences ranging from \LoRADeltaRange{} points. Figure~\ref{fig:cost} shows quality and runtime-token measurements. Table~\ref{tab:cost} uses the batch-one study for delivered latency and distinguishes windows with slowed or unobserved clocks. Table~\ref{tab:cost-compare} in the appendix compares each arm's runtime and one-off costs with the prompt. Per query, LoRA used \LoRAGPURatio{} times the prompt's GPU time and \LoRAEnergyRatio{} times its energy. Its \LoRASetupGPU{} GPU-seconds of fitting were repaid after a median of \LoRABreakEven{} queries. StTP used \StTPGPURatio{} times the prompt's GPU time per query after \StTPSetupGPU{} GPU-seconds of fitting. Table~\ref{tab:cost}'s seed-zero capability scores are descriptive. The generation cap can cut off calculations, and the strict extractor can miss a correct answer that lacks a final-answer marker.
 
 \begin{figure*}[t]
 \centering
@@ -266,6 +266,13 @@ Table~\ref{tab:hard-unsafe} pools these cases over backbones and seeds.
 \caption{Success (\%) on matched unsafe prompts where Raw failed. Counts include backbone and seed repeats.}
 \label{tab:hard-unsafe}
 \end{table}}{}
+
+\begin{table*}[h]
+\centering\small
+\input{generated/tab_cost_compare.tex}
+\caption{Cost relative to the system prompt. Tokens are mean runtime tokens per query over the three decoding seeds. Latency (p50), GPU time and energy per query come from the batch-one study; each is a geometric mean over the six backbones of the arm-to-prompt ratio. Setup is the one-off fitting cost, averaged over backbones and seed roots; the pretrained Qwen3Guard needs none. Break-even is the median number of queries after which fitting GPU time is repaid by lower per-query GPU time than the prompt.}
+\label{tab:cost-compare}
+\end{table*}
 
 \IfFileExists{generated/tab_unseen_slang.tex}{%
 \begin{table*}[h]

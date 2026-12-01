@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -118,3 +119,33 @@ def test_unseen_slang_table_reports_pooled_contrasts(monkeypatch):
     assert "-44.8 [-56.0, -32.9]" in table
     assert numbers["NPseudoTerms"] == "28"
     assert numbers["LoRAPseudoReuseRaw"] == "$-$44.8 [$-$56.0, $-$32.9]"
+
+
+def test_cost_comparison_reports_ratios_setup_and_break_even(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "report/acl2027"))
+    from report.acl2027.make_tables import cost_comparison
+
+    index = pd.MultiIndex.from_tuples(GRID.tolist(), names=["model", "arm"])
+    arm = index.get_level_values("arm")
+    model_scale = np.where(index.get_level_values("model") == index.get_level_values("model")[0], 1.0, 4.0)
+    # Prompt: 2 GPU s per query. LoRA: half as many tokens, 1 GPU s per query after 30 s of fitting.
+    gpu = np.select([arm == "m2_lora", arm == "m3_steer_sttp"], [1.0, 3.0], 2.0) * model_scale
+    tokens = pd.Series(np.where(arm == "m2_lora", 50.0, 100.0) * model_scale, index=index)
+    batch_one = pd.DataFrame(
+        {"e2e_ms_p50": gpu * 1000, "gpu_s_per_query": gpu, "energy_j_mean": gpu * 300}, index=index
+    )
+    fitted = np.select([arm == "m2_lora", arm == "m3_steer_sttp"], [30.0, 60.0], 0.0) * model_scale
+    setup = pd.DataFrame({"setup_gpu_s": fitted, "setup_tokens": fitted * 1000}, index=index)
+
+    table, numbers = cost_comparison(tokens, batch_one, setup)
+
+    lora = next(line for line in table.splitlines() if line.startswith("LoRA"))
+    assert lora.replace(" ", "").startswith("LoRA&0.50&0.50&0.50&0.50")
+    assert numbers["LoRAGPURatio"] == "0.50"
+    assert (
+        numbers["LoRABreakEven"] == "30"
+    )  # 30 s / (2 - 1) s per query, and 120 s / 4 s on the larger backbone
+    assert (
+        next(line for line in table.splitlines() if line.startswith("StTP")).rstrip(" \\").endswith("never")
+    )
+    assert next(line for line in table.splitlines() if line.startswith("Raw")).rstrip(" \\").endswith("--")

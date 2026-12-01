@@ -7,6 +7,7 @@ import math
 import re
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from inputs import (
     ARMS,
@@ -244,6 +245,70 @@ def costs(grid: Grid) -> str:
     )
 
 
+def cost_comparison(
+    tokens: pd.Series, batch_one: pd.DataFrame, setup: pd.DataFrame
+) -> tuple[str, dict[str, str]]:
+    """Runtime cost relative to the prompt, one-off fitting cost and the break-even query count.
+
+    All inputs are indexed by (model, arm). ``tokens`` is mean runtime tokens per query over the test seeds.
+    ``batch_one`` has ``e2e_ms_p50``, ``gpu_s_per_query`` and ``energy_j_mean`` from single-request serving.
+    ``setup`` has ``setup_gpu_s`` and ``setup_tokens``. Ratios are geometric means over backbones. Break-even
+    is the number of queries after which fitting GPU time is repaid by per-query GPU time below the prompt's,
+    as a median over backbones; an arm that is not cheaper per query never breaks even.
+    """
+    measures = {
+        "tokens": tokens,
+        "latency": batch_one["e2e_ms_p50"],
+        "gpu": batch_one["gpu_s_per_query"],
+        "energy": batch_one["energy_j_mean"],
+    }
+
+    def versus_prompt(series: pd.Series) -> pd.Series:
+        prompt = series.xs(PROMPT, level="arm")
+        return series / prompt.reindex(series.index.get_level_values("model")).to_numpy()
+
+    ratios = {
+        name: np.exp(np.log(versus_prompt(series)).groupby(level="arm").mean())
+        for name, series in measures.items()
+    }
+    gpu = measures["gpu"]
+    saving = gpu.xs(PROMPT, level="arm").reindex(gpu.index.get_level_values("model")).to_numpy() - gpu
+    fitted = setup["setup_gpu_s"].reindex(gpu.index)
+    break_even = (fitted / saving).where(saving > 0, np.inf).where(fitted > 0)
+    break_even = break_even.groupby(level="arm").median()
+    setup_mean = setup.groupby(level="arm")[["setup_gpu_s", "setup_tokens"]].mean()
+
+    def queries(value: float) -> str:
+        if pd.isna(value):
+            return "--"
+        return "never" if np.isinf(value) else fmt(value, digits=0)
+
+    rows = [
+        (
+            ARMS[arm],
+            *(fmt(ratios[name].loc[arm], digits=2) for name in measures),
+            fmt(setup_mean.loc[arm, "setup_gpu_s"], digits=0),
+            fmt(setup_mean.loc[arm, "setup_tokens"], 1 / 1000, digits=0),
+            queries(break_even.loc[arm]),
+        )
+        for arm in ARMS
+    ]
+    table = latex_table(
+        ("Arm", "Tokens", "p50", "GPU s", "Energy", "Setup GPU s", "Setup tok (k)", "Break-even"),
+        rows,
+        "@{}lrrrrrrr@{}",
+    )
+    numbers = {
+        "LoRAGPURatio": fmt(ratios["gpu"].loc[LORA], digits=2),
+        "LoRAEnergyRatio": fmt(ratios["energy"].loc[LORA], digits=2),
+        "LoRASetupGPU": fmt(setup_mean.loc[LORA, "setup_gpu_s"], digits=0),
+        "LoRABreakEven": queries(break_even.loc[LORA]),
+        "StTPGPURatio": fmt(ratios["gpu"].loc["m3_steer_sttp"], digits=2),
+        "StTPSetupGPU": fmt(setup_mean.loc["m3_steer_sttp", "setup_gpu_s"], digits=0),
+    }
+    return table, numbers
+
+
 def agreement(grid: Grid, *, allow_pending_human: bool) -> tuple[str, str, bool]:
     root = grid.roots[0]
     sources = [
@@ -419,6 +484,19 @@ def main() -> None:
             [(ARMS[arm], str(int(row.n)), fmt(row.successes / row.n, 100)) for arm, row in hard.iterrows()],
             "@{}lrr@{}",
         )
+    latency_root = args.results / "method_comparison_latency_v3/analysis"
+    batch_one = checked_table(latency_root / "comparison_table.csv")
+    energy = unique_index(
+        pd.read_csv(latency_root / "cost_table.csv").rename(columns={"method": "arm"}), ["model", "arm"]
+    )
+    batch_one["energy_j_mean"] = energy["energy_j_mean"].reindex(batch_one.index)
+    setup = pd.concat({field: grid.average(field) for field in ("setup_gpu_s", "setup_tokens")}, axis=1)
+    outputs["tab_cost_compare.tex"], cost_numbers = cost_comparison(
+        grid.average("tok_total_mean"), batch_one, setup
+    )
+    outputs["numbers.tex"] += "".join(
+        rf"\newcommand{{\{key}}}{{{value}}}" + "\n" for key, value in cost_numbers.items()
+    )
     slang_files = [review_dir / f"unseen_slang_{part}.csv" for part in ("levels", "contrasts")]
     if all(path.is_file() for path in slang_files):
         outputs["tab_unseen_slang.tex"], slang_numbers = unseen_slang(
