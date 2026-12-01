@@ -1,13 +1,40 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
 
 pytestmark = pytest.mark.unit
+
+
+def test_workstation_snapshot_keeps_the_rating_key_remote(tmp_path):
+    driver = Path(__file__).resolve().parents[2] / "report/acl2027/run_lab1.sh"
+    command = re.search(r'lab "(cd results && tar [^\n"]+)"', driver.read_text()).group(1)
+    command = command.replace("${roots[*]} $pool", "test_root pooled")
+    results = tmp_path / "results"
+    root = results / "test_root"
+    root.mkdir(parents=True)
+    (results / "pooled").mkdir()
+    (results / "corpus_v3_meta.json").touch()
+    for name in (
+        "human_eval_150.csv",
+        "human_eval_150_key.csv",
+        "human_eval_150_labeled.csv",
+        "human_judge_label_aware.csv",
+    ):
+        (root / name).touch()
+    archive = tmp_path / "snapshot.tar"
+    with archive.open("wb") as target:
+        subprocess.run(["bash", "-c", command], cwd=tmp_path, stdout=target, check=True)
+    with tarfile.open(archive) as handle:
+        assert [name for name in handle.getnames() if name.endswith(".csv")] == [
+            "test_root/human_eval_150.csv"
+        ]
 
 
 @pytest.mark.parametrize("use_deployed", [False, True])

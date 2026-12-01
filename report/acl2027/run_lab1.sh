@@ -152,7 +152,7 @@ pool=method_comparison_seeds_acl2027_v3
     umask 077
     snapshot=$(mktemp "$state/snapshot.XXXXXX")
     trap 'rm -f -- "$snapshot"' EXIT
-    lab "cd results && tar -cf - --exclude='*.safetensors' --exclude='*.pt' --exclude='*/workers/*/runs' --exclude='*/workers/*/artifacts' corpus_v3_meta.json ${roots[*]} $pool" >"$snapshot"
+    lab "cd results && tar -cf - --exclude='*.safetensors' --exclude='*.pt' --exclude='*/workers/*/runs' --exclude='*/workers/*/artifacts' --exclude='*/human_eval_150_key.csv' --exclude='*/human_eval_150_labeled.csv' --exclude='*/human_judge_label_aware.csv' corpus_v3_meta.json ${roots[*]} $pool" >"$snapshot"
     tar --no-same-permissions -xf "$snapshot" -C results
 )
 milestone 'Blinded sample exported' 'The author sheet is available locally at results/method_comparison_test_v3/human_eval_150.csv. Ratings are pending.'
@@ -164,6 +164,14 @@ milestone 'Automated paper inputs generated' 'Generated ACL tables and figures f
 archive_paths=(profanity_research_v3/data/processed "profanity_research_v3/results/$pool/analysis")
 for root in "${roots[@]}"; do
     for subdir in runs analysis artifacts; do archive_paths+=("profanity_research_v3/results/$root/$subdir"); done
+done
+for tag in "${tags[@]}"; do
+    for suffix in csv json; do
+        archive_paths+=("profanity_research_v3/results/method_comparison_test_$tag/judge_crosscheck_phi4.$suffix")
+    done
+done
+for suffix in csv json; do
+    archive_paths+=("profanity_research_v3/results/method_comparison_test_v3/judge_rubric_sensitivity.$suffix")
 done
 "${remote[@]}" lab1-to-lab2 "${archive_paths[@]}"
 milestone 'v3 archived on lab2' 'Checksum-verified the frozen corpus, published runs, analysis outputs and trained artifacts on the second host.'
