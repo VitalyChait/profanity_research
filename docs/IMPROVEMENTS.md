@@ -131,3 +131,10 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
 - **Fix.** `hardware.ensure_jit_toolchain()` puts the running interpreter's `bin` folder first on PATH, and adds CUDA's `bin` (from `CUDA_HOME` or `/usr/local/cuda`) when no `nvcc` is found. The term-set build and the vLLM judge call it before they start an engine. The fingerprinted teacher code is unchanged.
 - **Status.** Fixed. The term-set build was relaunched on lab2.
 - **How it was tested.** `test_environment_bin_and_cuda_compiler_join_path` starts from a bare PATH and checks that the environment folder comes first, the CUDA folder is added once, and repeat calls change nothing. `test_path_is_left_alone_when_the_tools_are_already_there` checks that a working PATH is not touched. The lab2 build is the GPU check; item 14 records its outcome.
+
+### 23. A sync from a git worktree sent its .git file to the remotes
+
+- **Problem.** Item 20 had a second case. In a git worktree, `.git` is a file holding a `gitdir:` pointer, and the `/.git/` exclude matches only a directory. The sync copied the file to lab1 and lab2. There `git` then failed, the credential check read that as `.remote.env` not being ignored, and the v4 grid refused to launch: `Comparison prerequisites failed`. No run had started.
+- **Fix.** `/.git` is excluded without the slash. The stray file was deleted from both remote checkouts, which never have git metadata (they carry `.minorsafe_source.json` instead).
+- **Status.** Fixed. The v4 grid was relaunched.
+- **How it was tested.** `test_sync_never_sends_worktree_links_or_its_git_file` (the item 20 test, extended) adds a `.git` file to the local folder and checks that it never reaches the remote. It fails on the previous pattern.

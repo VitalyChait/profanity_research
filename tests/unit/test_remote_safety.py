@@ -304,7 +304,7 @@ def test_remote_download_stages_the_token_and_rejects_unsafe_aliases():
 
 
 @pytest.mark.skipif(not shutil.which("rsync"), reason="needs rsync")
-def test_sync_never_replaces_remote_folders_with_local_symlinks(tmp_path: Path):
+def test_sync_never_sends_worktree_links_or_its_git_file(tmp_path: Path):
     # A git worktree may link .venv, data and results to the main checkout. The sync must leave the remote's own
     # folders alone instead of deleting them to copy the links across.
     r = _remote_sh(tmp_path, "sync")
@@ -320,6 +320,7 @@ def test_sync_never_replaces_remote_folders_with_local_symlinks(tmp_path: Path):
     for name in (".venv", "data", "results"):
         (local / name).symlink_to(shared / name)
     (local / "code.py").write_text("x = 1\n")
+    (local / ".git").write_text("gitdir: /elsewhere/.git/worktrees/x\n")  # a git worktree's .git is a file
 
     subprocess.run(["rsync", "-a", "--delete", *excludes, f"{local}/", f"{remote}/"], check=True)
 
@@ -327,3 +328,4 @@ def test_sync_never_replaces_remote_folders_with_local_symlinks(tmp_path: Path):
         assert not (remote / name).is_symlink(), name
         assert (remote / name / "keep" / "file").read_text() == "remote", name
     assert (remote / "code.py").exists()
+    assert not (remote / ".git").exists()

@@ -301,13 +301,15 @@ write_source_stamp() {
 }
 
 run_rsync_push() {
-    # The heavy folders are excluded without a trailing slash, so the pattern also matches a symlink of the same
-    # name. With "/.venv/" a worktree whose .venv and data are symlinks had --delete replace lab2's environment and
-    # corpus copy with dangling links (2026-12-01). Excluded paths are never deleted on the remote.
+    # The heavy folders and .git are excluded without a trailing slash, so each pattern also matches a symlink or
+    # file of the same name. With "/.venv/" a worktree whose .venv and data are symlinks had --delete replace lab2's
+    # environment and corpus copy with dangling links, and with "/.git/" the worktree's .git file (a "gitdir:"
+    # pointer) reached the remotes, where git then failed and the credential check refused to launch
+    # (2026-12-01). Excluded paths are never deleted on the remote.
     local cmd=(
         "${AUTH_PREFIX[@]}" rsync -az --delete
         -e "${RSYNC_SSH}"
-        --exclude=/.git/
+        --exclude=/.git
         --exclude=/.venv
         --exclude=/.uv
         --exclude=/.cache
