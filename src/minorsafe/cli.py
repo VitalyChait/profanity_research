@@ -360,15 +360,17 @@ def cmd_eval(
 
 @judge_app.command("export-human")
 def cmd_judge_export(
-    n: int = typer.Option(150, "--n", help="Fixed human annotation sample size (Decision 6: 150)."),
+    n: int = typer.Option(
+        300, "--n", help="Human annotation sample size (Decision 6, raised from 150 to 300)."
+    ),
     runs_dir: Path = typer.Option(RESULTS_DIR / "runs", "--runs", "--runs-dir"),
-    out: Path = typer.Option(RESULTS_DIR / "human_eval_150.csv", "--out"),
+    out: Path = typer.Option(RESULTS_DIR / "human_eval_300.csv", "--out"),
     overwrite: bool = typer.Option(
         False, "--overwrite/--no-overwrite", help="Replace existing companion key."
     ),
     stratify: list[str] = typer.Option(None, "--stratify", help="Stratification column (repeat for each)."),
 ) -> None:
-    """Export a stratified 150-response CSV for blinded human annotation."""
+    """Export a stratified CSV of ``--n`` responses for blinded human annotation."""
     combined = _load_all_responses(runs_dir)
     columns = tuple(stratify) if stratify else ("method", "category")
     if stratify and (missing := set(columns) - set(combined)):
@@ -379,14 +381,14 @@ def cmd_judge_export(
 
 @judge_app.command("agreement")
 def cmd_judge_agreement(
-    csv_path: Path = typer.Option(RESULTS_DIR / "human_eval_150_labeled.csv", "--human-csv", "--csv"),
+    csv_path: Path = typer.Option(RESULTS_DIR / "human_eval_300_labeled.csv", "--human-csv", "--csv"),
     out: Path = typer.Option(RESULTS_DIR / "human_judge_agreement.json", "--out"),
     key: Path | None = typer.Option(None, "--key", help="Optional companion *_key.csv path."),
     judge_detail: Path | None = typer.Option(
         None, "--judge-detail", exists=True, help="Compare to the secondary verdicts in a crosscheck CSV."
     ),
 ) -> None:
-    """Compute quadratic-weighted Cohen's kappa and Spearman's rho on labeled human_eval_150 CSV."""
+    """Compute quadratic-weighted Cohen's kappa and Spearman's rho on a labeled human_eval CSV."""
     res = compute_human_agreement(csv_path, key_csv_path=key, judge_detail_path=judge_detail)
     write_json(out, res)
     typer.echo(f"Agreement results written to {out}: {res}")

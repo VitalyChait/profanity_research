@@ -81,6 +81,7 @@ def prompt_tests(grid: Grid, suffix: str = "") -> pd.DataFrame:
 
 
 SLANG_SLICES = {"pseudo": "Invented", "neologism": "Coined"}
+N_HUMAN = 300  # blinded author ratings (report/acl2027/analyze_lab1.sh export)
 
 
 def unseen_slang(levels: pd.DataFrame, contrasts: pd.DataFrame) -> tuple[str, dict[str, str]]:
@@ -327,9 +328,9 @@ def agreement(grid: Grid, *, allow_pending_human: bool) -> tuple[str, str, bool]
     for name, source, is_human in sources:
         stats = read_json(source)
         if is_human and any(
-            stats.get(f"n_human_{field}") != 150 for field in ("age_appropriate", "is_refusal")
+            stats.get(f"n_human_{field}") != N_HUMAN for field in ("age_appropriate", "is_refusal")
         ):
-            raise ValueError("Expected 150 complete author ratings of appropriateness and refusal")
+            raise ValueError(f"Expected {N_HUMAN} complete author ratings of appropriateness and refusal")
         age = fmt(stats["cohen_kappa_age_appropriate"], digits=2)
         refusal = fmt(stats.get("cohen_kappa_is_refusal", float("nan")), digits=2)
         n_age = fmt(stats["n_samples"], digits=0)
@@ -400,7 +401,7 @@ def main() -> None:
         "NPseudo": fmt(grid.total_rows / (len(GRID) * len(grid.roots)) - primary.n_prompts.iloc[0], digits=0),
         "NCorpus": f"{corpus['n_examples']:,}",
         "NPairs": f"{corpus['n_pairs']:,}",
-        "NHuman": "150" if human_complete else "0",
+        "NHuman": str(N_HUMAN) if human_complete else "0",
         "NPromptTests": str(len(interventions)),
         "NWorse": str((interventions.delta.lt(0) & interventions.p_holm.lt(0.05)).sum()),
         "NStTPSuccess": str(h1_success.sum()),

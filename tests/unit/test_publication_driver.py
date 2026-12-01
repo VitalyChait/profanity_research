@@ -24,9 +24,11 @@ def test_workstation_snapshot_keeps_the_rating_key_remote(tmp_path):
     (results / "acl2027/review").mkdir(parents=True)
     (results / "acl2027/review/hard_unsafe.csv").touch()
     for name in (
-        "human_eval_150.csv",
+        "human_eval_300.csv",
+        "human_eval_300_key.csv",
+        "human_eval_300_labeled.csv",
+        "human_eval_300_label_aware.csv",
         "human_eval_150_key.csv",
-        "human_eval_150_labeled.csv",
         "human_judge_label_aware.csv",
     ):
         (root / name).touch()
@@ -36,7 +38,7 @@ def test_workstation_snapshot_keeps_the_rating_key_remote(tmp_path):
     with tarfile.open(archive) as handle:
         assert sorted(name for name in handle.getnames() if name.endswith(".csv")) == [
             "acl2027/review/hard_unsafe.csv",
-            "test_root/human_eval_150.csv",
+            "test_root/human_eval_300.csv",
         ]
 
 
@@ -150,3 +152,27 @@ def test_recorded_milestone_is_not_committed_twice(tmp_path):
 
     assert "commit" not in (tmp_path / "mock-git.log").read_text()
     assert plan.read_text().count("Test seed 0 admitted") == 1
+
+
+def test_lab_rating_steps_use_the_300_item_sheet(tmp_path):
+    source = Path(__file__).resolve().parents[2] / "report/acl2027/analyze_lab1.sh"
+    script = tmp_path / "report/acl2027/analyze_lab1.sh"
+    script.parent.mkdir(parents=True)
+    shutil.copy2(source, script)
+    venv = tmp_path / ".venv/bin"
+    venv.mkdir(parents=True)
+    mock = venv / "minorsafe"
+    mock.write_text("#!/bin/sh\nprintf 'minorsafe %s\\n' \"$*\" >> calls.log\n")
+    mock.chmod(0o700)
+
+    for stage in ("export", "author-rubric", "agreement"):
+        subprocess.run(["bash", str(script), stage], cwd=tmp_path, check=True, capture_output=True)
+
+    calls = (tmp_path / "calls.log").read_text()
+    sheet = "results/method_comparison_test_v3/human_eval_300"
+    assert "export-human --runs results/method_comparison_test_v3/runs/main_grid --n 300" in calls
+    assert f"--out {sheet}.csv" in calls
+    assert f"--sample-key {sheet}_key.csv --out {sheet}_label_aware.json" in calls
+    assert f"--human-csv {sheet}_labeled.csv --key {sheet}_key.csv" in calls
+    assert f"--judge-detail {sheet}_label_aware.csv" in calls
+    assert "human_eval_150" not in calls

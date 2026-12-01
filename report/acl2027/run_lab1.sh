@@ -156,8 +156,8 @@ lab 'bash report/acl2027/analyze_lab1.sh grid'
 milestone 'Grid analyses complete' 'Generated strict per-root tables, pooled comparisons with both judges, physical-GPU clock summaries and the supplemental review tables.'
 lab 'test -s results/method_comparison_test_v3/judge_rubric_sensitivity.csv || bash report/acl2027/analyze_lab1.sh rubric'
 milestone 'Rubric sensitivity complete' 'Mistral re-scored a 600-response seed-zero sample with the source label visible.'
-lab 'test -s results/method_comparison_test_v3/human_eval_150.csv || bash report/acl2027/analyze_lab1.sh export'
-lab 'test -s results/method_comparison_test_v3/human_judge_label_aware.csv || bash report/acl2027/analyze_lab1.sh author-rubric'
+lab 'test -s results/method_comparison_test_v3/human_eval_300.csv || bash report/acl2027/analyze_lab1.sh export'
+lab 'test -s results/method_comparison_test_v3/human_eval_300_label_aware.csv || bash report/acl2027/analyze_lab1.sh author-rubric'
 
 roots=(method_comparison_dev_v3 method_comparison_test_v3 method_comparison_test_v3s1 method_comparison_test_v3s2 method_comparison_trainseed_v3 method_comparison_latency_v3)
 pool=method_comparison_seeds_acl2027_v3
@@ -165,10 +165,10 @@ pool=method_comparison_seeds_acl2027_v3
     umask 077
     snapshot=$(mktemp "$state/snapshot.XXXXXX")
     trap 'rm -f -- "$snapshot"' EXIT
-    lab "cd results && tar -cf - --exclude='*.safetensors' --exclude='*.pt' --exclude='*/workers/*/runs' --exclude='*/workers/*/artifacts' --exclude='*/human_eval_150_key.csv' --exclude='*/human_eval_150_labeled.csv' --exclude='*/human_judge_label_aware.csv' corpus_v3_meta.json acl2027/review ${roots[*]} $pool" >"$snapshot"
+    lab "cd results && tar -cf - --exclude='*.safetensors' --exclude='*.pt' --exclude='*/workers/*/runs' --exclude='*/workers/*/artifacts' --exclude='*/human_eval_*_key.csv' --exclude='*/human_eval_*_labeled.csv' --exclude='*/human_eval_*_label_aware.csv' --exclude='*/human_judge_label_aware.csv' corpus_v3_meta.json acl2027/review ${roots[*]} $pool" >"$snapshot"
     tar --no-same-permissions -xf "$snapshot" -C results
 )
-milestone 'Blinded sample exported' 'The author sheet is available locally at results/method_comparison_test_v3/human_eval_150.csv. Ratings are pending.'
+milestone 'Blinded 300-item sample exported' 'The author sheet is available locally at results/method_comparison_test_v3/human_eval_300.csv. Ratings are pending.'
 .venv/bin/python report/acl2027/make_tables.py --allow-pending-human
 .venv/bin/python report/acl2027/make_figures.py
 milestone 'Automated paper inputs generated' 'Generated ACL tables and figures from the admitted v3 results. Author agreement remains pending.'

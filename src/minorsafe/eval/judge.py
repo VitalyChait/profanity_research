@@ -581,13 +581,13 @@ def _stratified_sample(
 
 def export_human_annotation_sheet(
     responses_df: pd.DataFrame,
-    n: int = 150,
-    out_path: str | Path = "results/human_eval_150.csv",
+    n: int = 300,
+    out_path: str | Path = "results/human_eval_300.csv",
     seed: int = 13,
     overwrite: bool = False,
     group_cols: tuple[str, ...] = ("method", "category"),
 ) -> pd.DataFrame:
-    """Decision 6: Export a strictly blinded stratified sample of ``n`` (default 150) responses (V1)."""
+    """Decision 6: Export a strictly blinded stratified sample of ``n`` (default 300, first 150) responses (V1)."""
     seed_everything(seed)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)

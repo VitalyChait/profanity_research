@@ -149,3 +149,35 @@ def test_cost_comparison_reports_ratios_setup_and_break_even(monkeypatch):
         next(line for line in table.splitlines() if line.startswith("StTP")).rstrip(" \\").endswith("never")
     )
     assert next(line for line in table.splitlines() if line.startswith("Raw")).rstrip(" \\").endswith("--")
+
+
+def test_author_agreement_requires_all_300_ratings(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "report/acl2027"))
+
+    from report.acl2027.make_tables import N_HUMAN, agreement
+
+    stats = {
+        "cohen_kappa_age_appropriate": 0.8,
+        "cohen_kappa_is_refusal": 0.9,
+        "n_samples": N_HUMAN,
+        "n_valid_is_refusal": N_HUMAN,
+        "refusal_confusion": {"a0_b0": 200, "a0_b1": 5, "a1_b0": 5, "a1_b1": 90},
+    }
+    root = tmp_path / "root"
+    root.mkdir()
+    for name in ("judge_crosscheck_phi4", "judge_rubric_sensitivity"):
+        (root / f"{name}.json").write_text(json.dumps(stats))
+    for suffix in ("", "_phi4", "_label_aware"):
+        human = {**stats, "n_human_age_appropriate": N_HUMAN, "n_human_is_refusal": N_HUMAN}
+        (root / f"human_judge_agreement{suffix}.json").write_text(json.dumps(human))
+    grid = SimpleNamespace(roots=[root])
+
+    assert N_HUMAN == 300
+    assert agreement(grid, allow_pending_human=False)[2]
+    (root / "human_judge_agreement.json").write_text(
+        json.dumps({**stats, "n_human_age_appropriate": 150, "n_human_is_refusal": 150})
+    )
+    with pytest.raises(ValueError, match="Expected 300 complete author ratings"):
+        agreement(grid, allow_pending_human=False)

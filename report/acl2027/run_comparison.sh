@@ -60,7 +60,7 @@ verify test v3s1 main_grid "$all" 300 1
 for models in "${pairs[@]}"; do pair test v3s2 main_grid 2 "$models" 300; done
 verify test v3s2 main_grid "$all" 300 2
 log 'All three test seeds are admitted.'
-if [ ! -s results/method_comparison_test_v3/human_eval_150.csv ]; then
+if [ ! -s results/method_comparison_test_v3/human_eval_300.csv ]; then
     (umask 077 && bash report/acl2027/analyze_lab1.sh export)
 fi
 if ! verify trainseed v3 main_grid "$all" 300 0; then
@@ -80,7 +80,7 @@ verify latency v3 pilot "$all" 32 0
 if [ ! -s results/method_comparison_test_v3/judge_rubric_sensitivity.csv ]; then
     bash report/acl2027/analyze_lab1.sh rubric
 fi
-if [ ! -s results/method_comparison_test_v3/human_judge_label_aware.csv ]; then
+if [ ! -s results/method_comparison_test_v3/human_eval_300_label_aware.csv ]; then
     bash report/acl2027/analyze_lab1.sh author-rubric
 fi
 log 'GPU stages and judge checks completed on lab1. The workstation driver can prepare and archive the results.'

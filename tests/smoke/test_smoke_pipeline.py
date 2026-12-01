@@ -18,5 +18,5 @@ def test_full_cpu_smoke_pipeline(tmp_path: Path):
     assert (tmp_path / "results" / "data_card.md").exists()
     assert (tmp_path / "results" / "cost_table.csv").exists()
     assert (tmp_path / "results" / "REPORT.md").exists()
-    assert (tmp_path / "results" / "human_eval_150.csv").exists()
+    assert (tmp_path / "results" / "human_eval_300.csv").exists()
     assert len(summary) >= 6

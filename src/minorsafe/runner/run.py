@@ -883,7 +883,7 @@ def run_smoke_pipeline(work_dir: Path, max_examples: int = 6) -> pd.DataFrame:
     if rejected or len(admitted) != len(run_dirs):
         raise RuntimeError(f"Smoke shards failed validation: {[(c.run_id, c.reasons) for c in rejected]}")
     export_human_annotation_sheet(
-        concat_frames(admitted), n=150, out_path=results_dir / "human_eval_150.csv", overwrite=True
+        concat_frames(admitted), n=300, out_path=results_dir / "human_eval_300.csv", overwrite=True
     )
     run_analysis(runs_dir / "smoke", results_dir, strict=True)
     return pd.read_parquet(results_dir / "summary.parquet")

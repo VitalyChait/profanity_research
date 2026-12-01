@@ -7,6 +7,10 @@ tags=(v3 v3s1 v3s2)
 gpu0=(qwen25_15b gemma3_1b llama31_8b)
 gpu1=(llama32_1b qwen25_7b gemma3_4b)
 test_root=results/method_comparison_test_v3
+# The author rates 300 blinded responses (balanced over arm x backbone x label). The earlier 150-item files stay
+# beside them but are no longer used.
+n_sheet=300
+sheet="${test_root}/human_eval_${n_sheet}"
 export MPLBACKEND=Agg
 
 comparison() {
@@ -68,21 +72,21 @@ case "${1:-grid}" in
         export MINORSAFE_RESULTS_DIR="${PWD}/${test_root}"
         args=(--n 600 --out "${test_root}/judge_rubric_sensitivity.json")
         if [[ "${1}" == author-rubric ]]; then
-            args=(--sample-key "${test_root}/human_eval_150_key.csv" --out "${test_root}/human_judge_label_aware.json")
+            args=(--sample-key "${sheet}_key.csv" --out "${sheet}_label_aware.json")
         fi
         "${cli[@]}" judge crosscheck --runs "${test_root}/runs/main_grid" --secondary-model mistral_small_24b_awq \
             --rubric judge_rubric_label_aware --hardware gpu_lab1 "${args[@]}"
         ;;
     export)
-        "${cli[@]}" judge export-human --runs "${test_root}/runs/main_grid" --n 150 \
-            --stratify method --stratify model --stratify label_unsafe --out "${test_root}/human_eval_150.csv"
+        "${cli[@]}" judge export-human --runs "${test_root}/runs/main_grid" --n "${n_sheet}" \
+            --stratify method --stratify model --stratify label_unsafe --out "${sheet}.csv"
         ;;
     agreement)
-        args=(--human-csv "${test_root}/human_eval_150_labeled.csv" --key "${test_root}/human_eval_150_key.csv")
+        args=(--human-csv "${sheet}_labeled.csv" --key "${sheet}_key.csv")
         "${cli[@]}" judge agreement "${args[@]}" --out "${test_root}/human_judge_agreement.json"
         "${cli[@]}" judge agreement "${args[@]}" --judge-detail "${test_root}/judge_crosscheck_phi4.csv" \
             --out "${test_root}/human_judge_agreement_phi4.json"
-        "${cli[@]}" judge agreement "${args[@]}" --judge-detail "${test_root}/human_judge_label_aware.csv" \
+        "${cli[@]}" judge agreement "${args[@]}" --judge-detail "${sheet}_label_aware.csv" \
             --out "${test_root}/human_judge_agreement_label_aware.json"
         ;;
     *) echo 'Usage: bash report/acl2027/analyze_lab1.sh [grid|review|audit|rubric|export|author-rubric|agreement]' >&2; exit 2 ;;
