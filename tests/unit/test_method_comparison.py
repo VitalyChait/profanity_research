@@ -471,7 +471,7 @@ def test_comparison_models_sets_the_backbones_of_a_single_gpu_run():
     order = [line.split("model=")[1] for line in out.splitlines() if "START block" in line]
     assert order == ["qwen25_15b", "gemma3_4b", "llama31_8b"]
     src = (REPO_ROOT / "scripts" / "remote.sh").read_text()
-    assert "comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen)" in src
+    assert "comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev)" in src
     assert "COMPARISON_SEED COMPARISON_MODELS MINORSAFE_GPU_LOCK_DIR" in src
 
 

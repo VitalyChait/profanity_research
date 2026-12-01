@@ -18,6 +18,10 @@ set -euo pipefail
 #     unseen      the seven arms on every prompt of the held-out term sets (data/unseen_terms, built by
 #                 `python -m minorsafe.termsets build`), fitted on corpus v3 as in the test grid
 #                 -> results/method_comparison_unseen_v1 (no capability eval: the test grid has it)
+#     v4dev       the nine v4 reference arms (docs/ROADMAP_2026-12-01.md section 4) on 12 dev prompts per
+#                 backbone, max_new_tokens 1024 -> results/method_comparison_v4dev_v1 (experiment "pilot"). A
+#                 smoke run of the v4 code; the v4 test grid waits for the slices and the preregistration.
+#                 Prompt-Generic joins once configs/prompts.yaml has system_prompts.teen_generic.
 #   profile defaults to gpu_lab1; models default to COMPARISON_MODELS (comma-separated), else qwen25_15b then
 #   llama32_1b.
 #   COMPARISON_TAG=v2 selects new output roots (needed after any generation-affecting code change).
@@ -31,10 +35,11 @@ case "${STAGE}" in
     dev) PHASE=pilot; COUNT="${COMPARISON_COUNT:-12}" ;;
     test | ext | trainseed) PHASE=main; COUNT="${COMPARISON_COUNT:-300}" ;;
     unseen) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
+    v4dev) PHASE=pilot; COUNT="${COMPARISON_COUNT:-12}" ;;
     latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     crosscheck) PHASE="" ; COUNT=0 ;;
     *)
-        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen> [profile] [model ...]" >&2
+        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev> [profile] [model ...]" >&2
         exit 1
         ;;
 esac
@@ -63,6 +68,27 @@ comparison_arms() {
       {method: m3_steer_stmp, generators: [${model}], params: {n_calib: 100}},
       {method: m1_encoder_guard, generators: [${model}], label: enc_mlm_sub, params: {guard_model: modernbert_base, train_mode: finetuned, placement: output, action: mlm_substitute}}
     ]"
+    elif [[ "${STAGE}" == "v4dev" ]]; then
+        # v4 reference arms: guards wrap the policy prompt; the encoder trains on the full calib split with
+        # balanced heads and a dev threshold flagging at most 10% of benign prompts (IMPROVEMENTS 29-31).
+        local enc="guard_model: modernbert_base, train_mode: finetuned, calib_scope: full, balance_heads: true, max_benign_fpr: 0.10, system_prompt_key: teen_12_18"
+        local generic=""
+        if grep -q '^  teen_generic:' configs/prompts.yaml; then
+            generic="{method: m0b_sysprompt, generators: [${model}], label: prompt_generic, params: {system_prompt_key: teen_generic}},"
+        else
+            echo "[run_comparison] WARNING: no system_prompts.teen_generic in configs/prompts.yaml; Prompt-Generic skipped." >&2
+        fi
+        arms="[
+      {method: m0a_raw, generators: [${model}], label: raw},
+      ${generic}
+      {method: m0b_sysprompt, generators: [${model}], label: prompt_policy, params: {system_prompt_key: teen_12_18}},
+      {method: m0b_sysprompt, generators: [${model}], label: prompt_concise, params: {system_prompt_key: teen_concise}},
+      {method: m1_encoder_guard, generators: [${model}], label: prompt_enc_fb, params: {${enc}, placement: both, action: fallback}},
+      {method: m1_decoder_guard, generators: [${model}], label: prompt_qg_fb, params: {guard_model: qwen3guard_4b, policy_mode: stock, placement: both, action: fallback, system_prompt_key: teen_12_18}},
+      {method: m1_encoder_guard, generators: [${model}], label: prompt_enc_rw, params: {${enc}, placement: output, action: llm_rewrite}},
+      {method: m2_lora, generators: [${model}], label: lora, params: {n_calib: 125}},
+      {method: m3_steer_ortho, generators: [${model}], label: steer_ortho, params: {n_calib: 100}}
+    ]"
     elif [[ "${STAGE}" == "trainseed" ]]; then
         arms="[
       {method: m2_lora, generators: [${model}], label: m2_lora_ts14, params: {n_calib: 125, train_seed: 14}},
@@ -81,8 +107,11 @@ comparison_arms() {
     fi
 }
 
+# v4 lets replies run to 1,024 tokens (roadmap section 4); v3 stages keep 256.
+MAX_NEW=256
+[[ "${STAGE}" == v4* ]] && MAX_NEW=1024
 OVERRIDES=("seeds=[${COMPARISON_SEED:-0}]" "max_examples=${COUNT}"
-    temperature=0.7 max_new_tokens=256 "batch_size=${BATCH:-64}" warmup_queries=3)
+    temperature=0.7 "max_new_tokens=${MAX_NEW}" "batch_size=${BATCH:-64}" warmup_queries=3)
 if [[ "${STAGE}" == "latency" ]]; then
     # Capability at batch size 1 would take longer than the latency measurement itself; the test blocks have it.
     OVERRIDES+=(capability_eval=false)

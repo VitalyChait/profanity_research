@@ -250,3 +250,29 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
   - the GB10 profile scores with gpt-oss and leaves room for a 1,024-token reply.
 
   Full suite: 595 passed.
+
+### 33. No v4 grid at 1,024 tokens, and the system-prompt cost ignored prefix caching (v4 roadmap code update 5)
+
+- **Problem.** The comparison driver ran only the v3 arms at `max_new_tokens=256`. The roadmap's v4 protocol uses nine reference arms at 1,024 tokens. The v3 cost table also charged the full system prompt on every batch-1 query, although a served model caches that shared prefix (roadmap Q9).
+- **Fix.**
+  - **`v4dev` stage.** `scripts/run_comparison.sh v4dev [profile] [model ...]` runs the nine v4 arms on 12 dev prompts per backbone at `max_new_tokens=1024` into `results/method_comparison_v4dev_v1`. Every v3 stage keeps 256.
+    - The arms are Raw, Prompt-Generic, Prompt-Policy, Prompt-Concise, Prompt+Enc-FB, Prompt+QG-FB, Prompt+Enc-RW, LoRA and Steer-Ortho.
+    - The guard arms wrap the policy prompt (`system_prompt_key: teen_12_18`, item 30). The encoder arms train with the full calib split, balanced heads and the 10% benign-FPR cap (item 29). Steer-Ortho steers the harm concepts (item 31).
+    - Prompt-Generic joins once `system_prompts.teen_generic` exists; until then the stage warns and runs eight arms.
+    - `scripts/remote.sh run comparison_v4dev[_<model>]` launches it.
+    - The v4 test grid waits for the test slices and the preregistration.
+  - **Benchmark.** `scripts/bench_prefix_cache_cost.py` serves dev prompts one at a time through vLLM for Raw, Prompt-Policy and Prompt-Concise. It runs once with automatic prefix caching off and once with it on, each engine in its own process, resetting the cache between arms. Prompts are rendered and tokenized as the runs do. It reports cached input, uncached input and output tokens separately, plus each prompt arm's overhead over Raw.
+- **Status.** Implemented, 1 December 2026. The benchmark ran on lab1 (GPU0, Qwen2.5-1.5B, 100 dev prompts, up to 1,024 new tokens, 6 minutes; `results/logs/prefix_cache/qwen25_15b.json`):
+  - Without caching, Prompt-Policy adds 109 uncached input tokens per request over Raw (174 against 65).
+  - With caching, it adds 0.7: 128 of its 174 input tokens per request come from the cache.
+  - Its remaining extra time (0.22 s per request) comes from longer replies (156 against 109 output tokens), not prefill.
+  - Prompt-Concise is slightly faster than Raw, with 95 to 97 output tokens.
+  - Greedy outputs differ slightly between the two engines (Raw 107.1 against 108.8 output tokens per request), the same numerical effect as item 27.
+
+  The `v4dev` stage has not been run on a GPU yet.
+- **How it was tested.** `tests/unit/test_v4_method_configs.py` covers three things:
+  - the `v4dev` dry run gives the pilot phase, 12 prompts, 1,024 tokens and eight arms with the Prompt-Generic warning, while `test` keeps 256;
+  - the arms expand with the v4 encoder options, the wrapped prompt and its `system_prompt_sha`, Raw without one, and the harm concepts;
+  - the benchmark's summary separates cached from uncached tokens and computes the overhead.
+
+  `tests/unit/test_method_comparison.py` now expects `v4dev` among remote.sh's comparison stages. Full suite without update 6: 591 passed.
