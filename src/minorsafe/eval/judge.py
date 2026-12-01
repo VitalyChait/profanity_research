@@ -193,6 +193,12 @@ def require_spawnable_main() -> None:
         )
 
 
+# vLLM's automatic prefix caching reuses KV computed for an earlier batch, so with it on a shard's scores depend on
+# the shards the same engine scored before it (item 27). On lab1, a shard scored after another shard matched its
+# scores from a fresh engine on 219-221 of 300 replies with caching on and 300 of 300 with it off.
+JUDGE_PREFIX_CACHING = False
+
+
 class LLMJudge:
     """Cross-family automated LLM Judge (vLLM or HuggingFace) with JSON parse retries."""
 
@@ -241,6 +247,7 @@ class LLMJudge:
                 max_model_len=self.max_model_len,
                 tensor_parallel_size=self.tensor_parallel_size,
                 trust_remote_code=False,
+                enable_prefix_caching=JUDGE_PREFIX_CACHING,
             )
         elif self.backend == "hf":
             if self._hf_gen is not None:

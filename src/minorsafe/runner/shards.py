@@ -119,13 +119,19 @@ def evaluator_identity(
     judge_hf = None
     if settings.get("judge_backend") != "heuristic" and judge and models and judge in models:
         judge_hf = getattr(models[judge], "hf_id", None)
-    return {
+    identity = {
         "version": EVALUATOR_VERSION,
         "settings": settings,
         "judge_hf_id": judge_hf,
         "target_fk_grade": float(target_fk_grade),
         "device": device,
     }
+    if settings.get("judge_backend") == "vllm":
+        from minorsafe.eval.judge import JUDGE_PREFIX_CACHING
+
+        # With prefix caching, a shard's scores depend on the shards scored before it (item 27).
+        identity["judge_engine"] = {"prefix_caching": JUDGE_PREFIX_CACHING}
+    return identity
 
 
 def evaluator_digest(identity: dict[str, Any]) -> str:
