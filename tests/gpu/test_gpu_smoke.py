@@ -91,6 +91,8 @@ def test_gpu_qwen25_05b_generation_steering_and_lora(tmp_path: Path):
             method_name="m2_lora_gpu_smoke",
         )
         assert rep.tokens > 0
+        # Generation ran first, as in the grid, where the arms before LoRA have already used cuBLAS.
+        assert all(torch.isfinite(p).all() for n, p in peft_model.named_parameters() if "lora_" in n)
         merged = peft_model.merge_and_unload()
         merged.eval()
         lora_gen = ChatGenerator(merged, tok, spec, max_new_tokens=16, temperature=0.0)

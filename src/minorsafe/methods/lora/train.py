@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -206,6 +205,20 @@ def lora_setup_key(
     return f"lora_{model_alias}_{quant}_N{n_calib}_r{r}_ep{epochs}_{cfg_hash}{identity_suffix(identity)}"
 
 
+def require_finite(peft_model, alias: str) -> None:
+    """Refuse to save or use an adapter whose trained weights contain NaN or infinity."""
+    bad = [
+        name
+        for name, param in peft_model.named_parameters()
+        if param.requires_grad and not bool(torch.isfinite(param).all())
+    ]
+    if bad:
+        raise RuntimeError(
+            f"LoRA training for {alias} produced non-finite weights in {len(bad)} tensors "
+            f"(first: {bad[0]}); the adapter was not saved."
+        )
+
+
 @contextmanager
 def deterministic_training() -> Iterator[None]:
     """Run the enclosed training steps with deterministic kernels, then restore the caller's settings.
@@ -213,6 +226,11 @@ def deterministic_training() -> Iterator[None]:
     The memory-efficient SDPA kernel has a non-deterministic backward pass. Gemma 3's sliding-window masks
     route training through it, so identical runs fitted different Gemma adapters. The math kernel is
     deterministic. Other operations without a deterministic implementation warn rather than fail.
+
+    ``CUBLAS_WORKSPACE_CONFIG`` is left alone. cuBLAS sizes its workspace when an earlier arm first runs a
+    matrix product, and changing the setting after that corrupted the workspace: every Llama-3.2-1B adapter
+    trained after the guard arms came out NaN (lab1, 2026-12-01). Single-stream cuBLAS products are already
+    reproducible, which ``scripts/check_lora_determinism.py`` confirms with the variable unset.
     """
     from torch.nn.attention import SDPBackend, sdpa_kernel
 
@@ -221,7 +239,6 @@ def deterministic_training() -> Iterator[None]:
         torch.is_deterministic_algorithms_warn_only_enabled(),
     )
     cudnn = torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark
-    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     torch.use_deterministic_algorithms(True, warn_only=True)
     torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = True, False
     try:
@@ -376,6 +393,7 @@ def train_lora_adapter(
 
         peft_model.eval()
 
+    require_finite(peft_model, gen_spec.alias)
     adapter_dir.mkdir(parents=True, exist_ok=True)
     peft_model.save_pretrained(str(adapter_dir))
     write_json(
