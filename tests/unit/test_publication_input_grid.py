@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -60,3 +61,13 @@ def test_publication_grid_validates_prompt_cohorts_across_sampling_seeds(tmp_pat
         grid = Grid(tmp_path)
         assert grid.total_rows == 37_800
         pd.testing.assert_index_equal(grid.primary.index, GRID)
+
+
+def test_text_ranges_keep_the_sign_of_negative_endpoints(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "report/acl2027"))
+    from report.acl2027.make_tables import span
+
+    assert span(pd.Series([-0.033, -0.026])) == "$-$3.3 to $-$2.6"
+    assert span(pd.Series([-0.01, 0.02])) == "$-$1.0 to 2.0"
+    assert span(pd.Series([0.917, 1.0])) == "91.7 to 100.0"
+    assert span(pd.Series([0.5, 0.5])) == "50.0"

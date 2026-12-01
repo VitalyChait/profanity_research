@@ -15,8 +15,13 @@ def fmt(value: float, scale: float = 1, digits: int = 1) -> str:
 
 
 def span(values: pd.Series, scale: float = 100, digits: int = 1) -> str:
-    lo, hi = fmt(values.min(), scale, digits), fmt(values.max(), scale, digits)
-    return lo if lo == hi else f"{lo}--{hi}"
+    """Return a range for running text, such as "$-$3.3 to $-$2.6".
+
+    A dash range would print -3.3--2.6 as "-3.3–2.6", because TeX merges the second minus into the dash.
+    """
+    ends = [fmt(value, scale, digits) for value in (values.min(), values.max())]
+    lo, hi = (rf"$-${end[1:]}" if end.startswith("-") and end != "--" else end for end in ends)
+    return lo if lo == hi else f"{lo} to {hi}"
 
 
 def latex_table(headers: tuple[str, ...], rows: list[tuple[str, ...]], spec: str) -> str:
