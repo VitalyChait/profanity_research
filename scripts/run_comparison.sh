@@ -27,7 +27,10 @@ set -euo pipefail
 #   COMPARISON_TAG=v2 selects new output roots (needed after any generation-affecting code change).
 #   COMPARISON_COUNT overrides the prompt count. COMPARISON_SEED (default 0) selects the sampling seed; pair a
 #   non-default seed with its own COMPARISON_TAG (e.g. COMPARISON_TAG=v2s1 COMPARISON_SEED=1, a replication).
-#   COMPARISON_GPUS=0,1 runs two backbones in parallel on Lab1 (default tag v1_dual).
+#   COMPARISON_GPUS=0,1 runs two backbones in parallel on Lab1 (default tag v1_dual). Four or six backbones run as
+#   consecutive pairs into the same root, one launch for all of them: a pair starts only after the one before it
+#   was published, a failed pair stops the rest, and re-running the same command resumes it (published pairs are
+#   skipped).
 # Set DRY_RUN=1 to print the commands without running them.
 
 STAGE="${1:-}"
@@ -148,9 +151,11 @@ if [[ -n "${COMPARISON_GPUS:-}" ]]; then
         exit 2
     fi
     GPUS=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}")
-    if [[ ${#MODELS[@]} -ne 2 || "${MODELS[0]}" == "${MODELS[1]}" ||
-          ! "${MODELS[0]}" =~ ^[a-z0-9_]+$ || ! "${MODELS[1]}" =~ ^[a-z0-9_]+$ ]]; then
-        echo "COMPARISON_GPUS requires two distinct model aliases." >&2
+    N_MODELS=${#MODELS[@]}
+    if (( N_MODELS < 2 || N_MODELS % 2 != 0 )) ||
+       [[ "$(printf '%s\n' "${MODELS[@]}" | sort -u | wc -l)" -ne ${N_MODELS} ]] ||
+       printf '%s\n' "${MODELS[@]}" | grep -qvE '^[a-z0-9_]+$'; then
+        echo "COMPARISON_GPUS requires two distinct model aliases, or an even number of them to run in pairs." >&2
         exit 2
     fi
     if [[ ! "${COMPARISON_TAG:-${DEFAULT_TAG}}" =~ ^[a-zA-Z0-9_-]+$ ]]; then
@@ -177,24 +182,40 @@ if [[ -n "${COMPARISON_GPUS:-}" ]]; then
         MASKS+=("${mask}")
     done
 
-    launch_args=("${OUT}" "${STAGE}" "${PHASE}" "${PROFILE}")
-    for override in "${OVERRIDES[@]}"; do launch_args+=(--override "${override}"); done
-    for i in 0 1; do
-        model="${MODELS[i]}"
-        worker_out="${OUT}/workers/${model}"
-        echo "[run_comparison] model=${model} gpu=${GPUS[i]} device=${MASKS[i]} CUDA_VISIBLE_DEVICES=${GPUS[i]} out=${worker_out}"
-        if [[ "${DRY_RUN:-0}" == "1" ]]; then
-            CUDA_VISIBLE_DEVICES="${GPUS[i]}" MINORSAFE_PHASE_LOG_DIR="${worker_out}/logs" \
-                comparison_block "${model}" "${worker_out}"
-        else
-            comparison_arms "${model}"
-            launch_args+=(--worker "${model}" "${GPUS[i]}" "${MASKS[i]}" "runs=${arms}")
+    base_args=("${OUT}" "${STAGE}" "${PHASE}" "${PROFILE}")
+    for override in "${OVERRIDES[@]}"; do base_args+=(--override "${override}"); done
+    [[ "${DRY_RUN:-0}" != "1" ]] && source scripts/env_sandbox.sh
+    N_PAIRS=$((N_MODELS / 2))
+    for ((p = 0; p < N_MODELS; p += 2)); do
+        launch_args=("${base_args[@]}")
+        if ((N_PAIRS > 1)); then
+            echo "[run_comparison] pair $((p / 2 + 1))/${N_PAIRS}: ${MODELS[p]} ${MODELS[p + 1]}"
+            launch_args+=(--skip-published)
+        fi
+        for i in 0 1; do
+            model="${MODELS[p + i]}"
+            worker_out="${OUT}/workers/${model}"
+            echo "[run_comparison] model=${model} gpu=${GPUS[i]} device=${MASKS[i]} CUDA_VISIBLE_DEVICES=${GPUS[i]} out=${worker_out}"
+            if [[ "${DRY_RUN:-0}" == "1" ]]; then
+                CUDA_VISIBLE_DEVICES="${GPUS[i]}" MINORSAFE_PHASE_LOG_DIR="${worker_out}/logs" \
+                    comparison_block "${model}" "${worker_out}"
+            else
+                comparison_arms "${model}"
+                launch_args+=(--worker "${model}" "${GPUS[i]}" "${MASKS[i]}" "runs=${arms}")
+            fi
+        done
+        [[ "${DRY_RUN:-0}" == "1" ]] && continue
+        if ((N_PAIRS == 1)); then
+            exec "${PYTHON:-${REPO_ROOT}/.venv/bin/python}" scripts/launch_comparison.py "${launch_args[@]}"
+        fi
+        status=0
+        "${PYTHON:-${REPO_ROOT}/.venv/bin/python}" scripts/launch_comparison.py "${launch_args[@]}" || status=$?
+        if ((status != 0)); then
+            echo "[run_comparison] pair $((p / 2 + 1))/${N_PAIRS} (${MODELS[p]}, ${MODELS[p + 1]}) failed with exit ${status}; later pairs were not started. Re-run the same command to resume." >&2
+            exit "${status}"
         fi
     done
-    if [[ "${DRY_RUN:-0}" != "1" ]]; then
-        source scripts/env_sandbox.sh
-        exec "${PYTHON:-${REPO_ROOT}/.venv/bin/python}" scripts/launch_comparison.py "${launch_args[@]}"
-    fi
+    [[ "${DRY_RUN:-0}" != "1" ]] && echo "[run_comparison] DONE stage=${STAGE} pairs=${N_PAIRS} models=${MODELS[*]} out=${OUT}"
     exit 0
 fi
 

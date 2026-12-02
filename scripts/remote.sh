@@ -18,7 +18,8 @@ set -euo pipefail
 #   autopilot [profile] [flags]  Sync, validate setup/preflight/HF gates, then launch full unattended sequence in background
 #   run <phase> [profile] [--detach] [--no-sync]
 #                                phase may also be comparison_<dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev>[_<model>]
-#                                (scripts/run_comparison.sh); COMPARISON_MODELS=a,b,c sets the backbones of a single-GPU run
+#                                (scripts/run_comparison.sh); COMPARISON_MODELS=a,b,c sets the backbones of a single-GPU run;
+#                                with COMPARISON_GPUS=0,1, an even number of backbones runs as consecutive pairs
 #                                Sync and execute a phase, or use the deployed checkout with --no-sync
 #   stop                         Stop MinorSafe tmux sessions/processes running inside REMOTE_DIR and clear locks
 #                                (other folders' runs and unrelated vLLM workers are never touched)

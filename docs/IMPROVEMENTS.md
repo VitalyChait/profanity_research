@@ -408,3 +408,14 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - `test_the_publish_rosters_match_the_arms_run_comparison_writes` checks the rosters against the labels in `run_comparison.sh`'s dry run.
 
   Both fail on the previous code. Full suite: 613 passed.
+
+### 38. A grid of more than two backbones needed someone to start each pair
+
+- **Problem.** The dual-GPU launcher took exactly two backbones. The four-backbone canary, and later the six-backbone grid, therefore needed a person or an agent to start each pair after the previous one was published. On 2 December 2026 the author asked for runs that continue while nobody is available. A hand-written chain on lab1 was the stopgap, but it lived outside git, and it failed when pair 1 was refused (item 37).
+- **Fix.** `run_comparison.sh` with `COMPARISON_GPUS` takes an even number of distinct backbones and runs them two at a time into the same root. A pair starts only after the one before it has been launched, validated and published. A failed pair stops the launch, and the message names the pair. Each pair's launcher gets `--skip-published`, so re-running the same command skips pairs whose two backbones are both published and resumes at the first one that is not. A pair with only one published backbone is still refused, so no backbone is published twice. One pair keeps the old single `exec` launch.
+- **Status.** Fixed. Canary pair 2 had already been launched by hand when this landed; later multi-pair grids use one launch.
+- **How it was tested.** `tests/unit/test_dual_gpu_comparison.py` has two new tests:
+  - `test_four_backbones_run_as_consecutive_pairs_and_a_failed_pair_stops_the_rest` runs the shell script with a stand-in launcher. It checks the pair order and the resume flag, that a failure in pair 1 leaves pair 2 unstarted with the exit status passed on, that one pair is launched as before, and that odd or repeated alias lists are refused.
+  - `test_a_multi_pair_relaunch_skips_published_pairs_but_never_republishes_one_backbone` covers the skip rule.
+
+  Both fail on the previous code. Full suite: 615 passed.

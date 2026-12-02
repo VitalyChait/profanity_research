@@ -386,3 +386,100 @@ def test_the_publish_rosters_match_the_arms_run_comparison_writes(monkeypatch):
 
     assert sorted(labels("v4dev")) == sorted(pc.expected_arms("v4dev"))
     assert sorted(labels("trainseed")) == sorted(pc.TRAINSEED_ARMS)
+
+
+def _pair_runner(tmp_path: Path):
+    """run_comparison.sh with a stand-in launcher that records each launch and fails for FAIL_MODEL."""
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    for name in ("run_comparison.sh", "env_sandbox.sh"):
+        shutil.copy2(REPO_ROOT / "scripts" / name, scripts_dir / name)
+    (scripts_dir / "launch_comparison.py").write_text(
+        """import json, os, sys
+argv = sys.argv[1:]
+models = [argv[i + 1] for i, a in enumerate(argv) if a == "--worker"]
+with open(os.environ["LAUNCH_LOG"], "a") as log:
+    log.write(json.dumps({"models": models, "skip": "--skip-published" in argv}) + "\\n")
+sys.exit(7 if os.environ.get("FAIL_MODEL") in models else 0)
+"""
+    )
+    nvidia_smi = tmp_path / "nvidia-smi"
+    nvidia_smi.write_text('#!/usr/bin/env bash\n[[ "$1" == -i ]] && echo "GPU-a$2"\n')
+    nvidia_smi.chmod(0o755)
+    log = tmp_path / "launches.jsonl"
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("COMPARISON_TAG", "SLURM_JOB_ID", "CUDA_VISIBLE_DEVICES")
+    }
+    env.update(
+        PATH=f"{tmp_path}:{os.environ['PATH']}",
+        PYTHON=sys.executable,
+        DRY_RUN="0",
+        COMPARISON_GPUS="0,1",
+        COMPARISON_TAG="pairs",
+        LAUNCH_LOG=str(log),
+    )
+
+    def run(models: list[str], **extra: str):
+        log.unlink(missing_ok=True)
+        res = subprocess.run(
+            ["bash", str(scripts_dir / "run_comparison.sh"), "v4dev", "gpu_lab1", *models],
+            env={**env, **extra},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        launches = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        return res, launches
+
+    return run
+
+
+def test_four_backbones_run_as_consecutive_pairs_and_a_failed_pair_stops_the_rest(tmp_path):
+    """Unattended four-backbone runs (2 December 2026): one launch, pairs in order, stop at the first failure."""
+    run = _pair_runner(tmp_path)
+    four = ["qwen25_15b", "llama32_1b", "qwen25_7b", "llama31_8b"]
+
+    res, launches = run(four)
+    assert res.returncode == 0, res.stderr
+    assert launches == [
+        {"models": four[:2], "skip": True},
+        {"models": four[2:], "skip": True},
+    ]
+    assert "pair 2/2: qwen25_7b llama31_8b" in res.stdout and "DONE stage=v4dev pairs=2" in res.stdout
+
+    res, launches = run(four, FAIL_MODEL="qwen25_15b")
+    assert res.returncode == 7 and launches == [{"models": four[:2], "skip": True}]
+    assert "pair 1/2 (qwen25_15b, llama32_1b) failed with exit 7; later pairs were not started" in res.stderr
+
+    # One pair keeps the single launch, without the resume flag.
+    res, launches = run(four[:2])
+    assert res.returncode == 0 and launches == [{"models": four[:2], "skip": False}]
+
+    for bad in (four[:3], [four[0], four[1], four[0], four[2]]):
+        res, launches = run(bad)
+        assert res.returncode == 2 and not launches and "even number" in res.stderr
+
+
+def test_a_multi_pair_relaunch_skips_published_pairs_but_never_republishes_one_backbone(tmp_path):
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    import launch_comparison
+    from publish_comparison import publish
+
+    root = tmp_path / "results" / "method_comparison_test_v9"
+    for model in ("qwen25_15b", "llama32_1b"):
+        _write_scored_block(root, model)
+    publish(root, "test", ["qwen25_15b", "llama32_1b"])
+    pair = [SimpleNamespace(model=m) for m in ("qwen25_15b", "llama32_1b")]
+    resume = SimpleNamespace(out=root, stage="test", phase="main", skip_published=True)
+    assert launch_comparison._check_not_published(resume, pair) is True
+    nxt = [SimpleNamespace(model=m) for m in ("qwen25_7b", "llama31_8b")]
+    assert launch_comparison._check_not_published(resume, nxt) is False
+    # A pair with one published backbone is still refused, with or without the flag.
+    mixed = [SimpleNamespace(model="qwen25_15b"), SimpleNamespace(model="qwen25_7b")]
+    with pytest.raises(RuntimeError, match="already published"):
+        launch_comparison._check_not_published(resume, mixed)
+    with pytest.raises(RuntimeError, match="already published"):
+        launch_comparison._check_not_published(SimpleNamespace(out=root, stage="test", phase="main"), pair)

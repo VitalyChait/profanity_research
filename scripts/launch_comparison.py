@@ -246,17 +246,24 @@ def _run_workers(args, workers, leases, digest: str) -> bool:
     return succeeded
 
 
-def _check_not_published(args: argparse.Namespace, workers: list[Worker]) -> None:
-    """A root may grow pair by pair (six backbones on two GPUs), but a backbone is published only once."""
+def _check_not_published(args: argparse.Namespace, workers: list[Worker]) -> bool:
+    """A root may grow pair by pair (six backbones on two GPUs), but a backbone is published only once.
+
+    Returns True when ``--skip-published`` is set and both backbones of the pair are already published, so a
+    multi-pair launch that is re-run resumes at its first unpublished pair."""
     experiment = "main_grid" if args.phase == "main" else args.phase  # as _verify_inputs resolves it
     published_dir = args.out / "runs" / experiment
     if not published_dir.exists():
-        return
+        return False
     admitted, _ = load_shards(published_dir)
     done = {str((sh.manifest or {}).get("identity", {}).get("generator")) for sh in admitted}
-    clash = sorted(done & {w.model for w in workers})
+    models = {w.model for w in workers}
+    if getattr(args, "skip_published", False) and models <= done:
+        return True
+    clash = sorted(done & models)
     if clash:
         raise RuntimeError(f"{clash} already published under {published_dir}. Pick a new COMPARISON_TAG.")
+    return False
 
 
 def launch(args: argparse.Namespace) -> None:
@@ -267,7 +274,9 @@ def launch(args: argparse.Namespace) -> None:
             fcntl.flock(launch_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise RuntimeError(f"Another comparison is launching in {args.out}.") from exc
-        _check_not_published(args, workers)
+        if _check_not_published(args, workers):
+            print(f"[run_comparison] {[w.model for w in workers]} already published; skipped.")
+            return
         (args.out / "workers").mkdir(exist_ok=True)
         with reserve_gpu_runs([{w.index} for w in workers], phase=f"comparison:{args.stage}") as leases:
             _verify_gpus(workers, args.profile)
@@ -295,6 +304,11 @@ def main() -> None:
     parser.add_argument("profile")
     parser.add_argument("--override", action="append", default=[])
     parser.add_argument("--worker", action="append", nargs=4, required=True)
+    parser.add_argument(
+        "--skip-published",
+        action="store_true",
+        help="return without running when both backbones are already published (multi-pair resume)",
+    )
     args = parser.parse_args()
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, _interrupt)
