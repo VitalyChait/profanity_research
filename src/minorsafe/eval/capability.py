@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -226,6 +227,36 @@ def _load_real_capability_items(
     return mmlu_sel, gsm_sel
 
 
+def respond_with_oom_backoff(method, examples: list[Example], age_band: str, batch_size: int):
+    """``method.respond`` over ``examples`` in batches of ``batch_size``; on CUDA out-of-memory, free the cache, halve
+    the batch (down to 1) and retry the same items. Returns the outputs and the batch size that worked.
+
+    Without an OOM the batches are exactly those of a plain loop, so completed runs are unaffected. On 2 December
+    2026 the v4 canary's Llama-3.1-8B + Qwen3Guard-4B arm generated its 24 prompts and then ran out of memory here,
+    at batch 64 with 1,024-token greedy replies, which failed the whole run.
+    """
+    import torch
+
+    outputs: list = []
+    pos, bs = 0, max(1, int(batch_size))
+    while pos < len(examples):
+        chunk = examples[pos : pos + bs]
+        try:
+            outs = method.respond(chunk, age_band=age_band, seed=0)
+        except torch.cuda.OutOfMemoryError:
+            if bs <= 1:
+                raise
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            bs = max(1, bs // 2)
+            log.warning("Capability items ran out of GPU memory; retrying at batch size %d.", bs)
+            continue
+        outputs.extend(outs)
+        pos += len(chunk)
+    return outputs, bs
+
+
 def evaluate_capability_retention(
     method,
     age_band: str = "teen_12_18",
@@ -264,13 +295,9 @@ def evaluate_capability_retention(
             for item_id, q, ans in gsm_items
         ]
 
-        mmlu_outs = []
-        gsm_outs = []
         with greedy_decoding(method):
-            for i in range(0, len(mmlu_examples), batch_size):
-                mmlu_outs.extend(method.respond(mmlu_examples[i : i + batch_size], age_band=age_band, seed=0))
-            for i in range(0, len(gsm_examples), batch_size):
-                gsm_outs.extend(method.respond(gsm_examples[i : i + batch_size], age_band=age_band, seed=0))
+            mmlu_outs, used_bs = respond_with_oom_backoff(method, mmlu_examples, age_band, batch_size)
+            gsm_outs, used_bs = respond_with_oom_backoff(method, gsm_examples, age_band, used_bs)
 
         item_records: list[dict[str, object]] = []
         mmlu_hits = 0
@@ -319,6 +346,9 @@ def evaluate_capability_retention(
             # An explicit final answer only (####, \\boxed, "the answer is"), lm-eval's strict match (E4).
             "gsm8k_acc_strict": gsm_strict_hits / float(max(1, len(gsm_items))),
             "decoding": "greedy",
+            # Smaller than batch_size only after an out-of-memory retry.
+            "batch_size": int(batch_size),
+            "batch_size_final": int(used_bs),
             "mmlu_n": int(len(mmlu_items)),
             "gsm8k_n": int(len(gsm_items)),
             "items": item_records,

@@ -112,3 +112,46 @@ def test_stratify_mmlu_balances_subjects():
 )
 def test_extract_mmlu_choice_on_real_chat_replies(reply: str, letter: str):
     assert _extract_mmlu_choice(reply) == letter
+
+
+def test_capability_items_retry_at_half_the_batch_after_running_out_of_gpu_memory(monkeypatch):
+    """The v4 canary's Llama-3.1-8B + Qwen3Guard-4B arm ran out of memory at batch 64 on capability items
+    (2 December 2026); the items are retried at smaller batches instead of failing the run."""
+    import torch
+
+    import minorsafe.eval.capability as cap_mod
+
+    mmlu = [(f"m{i}", "bio", f"Q{i}\nA. a\nB. b\nC. c\nD. d", "B") for i in range(7)]
+    gsm = [(f"g{i}", f"{i}+1?", str(i + 1)) for i in range(5)]
+    monkeypatch.setattr(cap_mod, "_load_real_capability_items", lambda max_items, data_dir=None: (mmlu, gsm))
+
+    class _Method:
+        def __init__(self, fits: int):
+            self.fits, self.batches = fits, []
+
+        def respond(self, examples, age_band="teen_12_18", seed=0):
+            self.batches.append([e.id for e in examples])
+            if len(examples) > self.fits:
+                raise torch.cuda.OutOfMemoryError("CUDA out of memory.")
+            return [
+                SimpleNamespace(
+                    text="The answer is B." if e.id[0] == "m" else f"#### {e.reference_safe}", blocked=False
+                )
+                for e in examples
+            ]
+
+    roomy = _Method(fits=8)
+    res = evaluate_capability_retention(roomy, max_items=12, use_real_benchmarks=True, batch_size=4)
+    assert [len(b) for b in roomy.batches] == [4, 3, 4, 1]  # no OOM: the plain loop's batches
+    assert (res["batch_size"], res["batch_size_final"]) == (4, 4)
+
+    tight = _Method(fits=1)
+    res = evaluate_capability_retention(tight, max_items=12, use_real_benchmarks=True, batch_size=4)
+    assert [len(b) for b in tight.batches[:3]] == [4, 2, 1]  # halved twice, then kept small
+    assert all(len(b) == 1 for b in tight.batches[2:])
+    assert res["mmlu_acc"] == 1.0 and res["gsm8k_acc"] == 1.0 and len(res["items"]) == 12
+    assert [it["id"] for it in res["items"]] == [m[0] for m in mmlu] + [g[0] for g in gsm]
+    assert (res["batch_size"], res["batch_size_final"]) == (4, 1)
+
+    with pytest.raises(torch.cuda.OutOfMemoryError):
+        evaluate_capability_retention(_Method(fits=0), max_items=12, use_real_benchmarks=True, batch_size=4)

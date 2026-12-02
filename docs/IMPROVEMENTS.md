@@ -419,3 +419,15 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - `test_a_multi_pair_relaunch_skips_published_pairs_but_never_republishes_one_backbone` covers the skip rule.
 
   Both fail on the previous code. Full suite: 615 passed.
+
+### 39. Capability items had no out-of-memory backoff, so one large arm failed its whole run
+
+- **Problem.** In the canary's pair 2 on 2 December 2026, Llama-3.1-8B's Prompt+QG-FB arm generated its 24 prompts (28 GB peak). Then the capability evaluation (100 tinyMMLU and 100 tinyGSM8K items) ran out of memory on the 48 GB card: "Tried to allocate 1012.00 MiB". It runs the arm's generator and Qwen3Guard-4B at the main loop's batch size (64), greedily, and v4 replies may run to 1,024 tokens. The main generation loop halves its batch on OOM, but the capability loop called `method.respond` directly, so the worker failed and its last three arms never ran. Qwen2.5-7B, whose KV cache per token is about 2.3 times smaller (4 KV heads against Llama's 8), fit.
+- **Fix.** `respond_with_oom_backoff` in `eval/capability.py` frees the CUDA cache after an out-of-memory error, halves the batch (down to 1) and retries the same items, keeping the smaller batch afterwards. Without an OOM, the batches are exactly those of the old loop, so completed runs are unaffected. `capability.json` now records `batch_size` and `batch_size_final`.
+- **Status.** Fixed. Pair 2 resumes from the failed arm (see the progress log).
+- **How it was tested.** `test_capability_items_retry_at_half_the_batch_after_running_out_of_gpu_memory` in `tests/unit/test_capability_m9.py` uses a stand-in arm that fails above a given batch size. It checks three things:
+  - without an OOM, the batches are the old loop's;
+  - after one, the items are retried at half the batch until they fit, all 12 are scored once and in order, and the final batch size is recorded;
+  - an OOM at batch size 1 is still raised.
+
+  The test fails on the previous code. Full suite: 616 passed.
