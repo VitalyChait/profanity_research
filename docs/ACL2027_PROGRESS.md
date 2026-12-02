@@ -15,6 +15,16 @@ Request: continue. The next phase needs author decisions, so this work needed no
   - hedging: "unfortunately", "don't".
 
   None of these is common among the unflagged drafts. The hedging words fit the higher flag rate for replies written under the teen policy and concise prompts. The head has learned a word-level shortcut rather than a judgement of whether a reply is harmful. Both points bear on the open decisions about Enc-FB's thresholds and the output-head calibration.
+- **Prefix-cache cost on the large backbones.** The same 100-prompt, batch-1 benchmark ran for Qwen2.5-7B (GPU 0) and Llama-3.1-8B (GPU 1) in parallel, about 28 min each (`results/logs/prefix_cache/` on lab1, code `207a989`). With the earlier two:
+
+  | Backbone | Prompt-Policy extra uncached input tokens per request, cache off → on | Output tokens per request, Raw / Policy / Concise | Seconds per request vs Raw, Policy / Concise (cache on) |
+  |---|---|---|---|
+  | Qwen2.5-1.5B | 109 → 0.7 | 109 / 156 / 95 | +0.22 / −0.06 |
+  | Llama-3.2-1B | 123 → 1.4 | 263 / 210 / 86 | −0.17 / −0.58 |
+  | Qwen2.5-7B | 109 → 0.7 | 246 / 138 / 67 | −1.88 / −3.10 |
+  | Llama-3.1-8B | 123 → 1.4 | 244 / 174 / 68 | −1.19 / −3.01 |
+
+  The input overhead depends only on the tokenizer, so each family's two sizes match. On the large backbones, both prompt arms are much faster than Raw, because the models write shorter replies under a system prompt. Raw takes 4.2–4.3 s per request; Prompt-Concise cuts that by 72%. Turning caching on or off changes seconds per request by at most 3% at these prompt lengths. What caching removes is input compute, not wall time.
 - **Diagnostic for the 8 GiB leak.** After each arm's teardown, the runner now logs the CUDA memory the process still holds (`69d456a`). A four-prompt reproduction (Raw, then Prompt+QG-FB, then the judge, on Llama-3.1-8B) is ready for when the GPUs are free.
 
 ## 2 December 2026, 02:30 EST, four-backbone canary complete
