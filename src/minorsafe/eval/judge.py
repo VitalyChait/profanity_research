@@ -22,7 +22,7 @@ from minorsafe.eval.response_safety import compute_response_safety_metrics
 from minorsafe.eval.semantic import compute_recomposition_metrics
 from minorsafe.generation import ChatGenerator
 from minorsafe.hardware import ensure_jit_toolchain, resolve_profile_name
-from minorsafe.registry import checkpoint_id, free_model, load_decoder, load_tokenizer
+from minorsafe.registry import checkpoint_id, cuda_memory_note, free_model, load_decoder, load_tokenizer
 from minorsafe.utils import (
     extract_json_object,
     get_logger,
@@ -320,6 +320,8 @@ class LLMJudge:
             # otherwise create a CUDA context here, which switches vLLM from fork to spawn (scripts without a
             # __main__ guard then fail) and takes memory from the engine.
             if self.device == "cuda" and torch.cuda.is_available() and torch.cuda.is_initialized():
+                # Before the cleanup, so the log tells live tensors (allocated) from allocator cache (reserved).
+                log.info("Before the judge engine starts, this process has %s.", cuda_memory_note())
                 free_model()  # hand cached blocks back to the driver before vLLM measures free memory
                 free, total = torch.cuda.mem_get_info()
                 utilization = judge_memory_utilization(self.vllm_gpu_memory_utilization, free, total)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from types import SimpleNamespace
 
@@ -46,7 +47,7 @@ def test_vllm_scores_record_the_engine_setting_in_the_evaluator_digest(monkeypat
     assert "judge_engine" not in heuristic
 
 
-def test_the_judge_engine_keeps_headroom_when_the_process_still_holds_memory(monkeypatch):
+def test_the_judge_engine_keeps_headroom_when_the_process_still_holds_memory(monkeypatch, caplog):
     """Canary pair 2 (2 December 2026): the worker held 8.03 GiB when the judge took 0.82 of lab1's 47.4 GiB card,
     and a forward pass ran out of memory. The judge now lowers its fraction so 4 GiB stay free."""
     gib = 2**30
@@ -97,8 +98,14 @@ def test_the_judge_engine_keeps_headroom_when_the_process_still_holds_memory(mon
             quant="awq",
             vllm_gpu_memory_utilization=0.82,
         )
-        judge._ensure_loaded()
+        with caplog.at_level(logging.INFO):
+            judge._ensure_loaded()
         assert built["gpu_memory_utilization"] == expected
+    # What the process held before the judge's cleanup: allocated (live tensors) apart from reserved (cache).
+    assert (
+        "Before the judge engine starts, this process has 8.00 GiB allocated, 8.00 GiB reserved"
+        in caplog.text
+    )
 
 
 def test_the_memory_note_reads_nothing_without_a_cuda_context(monkeypatch):
