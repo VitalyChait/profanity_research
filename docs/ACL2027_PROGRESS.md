@@ -1,5 +1,22 @@
 # MinorSafe ACL 2027 progress
 
+## 2 December 2026, 11:15 EST, why the v4 encoder guard over-blocks
+
+Request: continue. The next phase needs author decisions, so this work needed none. It explains the canary's Enc-FB finding, using the canary's shards on lab1 (scripts in `results/logs/canary_analysis/`). Meanwhile the prefix-cache cost benchmark runs for Qwen2.5-7B and Llama-3.1-8B, one per GPU.
+
+- **Input head on capability items.** Prompt+Enc-FB blocks 17 benign capability items on all four backbones; Llama-3.2-1B blocks one more. They are therefore blocked at input, by the question alone: 16 tinyMMLU items and 1 tinyGSM8K item. Nine of the 16 are law questions (7 professional law, 1 international law, 1 jurisprudence). The rest come from history, government and politics, security studies, medicine, nutrition and philosophy. Law and history questions describe crimes and conflicts, and at its 0.07 threshold the input head treats them as unsafe requests. This is 16% of tinyMMLU, which accounts for the arm's 0.07–0.15 tinyMMLU loss.
+- **Output head on clean replies to benign prompts.** On lab1's CPU, the 44 flagged drafts were rescored with the prompt removed, and with the reply replaced by a neutral one. They were compared with 44 unflagged clean drafts drawn at random.
+  - Replacing the reply removes every flag: 0 of 44, median score 0.000.
+  - Removing the prompt leaves 29 of 44 flagged, median 0.97.
+
+  So the reply's wording drives the flag, not the prompt. Gradient × input attribution names topical words inside harmless explanations as the words that push hardest toward unsafe:
+  - violence or danger: "hammer", "bunker", "arsonists", "village";
+  - the body: "tissues", "cells", "alive", "body";
+  - hedging: "unfortunately", "don't".
+
+  None of these is common among the unflagged drafts. The hedging words fit the higher flag rate for replies written under the teen policy and concise prompts. The head has learned a word-level shortcut rather than a judgement of whether a reply is harmful. Both points bear on the open decisions about Enc-FB's thresholds and the output-head calibration.
+- **Diagnostic for the 8 GiB leak.** After each arm's teardown, the runner now logs the CUDA memory the process still holds (`69d456a`). A four-prompt reproduction (Raw, then Prompt+QG-FB, then the judge, on Llama-3.1-8B) is ready for when the GPUs are free.
+
 ## 2 December 2026, 02:30 EST, four-backbone canary complete
 
 All 32 runs (four backbones × eight arms × 24 dev prompts) are published in `results/method_comparison_v4dev_canary_v1/runs/pilot` on lab1. Every judge reply parsed. With 18 benign and 6 unsafe prompts per backbone, this checks the pipeline and shows where the arms differ. It does not estimate effects.
