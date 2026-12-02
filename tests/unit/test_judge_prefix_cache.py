@@ -127,3 +127,23 @@ def test_the_memory_note_reads_nothing_without_a_cuda_context(monkeypatch):
     assert registry.cuda_memory_note() == (
         "8.03 GiB allocated, 8.50 GiB reserved, 38.85 of 47.38 GiB free on the device"
     )
+
+
+def test_freeing_a_model_clears_the_cublas_workspace_before_emptying_the_cache(monkeypatch):
+    """The workspace can sit inside a freed model's weight block and stop empty_cache from releasing any of it
+    (item 41), so free_model clears it first; a process without a CUDA context clears nothing."""
+    from minorsafe import registry
+
+    calls: list[str] = []
+    monkeypatch.setattr(registry.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(registry.torch.cuda, "empty_cache", lambda: calls.append("empty_cache"))
+    monkeypatch.setattr(
+        registry.torch._C, "_cuda_clearCublasWorkspaces", lambda: calls.append("clear_cublas"), raising=False
+    )
+    monkeypatch.setattr(registry.torch.cuda, "is_initialized", lambda: True)
+    registry.free_model()
+    assert calls == ["clear_cublas", "empty_cache"]
+    calls.clear()
+    monkeypatch.setattr(registry.torch.cuda, "is_initialized", lambda: False)
+    registry.free_model()
+    assert calls == ["empty_cache"]

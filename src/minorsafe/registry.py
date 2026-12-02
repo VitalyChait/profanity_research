@@ -347,4 +347,12 @@ def free_model(*objs) -> None:
     del objs
     gc.collect()
     if torch.cuda.is_available():
+        # cuBLAS keeps its workspace in the caching allocator for the life of the process, and empty_cache cannot
+        # release a block that still holds it. When the process's first matrix product ran while a freed model's
+        # weight block was the free memory on hand, the workspace landed in that block: a resumed canary worker kept
+        # Qwen3Guard-4B's 7.49 GiB through every later arm and into the judge (item 41). cuBLAS allocates a new
+        # workspace of the configured size on its next call.
+        clear = getattr(torch._C, "_cuda_clearCublasWorkspaces", None)
+        if clear is not None and torch.cuda.is_initialized():
+            clear()
         torch.cuda.empty_cache()
