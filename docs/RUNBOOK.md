@@ -203,8 +203,9 @@ export REMOTE_DIR=/home/vitaly/profanity_research_v3
 COMPARISON_TAG="smoke_$(date +%Y%m%d_%H%M%S)" REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh --host lab1 run comparison_v4dev_qwen25_15b gpu_lab1 --detach
 # Re-score saved shards on lab2 with the gpt-oss-120b judge (gpu_gb10 profile), as a separate score version:
 .venv/bin/minorsafe eval --experiment main_grid --hardware gpu_gb10 --runs <root>/runs
-# What a system prompt costs with and without vLLM prefix caching (100 dev prompts, batch 1):
-.venv/bin/python scripts/bench_prefix_cache_cost.py --model qwen25_15b --n 100 --out results/logs/prefix_cache/qwen25_15b.json
+# What a system prompt costs with and without vLLM prefix caching (100 dev prompts, batch 1). Offline mode keeps vLLM
+# from asking the Hub for gated models (Llama returned 401 without it); results/logs/prefix_cache/run.sh on lab1 has the full env:
+HF_HUB_OFFLINE=1 CUDA_DEVICE_ORDER=PCI_BUS_ID .venv/bin/python scripts/bench_prefix_cache_cost.py --model qwen25_15b --n 100 --out results/logs/prefix_cache/qwen25_15b.json
 # Split-licence release, then the rebuild check. XSTest is gated, so stage the Hub token for exec:
 STAGE_HF_TOKEN=1 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh exec '.venv/bin/python scripts/export_release_v4.py --out results/release_v4_draft'
 STAGE_HF_TOKEN=1 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh exec '.venv/bin/python -m minorsafe.release rebuild --refs results/release_v4_draft/public --out results/release_v4_rebuilt'
@@ -234,7 +235,7 @@ The 60 Slice C native prompts are new (roadmap amendment, 1 December 2026), so t
 ```bash
 D=results/acl2027/v4_slice_c_native_draft01
 umask 077
-# On each host, over every corpus build and result root it holds; lab2 also has ~/minorsafe_archive:
+# On each host, over every corpus build, term-set build and result root it holds (lab2: its checkout's data/ and ~/minorsafe_archive):
 PYTHONPATH=src .venv/bin/python scripts/prepare_v4_native_review.py history \
     --corpus data/processed --results results > "$D/private/history_<host>.json"
 # On the workstation:

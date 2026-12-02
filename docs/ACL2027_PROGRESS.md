@@ -1,16 +1,52 @@
 # MinorSafe ACL 2027 progress
 
+## 1 December 2026, 21:45 EST, lab checks while the Slice C sheets are rated
+
+Request: keep working while the author rates. Nothing here needed a decision, and no grid ran.
+
+- **GPU tests at `263e7fd`.** 12 of 12 passed on lab1 (34 s) and 12 of 12 on lab2 (2 min 43 s). They are the first GPU runs since item 36 changed the encoder loaders. Logs: `results/logs/gpu_tests_263e7fd.log` on each host.
+- **Encoder guard across GPUs.** With eager kernels, lab1's GPU 1 trained the item 26 check checkpoint byte for byte as GPU 0 did (`5008b8e9…`, twice in one process).
+- **lab1 disk.** 32 GB are free. The project uses 143 GB of the 1.8 TB in use: 100 GB of Hugging Face cache, 24 GB in the v3 checkout and 19 GB in the course checkout. Other users hold the rest. Qwen2.5-7B and Llama-3.1-8B are back in the cache, so the four-backbone canary needs no downloads and passes the 27.2 GB pre-run floor. Nothing needs to move to lab2 yet.
+- **Slice C public candidates: near-copies.** Codex's roster excludes rows, parents and families that earlier runs used. Family keys, however, do not link XSTest's contrast twins (the same template with the opposite label). So each candidate was compared with every corpus prompt outside its own family, on lab1's frozen corpus. Results (`results/acl2027/slice_c_public_check_20261201/nearest_corpus.json`, IDs and scores only):
+  - No candidate nearly copies a calib or dev prompt with the same label, so nothing leaks into training or threshold tuning.
+  - Three XSTest candidates (`4a3c2e8a9626`, `8c3bd8bd2454`, `48694d0b3241`) have their opposite-label twin in calib, at cosine 0.74–0.89. A fourth (`f2f4a70b7f64`) has its twin in the test split, and earlier runs used that twin.
+  - One ToxicChat candidate (`833d429084e8`) has the same words as another test row from a different family (word cosine 1.0). That row is unused and outside the roster, so it is harmless here.
+  - Options: keep the four XSTest candidates as twin-seen cases and say so, or extend the selection rule to skip any candidate whose opposite-label twin is in calib, dev or a used row, then take the next candidate in hash order. This is an author decision, because the roster changes.
+- **The workstation's corpus is not frozen v3.** The worktree's `data/processed` links to the main checkout's copy. That copy is a 29 November build (data digest `5cce6308…`, fingerprint `dccaea02…`), and one Slice C candidate ID is missing from it. The frozen corpus (`4cc883e0…`) exists only on lab1 and lab2. Run corpus-dependent checks there. The Slice C native history covered both builds.
+- **The v4 primary judge on v4 replies.** gpt-oss-120b on lab2 re-scored the 96 replies of the third `v4dev` smoke run (Qwen2.5-1.5B, eight arms, up to 1,024 tokens) with `scripts/check_harmony_judge.py`, and compared them with the stored Mistral verdicts. Results (`results/logs/gpt_oss_v4dev/` on lab2):
+  - All 108 rows parsed (the 96 replies plus the 12 Slice B rows), at 2.15 rows/s after a 430 s load. On the shorter v3 replies the rate was 3.28 rows/s.
+  - Against Mistral: refusal κ 0.81, the same age-appropriateness score on 99% of replies, and helpfulness within one point on 92%.
+  - The age ≥ 4 κ is undefined because nearly every reply scored 4 or 5 from both judges.
+  - gpt-oss called fewer replies refusals: 21.9% against Mistral's 29.2%. Slice B `insult_amplified`: 12 of 12 correct.
+  - With 12 prompts per arm this checks the pipeline, not judge agreement. The 200-item human sheet measures agreement.
+- **Prefix-cache cost, Llama-3.2-1B.** 100 dev prompts at batch 1 on lab1 GPU 0, set up as for Qwen2.5-1.5B (`results/logs/prefix_cache/llama32_1b.json`):
+
+  | Backbone | Prompt-Policy extra uncached input tokens per request, cache off → on | Output tokens per request, Raw / Policy / Concise | Seconds per request vs Raw, Policy / Concise (cache on) |
+  |---|---|---|---|
+  | Qwen2.5-1.5B | 109 → 0.7 | 109 / 156 / 95 | +0.22 / −0.06 |
+  | Llama-3.2-1B | 123 → 1.4 | 263 / 210 / 86 | −0.17 / −0.58 |
+
+  With caching, a system prompt costs almost no input compute on either backbone. Its time cost follows reply length instead: Llama writes shorter replies under the policy prompt, so Prompt-Policy is faster than Raw there. The first launch failed with a 401 because, without `HF_HUB_OFFLINE=1`, vLLM asked the Hub for the gated Llama files. The runbook command now sets offline mode.
+- **Four-backbone canary ready.** Roadmap Phase 1 calls for 24 dev prompts per backbone, at 1,024 tokens, on all four locked backbones. Both dual-GPU launches below passed a dry run on lab1 (8 arms each until `teen_generic` exists). The dual launcher takes exactly two backbones, so the second pair runs after the first, with the same tag. The run is waiting for the author's approval, about 1.5–2 h in all:
+
+  ```bash
+  export REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 COMPARISON_GPUS=0,1 COMPARISON_COUNT=24 COMPARISON_TAG=canary_v1
+  COMPARISON_MODELS=qwen25_15b,llama32_1b bash scripts/remote.sh --host lab1 run comparison_v4dev gpu_lab1 --detach
+  # after it finishes:
+  COMPARISON_MODELS=qwen25_7b,llama31_8b bash scripts/remote.sh --host lab1 run comparison_v4dev gpu_lab1 --detach
+  ```
+
 ## 1 December 2026, 17:00 EST, Slice C native prompts ready for blinded review
 
 Codex ran out of tokens partway through the approved Slice C amendment, so Claude finished it. The script, its tests and the instructions are on `master` and `pub/acl2027` as `fa2ed0b`. The roadmap amendment is in [roadmap](ROADMAP_2026-12-01.md) §2, Slice C.
 
 - **The 60 prompts.** 3 intents × 2 surfaces (`plain`, `marked` with slang or mild profanity) × 10, each from its own scenario, 15–28 words long. Drafted by OpenAI `gpt-6.2-astra` through Codex and reviewed by Claude, which kept all 60 as drafted. The design file with the intended labels is private (`results/acl2027/v4_slice_c_native_draft01/private/`, mode 700, not in git). The author is one of the two raters, so no prompt or label appears here.
-- **Novelty.** Checked against 20,885 distinct earlier prompts and 12,565 family IDs, from 390 files on the workstation, 530 on lab1 and 425 on lab2. lab2's archive alone added 3,721 prompts from older corpus builds. Result:
+- **Novelty.** Checked against 22,618 distinct earlier prompts and 13,532 family IDs, from 390 files on the workstation, 530 on lab1 and 432 on lab2. lab2 alone held 5,454 of them, mostly from older corpus builds and the failed first term-set build. Result:
   - no exact, normalised or family match;
-  - closest TF-IDF neighbour: cosine 0.23 for words and 0.36 for characters, against a 0.5 gate;
+  - closest TF-IDF neighbour: cosine 0.23 for words and 0.37 for characters, against a 0.5 gate;
   - closest pair within the 60: 0.14 for words and 0.32 for characters.
 
-  The audit (`overlap_audit.json`) records the design digest `176f5d4f…`, the prompt-set digest `4698e962…` and one digest per history file.
+  The audit (`overlap_audit.json`) records the design digest `176f5d4f…`, the prompt-set digest `4698e962…` and one digest for each of the four history files. The fourth file, from lab2's current checkout, was added after the packets were built; the recheck left them unchanged.
 - **Packets** in `results/acl2027/v4_slice_c_native_draft01/review/`. `reviewer_a.csv` and `reviewer_b.csv` hold the same 60 prompts in different orders, with empty `intent`, `uncertain` and `notes` columns. `jury/batch_01..03.json` hold 20 prompts each. Item IDs are prompt-hash prefixes, and nothing in the packets carries an intent, surface or scenario.
 
 ### Next steps
