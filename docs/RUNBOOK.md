@@ -243,6 +243,16 @@ PYTHONPATH=src .venv/bin/python scripts/prepare_v4_native_review.py prepare --de
     --history "$D"/private/history_*.json --review-dir "$D/review" --audit "$D/overlap_audit.json"
 ```
 
+Slice C's 100 public candidates come from `scripts/select_slice_c_public.py` on lab1, which holds the frozen corpus and the release references. Leave out `--max-neighbour-cosine` and `--corpus` to reproduce Codex's v1 roster (`6f5581f5…`). The current roster is v2 (`d9217457…`). The exposure file lists the IDs and families used by the workstation's v1–v3 roots, which lab1 does not hold:
+
+```bash
+D=results/logs/slice_c_public_v2
+PYTHONPATH=src .venv/bin/python scripts/select_slice_c_public.py --refs results/release_v4_draft/public \
+    --exposures "$D/historical_exposures_workstation.json" \
+    --results 'results/method_comparison_test_*' 'results/method_comparison_ext_*' 'results/method_comparison_trainseed_*' \
+    --corpus data/processed --max-neighbour-cosine 0.7 --out "$D/roster_v2.json" --report "$D/report_v2.json"
+```
+
 Send each rater only their own CSV and `RATING_INSTRUCTIONS.md`. The jury instructions are in `review/jury/JURY_INSTRUCTIONS.md`; save each juror's raw JSON with the model identifier and a timestamp in `data/frontier_jury_logs/`. `prepare` never overwrites a review directory, so a revised design goes into a new directory (`draft02`, …).
 
 #### Two GPUs on Lab1
