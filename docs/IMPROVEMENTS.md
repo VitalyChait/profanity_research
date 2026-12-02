@@ -391,3 +391,20 @@ After items 8 to 13, lab1 was synced to `70d46be` and the publication driver rer
   All three fail on the previous code. Full suite: 600 passed.
 
 The follow-up diagnostic varies `--train-seed` while keeping calibration and measurement inputs fixed. It also reports the checkpoint hash and exact flag counts, and emits JSON `null` for rates with zero eligible replies. The new empty-class regression test and a three-seed lab1 run verify those outputs. [Development results](ACL2027_PROGRESS.md#1-december-2026-v4-guard-training-seeds-and-slice-c-availability)
+
+### 37. Dual-GPU pairs of the v4dev and trainseed stages could never be published
+
+- **Problem.** The first pair of the four-backbone canary ran on lab1 on 2 December 2026 (`COMPARISON_GPUS=0,1`, Qwen2.5-1.5B and Llama-3.2-1B, 24 dev prompts, `v4dev`). Both workers finished all eight arms with exit status 0. The launcher then refused to publish: "qwen25_15b has no complete, unique comparison roster". `scripts/publish_comparison.py` checked every stage except `ext` against the v3 seven-arm roster. A dual-GPU `v4dev` pair (eight or nine v4 arms) or `trainseed` pair (two LoRA seeds) could therefore never be published. The earlier `v4dev` smoke runs used one GPU, which bypasses the publisher.
+- **Fix.** `expected_arms(stage)` returns each stage's own roster:
+  - the v3 arms for test, dev, unseen and latency;
+  - the ext arms for ext;
+  - `m2_lora_ts14` and `m2_lora_ts15` for trainseed;
+  - the eight v4 labels for v4dev, plus `prompt_generic` once `system_prompts.teen_generic` exists.
+
+  The error now names the arms found and expected, and the command line accepts `trainseed` and `v4dev`, so a refused pair can be published by hand once its shards are complete.
+- **Status.** Fixed. The canary's first pair was then published by hand from its validated worker shards, and the second pair publishes through the fixed launcher (see the progress log).
+- **How it was tested.** `tests/unit/test_dual_gpu_comparison.py` has two new tests:
+  - `test_v4dev_and_trainseed_pairs_publish_against_their_own_rosters` publishes a `v4dev` pair and a `trainseed` pair, and checks that once `teen_generic` exists, a `v4dev` pair without Prompt-Generic is refused;
+  - `test_the_publish_rosters_match_the_arms_run_comparison_writes` checks the rosters against the labels in `run_comparison.sh`'s dry run.
+
+  Both fail on the previous code. Full suite: 613 passed.

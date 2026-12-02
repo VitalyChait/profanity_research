@@ -311,3 +311,78 @@ def test_unseen_term_blocks_publish_into_main_grid(tmp_path):
     for model in ("qwen25_15b", "llama32_1b"):
         _write_scored_block(root, model)
     assert publish(root, "unseen", ["qwen25_15b", "llama32_1b"]) == root / "runs" / "main_grid"
+
+
+def _write_labelled_block(root: Path, model: str, labels, experiment: str) -> None:
+    """Scored shards for arms identified by label, as run_comparison.sh's trainseed and v4dev stages write them."""
+    for label in labels:
+        run_id = f"{label}__{model}"
+        run_dir = root / "workers" / model / "runs" / experiment / run_id
+        run_dir.mkdir(parents=True)
+        row = dict.fromkeys(
+            shards.ALWAYS_SCORED + shards.ALWAYS_PRESENT + shards.SCORED_IF_NONEMPTY + shards.JUDGE_SCORES, 0
+        )
+        row.update(run_id=run_id, example_id="p1", seed=0, method="m", model=model, quant="bf16", text="Hi")
+        row.update(tok_total=1, e2e_ms=1)
+        frame = pd.DataFrame([row])
+        frame.to_parquet(run_dir / shards.RESPONSES)
+        digest = shards.generation_digest(frame)
+        shards.update_manifest(
+            run_dir,
+            run_id=run_id,
+            identity={"generator": model, "method": "m", "label": label},
+            data_digest="frozen",
+            expected={"n": 1, "keys_digest": shards.keys_digest([("p1", 0)])},
+            generation={"status": "complete", "digest": digest},
+            evaluation={"status": "complete", "input_digest": digest},
+        )
+
+
+def test_v4dev_and_trainseed_pairs_publish_against_their_own_rosters(tmp_path, monkeypatch):
+    """A dual-GPU v4dev canary finished both backbones on 2 December 2026 and was refused: every stage but ext
+    was checked against the v3 roster."""
+    import publish_comparison as pc
+
+    monkeypatch.setattr(pc, "load_prompts", lambda: {"system_prompts": {"teen_12_18": "x"}})
+    root = tmp_path / "method_comparison_v4dev_canary_v1"
+    for model in ("qwen25_15b", "llama32_1b"):
+        _write_labelled_block(root, model, pc.V4DEV_ARMS, "pilot")
+    assert pc.publish(root, "v4dev", ["qwen25_15b", "llama32_1b"]) == root / "runs" / "pilot"
+    admitted, rejected = shards.load_shards(root / "runs" / "pilot")
+    assert not rejected and len(admitted) == 2 * len(pc.V4DEV_ARMS)
+
+    # Once the author's teen_generic prompt exists, a pair without Prompt-Generic is incomplete.
+    monkeypatch.setattr(pc, "load_prompts", lambda: {"system_prompts": {"teen_generic": "x"}})
+    assert pc.expected_arms("v4dev") == set(pc.V4DEV_ARMS) | {"prompt_generic"}
+    other = tmp_path / "other"
+    for model in ("qwen25_7b", "llama31_8b"):
+        _write_labelled_block(other, model, pc.V4DEV_ARMS, "pilot")
+    with pytest.raises(ValueError, match=r"no complete, unique comparison roster.*\(v4dev\).*prompt_generic"):
+        pc.publish(other, "v4dev", ["qwen25_7b", "llama31_8b"])
+
+    seeds = tmp_path / "method_comparison_trainseed_v9"
+    for model in ("qwen25_15b", "llama32_1b"):
+        _write_labelled_block(seeds, model, pc.TRAINSEED_ARMS, "main_grid")
+    assert pc.publish(seeds, "trainseed", ["qwen25_15b", "llama32_1b"]) == seeds / "runs" / "main_grid"
+    assert pc.expected_arms("test") == set(ARM_ORDER) and pc.expected_arms("dev") == set(ARM_ORDER)
+
+
+def test_the_publish_rosters_match_the_arms_run_comparison_writes(monkeypatch):
+    import re
+
+    import publish_comparison as pc
+
+    def labels(stage: str) -> list[str]:
+        res = subprocess.run(
+            ["bash", str(REPO_ROOT / "scripts" / "run_comparison.sh"), stage, "gpu_lab1", "qwen25_15b"],
+            capture_output=True,
+            text=True,
+            check=True,
+            env={**os.environ, "DRY_RUN": "1"},
+            cwd=REPO_ROOT,
+        )
+        (command,) = [line for line in res.stdout.splitlines() if "DRY_RUN:" in line]
+        return re.findall(r"label: (\w+)", command)
+
+    assert sorted(labels("v4dev")) == sorted(pc.expected_arms("v4dev"))
+    assert sorted(labels("trainseed")) == sorted(pc.TRAINSEED_ARMS)

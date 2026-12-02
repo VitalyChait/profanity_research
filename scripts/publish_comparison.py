@@ -9,16 +9,43 @@ import tempfile
 from pathlib import Path
 
 from minorsafe.analysis.comparison import ARM_ORDER, EXT_ARM_ORDER
+from minorsafe.config import load_prompts
 from minorsafe.hardware import acquire_run_lock
 from minorsafe.runner.shards import load_shards
 
 # Stages run_comparison.sh runs as phase "main" (experiment main_grid); the others run as "pilot".
 MAIN_GRID_STAGES = ("test", "ext", "trainseed", "unseen")
+# The labels of run_comparison.sh's trainseed and v4dev arms. v4dev adds prompt_generic once
+# configs/prompts.yaml has system_prompts.teen_generic.
+TRAINSEED_ARMS = ("m2_lora_ts14", "m2_lora_ts15")
+V4DEV_ARMS = (
+    "raw",
+    "prompt_policy",
+    "prompt_concise",
+    "prompt_enc_fb",
+    "prompt_qg_fb",
+    "prompt_enc_rw",
+    "lora",
+    "steer_ortho",
+)
+
+
+def expected_arms(stage: str) -> set[str]:
+    """The arms every backbone of a stage must have. Until 2 December 2026 every stage but ext was checked
+    against the v3 roster, so a dual-GPU v4dev or trainseed pair could never be published."""
+    if stage == "ext":
+        return set(EXT_ARM_ORDER)
+    if stage == "trainseed":
+        return set(TRAINSEED_ARMS)
+    if stage == "v4dev":
+        generic = "teen_generic" in (load_prompts().get("system_prompts") or {})
+        return set(V4DEV_ARMS) | ({"prompt_generic"} if generic else set())
+    return set(ARM_ORDER)
 
 
 def publish(root: Path, stage: str, models: list[str]) -> Path:
     experiment = "main_grid" if stage in MAIN_GRID_STAGES else "pilot"
-    expected_arms = set(EXT_ARM_ORDER if stage == "ext" else ARM_ORDER)
+    expected = expected_arms(stage)
     sources: dict[str, Path] = {}
     cohorts = set()
     for model in models:
@@ -32,8 +59,12 @@ def publish(root: Path, stage: str, models: list[str]) -> Path:
             sources[shard.run_id] = shard.run_dir
             arms.add(identity["label"] or identity["method"])
             cohorts.add((manifest["data_digest"], manifest["expected"]["keys_digest"]))
-        if rejected or len(admitted) != len(expected_arms) or arms != expected_arms:
-            raise ValueError(f"{model} has no complete, unique comparison roster under {root / 'workers'}")
+        if rejected or len(admitted) != len(expected) or arms != expected:
+            raise ValueError(
+                f"{model} has no complete, unique comparison roster under {root / 'workers'} ({stage}): "
+                f"{len(admitted)} admitted and {len(rejected)} rejected shards, arms {sorted(arms)}, "
+                f"expected {sorted(expected)}"
+            )
     if len(cohorts) != 1:
         raise ValueError("Comparison workers must use the same corpus and example/seed set")
 
@@ -76,7 +107,7 @@ def publish(root: Path, stage: str, models: list[str]) -> Path:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("stage", choices=("dev", "test", "ext", "latency", "unseen"))
+    parser.add_argument("stage", choices=("dev", "test", "ext", "latency", "unseen", "trainseed", "v4dev"))
     parser.add_argument("models", nargs=2)
     args = parser.parse_args()
     try:
