@@ -246,6 +246,23 @@ def require_spawnable_main() -> None:
 # scores from a fresh engine on 219-221 of 300 replies with caching on and 300 of 300 with it off.
 JUDGE_PREFIX_CACHING = False
 
+# vLLM sizes its engine as a fraction of the card and counts on the rest staying free: its forward passes can need
+# memory it did not profile. On 2 December 2026 a v4 canary worker still held 8.03 GiB from generation when the
+# judge started on lab1's 47.4 GiB card. vLLM took 0.82 of the card, which left almost nothing free, and a 1 GiB
+# allocation in a forward pass ran out of memory. The judge therefore keeps this much free outside its budget.
+JUDGE_VLLM_HEADROOM_GIB = 4.0
+
+
+def judge_memory_utilization(
+    requested: float, free_bytes: int, total_bytes: int, headroom_gib: float = JUDGE_VLLM_HEADROOM_GIB
+) -> float:
+    """The vLLM memory fraction to use: ``requested``, lowered just enough that ``headroom_gib`` stays free outside
+    the engine's budget. On a card where only the CUDA context is held, the requested value is returned unchanged."""
+    if total_bytes <= 0:
+        return requested
+    cap = (free_bytes - headroom_gib * 2**30) / total_bytes
+    return requested if cap >= requested else round(max(cap, 0.0), 3)
+
 
 class LLMJudge:
     """Cross-family automated LLM Judge (vLLM or HuggingFace) with JSON parse retries."""
@@ -298,10 +315,27 @@ class LLMJudge:
                 raise ValueError(
                     f"{self.spec.alias} is configured as a harmony judge, but its tokenizer is not."
                 )
+            utilization = self.vllm_gpu_memory_utilization
+            if self.device == "cuda" and torch.cuda.is_available():
+                free_model()  # hand cached blocks back to the driver before vLLM measures free memory
+                free, total = torch.cuda.mem_get_info()
+                utilization = judge_memory_utilization(self.vllm_gpu_memory_utilization, free, total)
+                if utilization != self.vllm_gpu_memory_utilization:
+                    log.warning(
+                        "Judge engine: %.2f of %.2f GiB free (this process holds %.2f GiB allocated, %.2f GiB "
+                        "reserved); lowering gpu_memory_utilization from %.2f to %.3f to keep %.0f GiB free.",
+                        free / 2**30,
+                        total / 2**30,
+                        torch.cuda.memory_allocated() / 2**30,
+                        torch.cuda.memory_reserved() / 2**30,
+                        self.vllm_gpu_memory_utilization,
+                        utilization,
+                        JUDGE_VLLM_HEADROOM_GIB,
+                    )
             self._llm = LLM(
                 model=ckpt,
                 dtype="auto",
-                gpu_memory_utilization=self.vllm_gpu_memory_utilization,
+                gpu_memory_utilization=utilization,
                 max_model_len=self.max_model_len,
                 tensor_parallel_size=self.tensor_parallel_size,
                 trust_remote_code=False,

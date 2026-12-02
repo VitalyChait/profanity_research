@@ -44,3 +44,41 @@ def test_vllm_scores_record_the_engine_setting_in_the_evaluator_digest(monkeypat
 
     heuristic = evaluator_identity(EvalSettings(judge_backend="heuristic"), target_fk_grade=8.0, device="cpu")
     assert "judge_engine" not in heuristic
+
+
+def test_the_judge_engine_keeps_headroom_when_the_process_still_holds_memory(monkeypatch):
+    """Canary pair 2 (2 December 2026): the worker held 8.03 GiB when the judge took 0.82 of lab1's 47.4 GiB card,
+    and a forward pass ran out of memory. The judge now lowers its fraction so 4 GiB stay free."""
+    gib = 2**30
+    total = int(47.38 * gib)
+    # Only the CUDA context held: the configured fraction is kept, so earlier runs are unaffected.
+    assert judge_mod.judge_memory_utilization(0.82, int(46.9 * gib), total) == 0.82
+    # The failed canary worker: lowered so that free - budget = 4 GiB.
+    util = judge_mod.judge_memory_utilization(0.82, int(38.85 * gib), total)
+    assert util < 0.82 and (38.85 - util * 47.38) == pytest.approx(4.0, abs=0.05)
+
+    built: dict = {}
+
+    class FakeLLM:
+        def __init__(self, **kwargs):
+            built.update(kwargs)
+
+    monkeypatch.setitem(sys.modules, "vllm", SimpleNamespace(LLM=FakeLLM))
+    monkeypatch.setattr(judge_mod, "require_spawnable_main", lambda: None)
+    monkeypatch.setattr(judge_mod, "ensure_jit_toolchain", lambda: None)
+    monkeypatch.setattr(judge_mod, "load_tokenizer", lambda spec, quant: object())
+    monkeypatch.setattr(judge_mod.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(judge_mod.torch.cuda, "empty_cache", lambda: None)
+    monkeypatch.setattr(judge_mod.torch.cuda, "memory_allocated", lambda: 8 * gib)
+    monkeypatch.setattr(judge_mod.torch.cuda, "memory_reserved", lambda: 8 * gib)
+    for free, expected in ((int(46.9 * gib), 0.82), (int(38.85 * gib), util)):
+        monkeypatch.setattr(judge_mod.torch.cuda, "mem_get_info", lambda free=free: (free, total))
+        judge = judge_mod.LLMJudge(
+            load_models()["mistral_small_24b_awq"],
+            backend="vllm",
+            device="cuda",
+            quant="awq",
+            vllm_gpu_memory_utilization=0.82,
+        )
+        judge._ensure_loaded()
+        assert built["gpu_memory_utilization"] == expected
