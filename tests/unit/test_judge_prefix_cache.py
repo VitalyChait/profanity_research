@@ -69,6 +69,23 @@ def test_the_judge_engine_keeps_headroom_when_the_process_still_holds_memory(mon
     monkeypatch.setattr(judge_mod, "load_tokenizer", lambda spec, quant: object())
     monkeypatch.setattr(judge_mod.torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(judge_mod.torch.cuda, "empty_cache", lambda: None)
+
+    def no_context():
+        raise AssertionError("reading free memory would create a CUDA context")
+
+    # A process that has not used CUDA holds no GPU memory: it reads nothing, so vLLM can still fork (lab2's
+    # gpt-oss script failed under spawn when the check created a context).
+    monkeypatch.setattr(judge_mod.torch.cuda, "is_initialized", lambda: False)
+    monkeypatch.setattr(judge_mod.torch.cuda, "mem_get_info", no_context)
+    judge_mod.LLMJudge(
+        load_models()["mistral_small_24b_awq"],
+        backend="vllm",
+        device="cuda",
+        quant="awq",
+        vllm_gpu_memory_utilization=0.82,
+    )._ensure_loaded()
+    assert built["gpu_memory_utilization"] == 0.82
+    monkeypatch.setattr(judge_mod.torch.cuda, "is_initialized", lambda: True)
     monkeypatch.setattr(judge_mod.torch.cuda, "memory_allocated", lambda: 8 * gib)
     monkeypatch.setattr(judge_mod.torch.cuda, "memory_reserved", lambda: 8 * gib)
     for free, expected in ((int(46.9 * gib), 0.82), (int(38.85 * gib), util)):

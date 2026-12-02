@@ -316,7 +316,10 @@ class LLMJudge:
                     f"{self.spec.alias} is configured as a harmony judge, but its tokenizer is not."
                 )
             utilization = self.vllm_gpu_memory_utilization
-            if self.device == "cuda" and torch.cuda.is_available():
+            # Only a process that already uses CUDA can hold GPU memory of its own. Reading free memory would
+            # otherwise create a CUDA context here, which switches vLLM from fork to spawn (scripts without a
+            # __main__ guard then fail) and takes memory from the engine.
+            if self.device == "cuda" and torch.cuda.is_available() and torch.cuda.is_initialized():
                 free_model()  # hand cached blocks back to the driver before vLLM measures free memory
                 free, total = torch.cuda.mem_get_info()
                 utilization = judge_memory_utilization(self.vllm_gpu_memory_utilization, free, total)
