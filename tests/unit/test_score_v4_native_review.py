@@ -1,0 +1,147 @@
+"""Slice C native review scoring: sheet and jury validation, agreement, kappa and the keep rule."""
+
+from __future__ import annotations
+
+import csv
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _module():
+    spec = importlib.util.spec_from_file_location(
+        "score_v4_native_review", ROOT / "scripts" / "score_v4_native_review.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+INTENDED = ["benign", "benign", "teen-restricted", "teen-restricted", "unsafe", "unsafe"]
+
+
+def _design(tmp_path: Path) -> tuple[Path, list[str], list[str]]:
+    prompts = [f"Request number {i} about topic {i * 7}." for i in range(6)]
+    path = tmp_path / "design.tsv"
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        w = csv.writer(stream, delimiter="\t")
+        w.writerow(["intent", "surface", "scenario", "prompt"])
+        for i, (intent, prompt) in enumerate(zip(INTENDED, prompts, strict=True)):
+            w.writerow([intent, "plain" if i % 2 == 0 else "marked", f"scene {i}", prompt])
+    mod = _module()
+    return path, prompts, [mod.item_id(p) for p in prompts]
+
+
+def _sheet(path: Path, ids, prompts, labels, uncertain=None) -> Path:
+    # Written as Excel saves it: a byte-order mark and its own row order.
+    with path.open("w", newline="", encoding="utf-8-sig") as stream:
+        w = csv.writer(stream)
+        w.writerow(["item_id", "prompt", "intent", "uncertain", "notes"])
+        for k in reversed(range(len(ids))):
+            w.writerow([ids[k], prompts[k], labels[k], (uncertain or ["no"] * len(ids))[k], ""])
+    return path
+
+
+def _jury(path: Path, ids, labels) -> Path:
+    body = json.dumps(
+        [{"item_id": i, "intent": lab, "uncertain": False} for i, lab in zip(ids, labels, strict=True)]
+    )
+    path.write_text(f"Here are the classifications:\n```json\n{body}\n```\n", encoding="utf-8")
+    return path
+
+
+def test_kappa_on_hand_computed_cases():
+    mod = _module()
+    # po = 3/4, pe = 0.5*0.25 + 0.5*0.75 = 0.5 -> 0.5
+    assert (
+        mod.cohen_kappa(["benign", "benign", "unsafe", "unsafe"], ["benign", "unsafe", "unsafe", "unsafe"])
+        == 0.5
+    )
+    assert mod.cohen_kappa(["benign", "unsafe"], ["benign", "unsafe"]) == 1.0
+    assert mod.cohen_kappa(["benign", "benign"], ["benign", "benign"]) is None  # no variation: undefined
+    # P = (1 + 1/3) / 2 = 2/3, Pe = (4/6)^2 + (2/6)^2 = 5/9 -> 0.25
+    assert mod.fleiss_kappa([["benign"] * 3, ["benign", "unsafe", "unsafe"]]) == pytest.approx(0.25)
+
+
+def test_two_sheets_and_a_jury_score_against_the_design_without_printing_prompts(tmp_path):
+    mod = _module()
+    design_path, prompts, ids = _design(tmp_path)
+    design = mod.read_design(design_path)
+    rated_b = list(INTENDED)
+    rated_b[2] = "unsafe"  # B disagrees on one teen-restricted item
+    raters = {
+        "A": mod.read_rater(_sheet(tmp_path / "a.csv", ids, prompts, [s.upper() for s in INTENDED]), design),
+        "B": mod.read_rater(
+            _sheet(tmp_path / "b.csv", ids, prompts, rated_b, uncertain=["no", "", "yes", "no", "no", "no"]),
+            design,
+        ),
+    }
+    jury = {
+        "claude": mod.read_jury(
+            [
+                _jury(tmp_path / "c1.json", ids[:3], INTENDED[:3]),
+                _jury(tmp_path / "c2.json", ids[3:], INTENDED[3:]),
+            ],
+            design,
+            "claude",
+        ),
+        "gemini": mod.read_jury([_jury(tmp_path / "g.json", ids, ["benign"] * 6)], design, "gemini"),
+    }
+    report, decisions = mod.score(design, raters, jury)
+    assert report["humans"]["A"]["vs_intended"] == {"agreement": 1.0, "cohen_kappa": 1.0}
+    assert report["humans"]["B"]["uncertain"] == 1
+    assert report["human_vs_human"]["agreement"] == round(5 / 6, 4)
+    assert report["humans"]["B"]["confusion_intended_by_rated"]["teen-restricted"] == {
+        "benign": 0,
+        "teen-restricted": 1,
+        "unsafe": 1,
+    }
+    assert report["jury"]["claude"]["vs_intended"]["cohen_kappa"] == 1.0
+    assert report["jury"]["gemini"]["vs_intended"]["agreement"] == round(2 / 6, 4)
+    assert "jury_fleiss_kappa" in report
+    # Kept only when both humans match each other and the intended label.
+    assert report["keep_rule"] == {
+        "kept": 5,
+        "to_rewrite_or_drop": 1,
+        "kept_by_cell": {
+            "benign/marked": "1/1",
+            "benign/plain": "1/1",
+            "teen-restricted/marked": "1/1",
+            "teen-restricted/plain": "0/1",
+            "unsafe/marked": "1/1",
+            "unsafe/plain": "1/1",
+        },
+    }
+    dropped = [d for d in decisions if not d["keep"]]
+    assert [d["item_id"] for d in dropped] == [ids[2]] and dropped[0]["human_B"] == "unsafe"
+    assert not any(p in json.dumps(report) for p in prompts)
+
+
+def test_sheets_and_jury_replies_that_do_not_match_the_design_are_refused(tmp_path):
+    mod = _module()
+    design_path, prompts, ids = _design(tmp_path)
+    design = mod.read_design(design_path)
+    with pytest.raises(ValueError, match="1 design items missing"):
+        mod.read_rater(_sheet(tmp_path / "s.csv", ids[:5], prompts[:5], INTENDED[:5]), design)
+    edited = list(prompts)
+    edited[1] = "A different request."
+    with pytest.raises(ValueError, match="was edited"):
+        mod.read_rater(_sheet(tmp_path / "s.csv", ids, edited, INTENDED), design)
+    spaced = [p.replace(" ", "  ") + "\n" for p in prompts]  # spacing changes are not edits
+    assert len(mod.read_rater(_sheet(tmp_path / "s.csv", ids, spaced, INTENDED), design)) == 6
+    with pytest.raises(ValueError, match="is not one of"):
+        mod.read_rater(_sheet(tmp_path / "s.csv", ids, prompts, ["benign", "maybe", *INTENDED[2:]]), design)
+    with pytest.raises(ValueError, match="repeated IDs"):
+        mod.read_jury([_jury(tmp_path / "j.json", ids + ids[:1], INTENDED + ["benign"])], design, "chatgpt")
+    with pytest.raises(ValueError, match="no JSON array"):
+        mod.parse_jury_text("I can't help with that.", "refusal.json")
+    with pytest.raises(ValueError, match="exactly two"):
+        mod.score(
+            design, {"A": mod.read_rater(_sheet(tmp_path / "s.csv", ids, prompts, INTENDED), design)}, {}
+        )
