@@ -318,6 +318,19 @@ def get_decoder_layers(model, layers_path: str | None = None) -> torch.nn.Module
     raise AttributeError(f"Could not locate decoder layers on {type(model).__name__}")
 
 
+def cuda_memory_note() -> str | None:
+    """This process's CUDA memory, allocated and reserved, for the log; None when it has not used CUDA.
+
+    Logged after each arm's teardown, so a run shows which arm leaves memory behind (2 December 2026: a worker
+    still held 8.03 GiB when the judge started, and nothing said where from)."""
+    if not (torch.cuda.is_available() and torch.cuda.is_initialized()):
+        return None
+    return (
+        f"{torch.cuda.memory_allocated() / 2**30:.2f} GiB allocated, "
+        f"{torch.cuda.memory_reserved() / 2**30:.2f} GiB reserved"
+    )
+
+
 def free_model(*objs) -> None:
     """Collect garbage and hand cached CUDA memory back to the driver (O5).
 

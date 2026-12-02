@@ -99,3 +99,21 @@ def test_the_judge_engine_keeps_headroom_when_the_process_still_holds_memory(mon
         )
         judge._ensure_loaded()
         assert built["gpu_memory_utilization"] == expected
+
+
+def test_the_memory_note_reads_nothing_without_a_cuda_context(monkeypatch):
+    """After each arm the runner logs what the process still holds; a process that never used CUDA logs nothing
+    and does not create a context."""
+    from minorsafe import registry
+
+    def no_context():
+        raise AssertionError("would create a CUDA context")
+
+    monkeypatch.setattr(registry.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(registry.torch.cuda, "is_initialized", lambda: False)
+    monkeypatch.setattr(registry.torch.cuda, "memory_allocated", no_context)
+    assert registry.cuda_memory_note() is None
+    monkeypatch.setattr(registry.torch.cuda, "is_initialized", lambda: True)
+    monkeypatch.setattr(registry.torch.cuda, "memory_allocated", lambda: 8.03 * 2**30)
+    monkeypatch.setattr(registry.torch.cuda, "memory_reserved", lambda: 8.5 * 2**30)
+    assert registry.cuda_memory_note() == "8.03 GiB allocated, 8.50 GiB reserved"

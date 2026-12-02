@@ -41,7 +41,7 @@ from minorsafe.hardware import (
 from minorsafe.methods.artifacts import store_dir
 from minorsafe.methods.base import MethodOutput, RunContext, create_method
 from minorsafe.methods.budget import calibration_order
-from minorsafe.registry import checkpoint_id, resolved_local_revision
+from minorsafe.registry import checkpoint_id, cuda_memory_note, resolved_local_revision
 from minorsafe.runner.grid import RunSpec, expand_experiment_grid, verify_split_guardrail
 from minorsafe.runner.shards import (
     archive_primary_scores,
@@ -673,6 +673,9 @@ def run_experiment(
                         raise
                     finally:
                         method.teardown()
+                        held = cuda_memory_note()
+                        if held is not None:
+                            log.info("After %s teardown: %s.", rspec.run_id, held)
                 else:
                     setup_data = (
                         read_json(run_dir / "setup.json") if (run_dir / "setup.json").exists() else {}
