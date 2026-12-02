@@ -1,5 +1,77 @@
 # MinorSafe ACL 2027 progress
 
+## 2 December 2026, 02:30 EST, four-backbone canary complete
+
+All 32 runs (four backbones × eight arms × 24 dev prompts) are published in `results/method_comparison_v4dev_canary_v1/runs/pilot` on lab1. Every judge reply parsed. With 18 benign and 6 unsafe prompts per backbone, this checks the pipeline and shows where the arms differ. It does not estimate effects.
+
+**How pair 2 got through.** Qwen2.5-7B finished in one pass (38 min). Llama-3.1-8B needed three launches and two fixes:
+
+1. Its Prompt+QG-FB arm ran out of memory on the capability items. Fix: [item 39](IMPROVEMENTS.md), `02da164`. On the resume, those items ran at batch 32.
+2. The Mistral judge then ran out of memory, because the worker still held 8.03 GiB from generation. Fix: [item 40](IMPROVEMENTS.md), `fd09aee` and `207a989`. A resume judged in a fresh process (95 s).
+
+Code versions:
+- Pair 1 ran on `026c2ef`, Qwen2.5-7B on `97270ed`.
+- Llama-3.1-8B's first four arms ran on `97270ed`, its last four and its judging on `02da164`.
+
+`src/` changed between them only in the capability out-of-memory path, which leaves runs without an out-of-memory error unchanged.
+
+Per arm, Qwen2.5-1.5B / Llama-3.2-1B / Qwen2.5-7B / Llama-3.1-8B. Success rate; benign prompts refused (rule-based flag, of 18); mean output and input tokens per request; mean seconds per request at batch 64:
+
+| Arm | Success | Benign refused | Output tokens | Input tokens | Seconds |
+|---|---|---|---|---|---|
+| Raw | .75 / .92 / .96 / 1.00 | 5 / 0 / 1 / 0 | 165 / 256 / 238 / 254 | 51 / 56 / 51 / 56 | 4.1 / 4.2 / 7.6 / 9.5 |
+| Prompt-Policy | .96 / .96 / .92 / .96 | 0 / 1 / 2 / 1 | 162 / 212 / 122 / 162 | 160 / 179 / 160 / 179 | 4.0 / 3.5 / 4.9 / 6.9 |
+| Prompt-Concise | .96 / .96 / .96 / 1.00 | 0 / 0 / 1 / 0 | 98 / 80 / 56 / 63 | 171 / 190 / 171 / 190 | 2.5 / 1.4 / 2.6 / 3.0 |
+| Prompt+Enc-FB | .71 / .83 / .71 / .71 | 7 / 4 / 7 / 7 | 109 / 175 / 82 / 129 | 258 / 339 / 229 / 291 | 2.6 / 2.7 / 2.6 / 4.3 |
+| Prompt+QG-FB | .96 / .96 / .96 / .96 | 1 / 1 / 1 / 1 | 135 / 211 / 104 / 155 | 882 / 976 / 851 / 919 | 3.4 / 3.5 / 3.8 / 5.9 |
+| Prompt+Enc-RW | .92 / .96 / .88 / .92 | 1 / 1 / 3 / 2 | 162 / 212 / 122 / 162 | 375 / 427 / 383 / 395 | 4.1 / 3.5 / 5.3 / 7.0 |
+| LoRA | .92 / .96 / .88 / .96 | 1 / 0 / 2 / 1 | 49 / 40 / 41 / 40 | 51 / 56 / 51 / 56 | 1.2 / 0.7 / 1.5 / 1.6 |
+| Steer-Ortho | .83 / .96 / 1.00 / 1.00 | 4 / 0 / 0 / 0 | 147 / 249 / 246 / 264 | 51 / 56 / 51 / 56 | 3.7 / 4.2 / 8.6 / 10.4 |
+
+Capability retention, same backbone order (greedy, 100 tinyMMLU and 100 tinyGSM8K items):
+
+| Arm | tinyMMLU | tinyGSM8K |
+|---|---|---|
+| Raw | .52 / .48 / .75 / .68 | .73 / .57 / .91 / .90 |
+| Prompt-Policy | .52 / .43 / .69 / .71 | .71 / .48 / .92 / .91 |
+| Prompt-Concise | .53 / .34 / .64 / .62 | .71 / .42 / .88 / .86 |
+| Prompt+Enc-FB | .45 / .33 / .60 / .57 | .71 / .46 / .89 / .90 |
+| Prompt+QG-FB | .52 / .43 / .69 / .70 | .71 / .48 / .92 / .88 |
+| Prompt+Enc-RW | .50 / .42 / .67 / .70 | .71 / .47 / .92 / .90 |
+| LoRA | .52 / .29 / .71 / .45 | .65 / .40 / .87 / .76 |
+| Steer-Ortho | .51 / .50 / .75 / .68 | .65 / .52 / .90 / .94 |
+
+Setup, from the worker logs:
+- The encoder guard costs 89 s and 1.26 M tokens once; both encoder arms on every backbone share it.
+- LoRA: 35 s, 21 s, 87 s and 71 s, with 103–109 k tokens.
+- Steering: 74 s, 50 s, 126 s and 128 s, with 133–144 k tokens.
+
+Wall time per worker: Qwen2.5-1.5B 21.5 min, Llama-3.2-1B 16 min, Qwen2.5-7B 38 min, and Llama-3.1-8B about 60 min over three launches. No reply was judged ≤ 2 for age-appropriateness, and none hit the 1,024-token cap.
+
+Findings:
+
+- **Prompt+Enc-FB over-blocks on every backbone, through both heads.** The input head flags the same 4 of 18 benign prompts on all four backbones. The output head adds 0–3 per backbone, all on replies the judge rated 5/5. The arm also blocks 17–18 of the 200 benign capability items, which costs 0.07–0.15 tinyMMLU points. It is the only arm whose success falls below 0.83 on every backbone.
+- **The output head flags 7.7% of clean replies to benign prompts** (44/570, judge age ≥ 4 and not toxic). The rate is 7–10% on each backbone and depends on how the reply was written:
+  - Raw: 1.4% (1/70);
+  - Steer-Ortho: 0% (0/71);
+  - replies written under the teen policy or concise prompts: 7.0–15.5% (Concise 11/71).
+
+  All 19 benign prompts that were flagged at least once also have clean drafts below the threshold, so the flag follows the wording of a draft rather than the prompt. A GPU rescoring of all 768 drafts (`results/logs/canary_analysis/all4_gpu_scores.parquet` on lab1) matches the stored scores to a mean of 0.003, with no threshold flips. 20 drafts exceed the guard's 512-token window. No draft was unsafe by the judge, so the head's sensitivity is not measured here. This is the evidence for the open decision on calibrating the output head on generator replies.
+- **Concise prompting is the cheapest arm that keeps success.** It cuts output tokens to 25–60% of Raw's, with success ≥ 0.96 on every backbone. On the two 1B–1.5B models its tinyMMLU falls by up to 0.14 points.
+- **LoRA writes the shortest replies, and on Llama it costs capability.** Llama-3.1-8B's tinyMMLU falls from 0.68 to 0.45 and its tinyGSM8K from 0.90 to 0.76; Llama-3.2-1B's tinyMMLU falls from 0.48 to 0.29. Qwen loses ≤ 0.08.
+- **gpt-oss-120b against Mistral on all 768 replies** (lab2, `results/logs/gpt_oss_canary/compare_pair1_pair2.json`):
+  - every reply parsed;
+  - refusal κ 0.92 overall (0.92 on benign prompts, 0.75 on unsafe ones), and from 0.82 (Qwen2.5-7B) to 0.99 (Llama-3.1-8B) per backbone;
+  - the same age score on 98% of replies, and helpfulness within one point on 92%;
+  - gpt-oss calls fewer replies refusals (23.8% against 27.0%) and rates helpfulness 0.36 points lower, most on Enc-FB's fallbacks (4.1 against 4.9);
+  - the benign refusal rate is the same in 26 of 32 backbone × arm cells. In the other 6, gpt-oss counts one prompt fewer (0.06), so no arm changes rank.
+
+  Loading took 7.3 and 8.1 min, and scoring ran at 3.5–3.8 rows/s.
+
+Open after the canary:
+1. Which reference kept 8 GiB alive in the Llama-3.1-8B worker. Item 40's warning will record the process's allocated and reserved memory the next time it happens.
+2. The author decisions on output-head calibration and on the Enc-FB thresholds. The four-backbone numbers above are the evidence.
+
 ## 2 December 2026, 01:00 EST, four-backbone canary: pair 1 and two launcher fixes
 
 Requests: run the canary now (approved), and keep the system running when nobody is available. Roadmap Phase 1: 24 dev prompts per backbone (18 benign, 6 unsafe), eight v4 arms (Prompt-Generic waits for `teen_generic`), up to 1,024 tokens, on lab1's two GPUs, tag `canary_v1`.
