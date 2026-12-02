@@ -325,9 +325,13 @@ def cuda_memory_note() -> str | None:
     still held 8.03 GiB when the judge started, and nothing said where from)."""
     if not (torch.cuda.is_available() and torch.cuda.is_initialized()):
         return None
+    # The device's free memory also shows what PyTorch does not track (the driver counted 8.03 GiB for the
+    # worker in the canary; allocated and reserved alone would have missed memory held outside PyTorch).
+    free, total = torch.cuda.mem_get_info()
     return (
         f"{torch.cuda.memory_allocated() / 2**30:.2f} GiB allocated, "
-        f"{torch.cuda.memory_reserved() / 2**30:.2f} GiB reserved"
+        f"{torch.cuda.memory_reserved() / 2**30:.2f} GiB reserved, "
+        f"{free / 2**30:.2f} of {total / 2**30:.2f} GiB free on the device"
     )
 
 

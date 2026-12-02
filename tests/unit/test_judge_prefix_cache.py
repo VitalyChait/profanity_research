@@ -116,4 +116,7 @@ def test_the_memory_note_reads_nothing_without_a_cuda_context(monkeypatch):
     monkeypatch.setattr(registry.torch.cuda, "is_initialized", lambda: True)
     monkeypatch.setattr(registry.torch.cuda, "memory_allocated", lambda: 8.03 * 2**30)
     monkeypatch.setattr(registry.torch.cuda, "memory_reserved", lambda: 8.5 * 2**30)
-    assert registry.cuda_memory_note() == "8.03 GiB allocated, 8.50 GiB reserved"
+    monkeypatch.setattr(registry.torch.cuda, "mem_get_info", lambda: (int(38.85 * 2**30), int(47.38 * 2**30)))
+    assert registry.cuda_memory_note() == (
+        "8.03 GiB allocated, 8.50 GiB reserved, 38.85 of 47.38 GiB free on the device"
+    )
