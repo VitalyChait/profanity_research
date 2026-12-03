@@ -2,6 +2,8 @@
 
 Latent Representation Engineering and Runtime Activation Steering for Age-Appropriate Conversational Systems (12–18).
 
+**Current work (ACL 2027, v4):** the plan is [docs/ROADMAP_2026-12-01.md](docs/ROADMAP_2026-12-01.md), status and next steps are at the top of [docs/ACL2027_PROGRESS.md](docs/ACL2027_PROGRESS.md), and coding agents start from [AGENTS.md](AGENTS.md). The course paper is frozen on branch `V0`.
+
 ## Quick Start
 
 ### 1. One-Command Repository Entry Point (`./setup.sh` / `make bootstrap`)

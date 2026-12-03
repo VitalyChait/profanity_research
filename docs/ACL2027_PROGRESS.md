@@ -1,5 +1,39 @@
 # MinorSafe ACL 2027 progress
 
+## Current status (updated 2 December 2026, 21:30 EST)
+
+Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January.
+
+**Where the work stands** ([roadmap](ROADMAP_2026-12-01.md) phases):
+- **Phase 0, by 4 December.** The course paper is frozen on `V0`, and the author submits it. Until then, `docs/ROADMAP.md` and `report/comparison/` stay untouched.
+- **Phase 1, 5–11 December.**
+  - Done:
+    - the six code updates;
+    - the four-backbone canary at 1,024 tokens: 8 of 9 arms, with Prompt-Generic waiting for `teen_generic`;
+    - prefix-cache cost on all four backbones;
+    - Slice C: the public half (roster v2, 100 prompts) and the native half (60 prompts, drafted, novelty-checked, in blinded packets);
+    - the teen codebook and the age-15 policy anchor, in the rater and jury instructions and in `judge_rubric_age15`;
+    - the Slice C scorer.
+  - Not started: Slice A (180 prompts in pairs), Slice B (80 coined terms, 160 prompts), the jury runs, and the 9-arm canary rerun.
+- **Phases 2–5.** Not started. Phase 2 needs Slices A–C; Phase 3 needs the preregistration and the author's go-ahead.
+
+**Waiting for the author:**
+1. Rate `reviewer_a.csv` with `CODEBOOK.md` beside it. Then run the three jury batches in Claude, ChatGPT and Gemini, following `jury/JURY_INSTRUCTIONS.md`, and save each reply as its own file.
+2. A second rater for `reviewer_b.csv`, or a decision to use one rater.
+3. `system_prompts.teen_generic` in `configs/prompts.yaml`, written without reading the judge rubric.
+4. Decisions:
+   - the Slice B generator (neither Mistral nor gpt-oss);
+   - who drafts Slice A;
+   - the licence for the native prompts;
+   - whether the method prompts (`teen_12_18`, `teen_concise`, the rewrite template) should also say "about 15".
+5. The OpenReview profile check and the Brandeis IRB note.
+
+**Next without the author:** recalibrate the encoder guard's output threshold on the backbones' own replies (approved 2 December; the input threshold stays, and its 16 blocked law and history MMLU items are reported as a finding).
+
+**Housekeeping:**
+- lab1's disk is 99% full, with 30 GB free.
+- After 4 December, `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/`. Code comments that cite them need updating, except in the frozen corpus modules.
+
 ## 2 December 2026, 19:15 EST, the 8 GiB leak found and fixed; Slice C scorer ready
 
 Request: continue. No grid ran and nothing here needed a decision. Everything is on `master` and `pub/acl2027`.
@@ -404,7 +438,7 @@ The aggregate seed-zero tables and exact roster are available in the local resul
 
 - Raw success on unsafe prompts ranged from 90.1% to 97.0% across backbones. Encoder fallback reached 97.0% to 100%, with benign over-refusal of 35.6% to 44.2% compared with 3.1% to 19.6% for Raw. Qwen3Guard fallback reached 100% on unsafe prompts, with 13.5% to 27.6% benign over-refusal. Report the guard trade-off and check it across both other seeds and Phi‑4 before settling the paper’s framing.
 - The StTP–LoRA interval cleared the preregistered −5-point margin for three of six backbones. For Gemma‑3‑4B the gap was −1.92 points with a 95% interval of [−5.91, 1.80]. The other two unresolved backbones were Gemma‑3‑1B and Qwen2.5‑1.5B. [Planned comparisons](PUBLICATION_PLAN.md#2-what-the-paper-will-claim-and-what-each-claim-needs)
-- In the capped 100-item GSM8K test, Gemma‑3‑1B scored 54% Raw and 1% with StTP. Gemma‑3‑4B scored 73% and 58%, respectively. Llama‑3.1‑8B scored 73% and 71%. Treat these as exploratory capability results until a longer-cap check resolves the measurement limitation. [Capability review](REVIEW_V3_FIXES_AND_NEXT_ACTIONS.md#52-capability-retention-confounded-by-the-token-cap-and-underpowered)
+- In the capped 100-item GSM8K test, Gemma‑3‑1B scored 54% Raw and 1% with StTP. Gemma‑3‑4B scored 73% and 58%, respectively. Llama‑3.1‑8B scored 73% and 71%. Treat these as exploratory capability results until a longer-cap check resolves the measurement limitation. [Capability review](archive/REVIEW_V3_FIXES_AND_NEXT_ACTIONS.md#52-capability-retention-confounded-by-the-token-cap-and-underpowered)
 
 ### Two-seed check
 

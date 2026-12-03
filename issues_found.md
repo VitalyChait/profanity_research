@@ -1,5 +1,7 @@
 # MinorSafe — merged issue register and architecture changes
 
+> **Historical (v1–v3), marked 2 December 2026.** The current plan is [docs/ROADMAP_2026-12-01.md](docs/ROADMAP_2026-12-01.md) and the current status is the top of [docs/ACL2027_PROGRESS.md](docs/ACL2027_PROGRESS.md). This file stays at its path because code comments cite it.
+
 **Status checked against `master` at `ec0f7f5`.** This is the detailed register for the Claude, Codex and earlier issue reviews. The current submission plan and newer audit findings are in [MASTER_AUDIT_AND_TODO.md](MASTER_AUDIT_AND_TODO.md). The overnight and pilot records below describe earlier snapshots and retain their original context.
 
 Earlier fixes landed in `17564bc`, `03a657b` and `65b60fb` (corpus and A1), `107ee2f` (corpus integrity and host safety), `3af5b2a` (run identity and shard contracts), `3aa4c30` (M7), `5c38efa` (O5), `bfe5404` (step 4), `22d4180` (comparison and M9 parser repair), and `7fc654f` (operations and provenance). The frozen corpus build ran from `a8d672b`.

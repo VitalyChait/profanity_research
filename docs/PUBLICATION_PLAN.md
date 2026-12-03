@@ -1,5 +1,7 @@
 # Publication plan: ACL 2027 via ARR (deadline Mon 2027-01-04)
 
+> **Superseded in scope, marked 2 December 2026.** The v4 [roadmap](ROADMAP_2026-12-01.md) replaced this plan, and §0 below is no longer the live status: see the top of [ACL2027_PROGRESS.md](ACL2027_PROGRESS.md). The file stays because `report/acl2027/run_lab1.sh` appends to it.
+
 Written Sunday 2026-11-29 on branch `pub/acl2027`. `master` stays the course-paper version (`report/comparison/`, due Fri 2026-12-04) until then; publication work merges after Dec 4.
 
 ## 0. Status and next steps (updated 2026-12-01, 09:45 EST)
@@ -14,7 +16,7 @@ Read this first when resuming. The course paper is frozen on branch `V0` (`0218a
 - **Held-out term sets** (lab2): 317 invented words and 383 coined terms in 940 examples (`data/unseen_terms`, digest `ab84604ee0c8b098`). No grid runs on them without a request.
 - **Both GPU hosts** are synced to a clean commit and pass all 12 GPU tests.
 
-Detailed log, with open issues and next steps: [ACL2027_PROGRESS.md](ACL2027_PROGRESS.md). The 29 November plan below is kept for reference. Handoff of the v3 fixes: `docs/REVIEW_V3_FIXES_AND_NEXT_ACTIONS.md`, tag `acl2027-v3-review-2026-11-30`.
+Detailed log, with open issues and next steps: [ACL2027_PROGRESS.md](ACL2027_PROGRESS.md). The 29 November plan below is kept for reference. Handoff of the v3 fixes: `docs/archive/REVIEW_V3_FIXES_AND_NEXT_ACTIONS.md`, tag `acl2027-v3-review-2026-11-30`.
 
 ### W1 done
 

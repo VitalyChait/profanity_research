@@ -1,5 +1,7 @@
 # MinorSafe — Master Audit, Issue Register & TODO
 
+> **Historical (v1–v3), marked 2 December 2026.** The current plan is [docs/ROADMAP_2026-12-01.md](docs/ROADMAP_2026-12-01.md) and the current status is the top of [docs/ACL2027_PROGRESS.md](docs/ACL2027_PROGRESS.md). This file stays at its path because the course paper's `report/comparison/NUMBERS.md` cites it.
+
 **Status checked against `master` at `ec0f7f5`.** Audit findings retain the observations from their original snapshots.
 **Submission:** Friday 2026-12-04, [report/comparison/main.tex](report/comparison/main.tex).
 **Study design:** [docs/METHOD_COMPARISON_PLAN.md](docs/METHOD_COMPARISON_PLAN.md) (matched 7-arm study, Qwen2.5-1.5B + Llama-3.2-1B, 300 test prompts, 3 seeds).

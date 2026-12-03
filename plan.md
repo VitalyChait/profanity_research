@@ -1,5 +1,7 @@
 # Implementation Plan — Cost-Effectiveness & Latent Steering Benchmark for Age-Appropriate (12–18) LLM Responses
 
+> **Historical (v1–v3), marked 2 December 2026.** The current plan is [docs/ROADMAP_2026-12-01.md](docs/ROADMAP_2026-12-01.md) and the current status is the top of [docs/ACL2027_PROGRESS.md](docs/ACL2027_PROGRESS.md). This file stays at its path because code comments cite it.
+
 > **Target Audience**: An autonomous coding LLM executing this plan end-to-end on a local dev machine (for CPU unit/integration verification) and a remote high-compute GPU server (for full-scale benchmarking).
 > **Primary Reference**: [`LLM Safety Steering for Minors.md`](file:///home/vitaly/uni/research/profanity_research/LLM%20Safety%20Steering%20for%20Minors.md)
 > **Theoretical Foundations**:

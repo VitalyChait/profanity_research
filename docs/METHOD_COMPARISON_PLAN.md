@@ -1,5 +1,7 @@
 # MinorSafe method comparison and submission plan
 
+> **Historical (v1–v3), marked 2 December 2026.** The current plan is [docs/ROADMAP_2026-12-01.md](ROADMAP_2026-12-01.md) and the current status is the top of [docs/ACL2027_PROGRESS.md](ACL2027_PROGRESS.md). This file stays at its path because code comments cite it.
+
 Prepared November 29, 2026, against commit `7b74887`. Target submission date: **Friday, December 4**. The lab agent owns remote execution. Use the existing lab job for timing and diagnostics and let it finish before syncing or starting another job on its allocation.
 
 ## The decision for this week

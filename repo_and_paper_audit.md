@@ -1,5 +1,7 @@
 # MinorSafe End-to-End Repository, Research Plan & Paper Audit
 
+> **Historical (v1–v3), marked 2 December 2026.** The current plan is [docs/ROADMAP_2026-12-01.md](docs/ROADMAP_2026-12-01.md) and the current status is the top of [docs/ACL2027_PROGRESS.md](docs/ACL2027_PROGRESS.md). This file stays at its path because the course paper's `report/comparison/NUMBERS.md` cites it.
+
 **Audited Commit:** `f856694` (`master`, 3-seed pooled snapshot; 382/382 offline tests & `ruff` checks passing)  
 **Primary Submission Target:** [report/comparison/main.tex](report/comparison/main.tex) (due Friday, Dec 4, 2026)  
 **Original Pre-Registered Design:** [plan.md](plan.md), [docs/METHOD_COMPARISON_PLAN.md](docs/METHOD_COMPARISON_PLAN.md), [docs/ROADMAP.md](docs/ROADMAP.md), and [report/main.tex](report/main.tex)

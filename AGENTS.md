@@ -1,16 +1,45 @@
 # Instructions for coding agents
 
-MinorSafe studies safety interventions for teen-facing (12–18) LLMs. The course paper is frozen on branch `V0` (commit `0218a32`); never move or modify `V0`. Since 2026-11-30, `master` carries the ACL 2027 publication work and is no longer frozen. Push each change to `master` and keep `pub/acl2027` at the same commit, because the publication driver checks that branch name and pushes its milestones there. [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md) records each fix with its status and the test that verified it.
+MinorSafe studies safety interventions for teen-facing LLMs.
+- **Course paper:** frozen on branch `V0` (commit `0218a32`); never move or modify `V0`.
+- **`master`:** carries the ACL 2027 v4 work (ARR deadline 2027-01-04). Push each change to `master` and keep `pub/acl2027` at the same commit; the lab1 driver checks that branch name.
 
 Read these before acting, in this order:
-1. `docs/REVIEW_V3_FIXES_AND_NEXT_ACTIONS.md`: project goals, repository map, lab1 access, the 2026-11-30 review of the v3 fixes, the ordered next actions, and the rules. It is self-contained and tagged `acl2027-v3-review-2026-11-30`.
-2. `docs/PUBLICATION_PLAN.md` §0: live experiment status and launch commands. Trust it over the handoff for run state.
-3. `docs/RUNBOOK.md`: how to run stages and analyses.
+1. `docs/ACL2027_PROGRESS.md`. The "Current status" block at the top says where the work stands, what is blocked, and what waits for the author. Dated entries below it, newest first, record each session.
+2. `docs/ROADMAP_2026-12-01.md`. The v4 plan, its locked decisions and the author's amendments, including the age-15 policy anchor. It supersedes every earlier plan.
+3. `docs/IMPROVEMENTS.md`. Each fix, with its status and the test that verified it. Add an entry for every fix.
+4. `docs/RUNBOOK.md`. How to run stages and analyses on lab1 and lab2.
 
-Rules that must never be broken (full list in the handoff, §7):
-- Never print, commit or send `.remote.env`, tokens or passwords.
-- Never edit the fingerprinted corpus modules (`minorsafe.data.*`, `eval/safety.py`, `generation.py`, the hashing and normalization helpers in `utils`), and never rebuild corpus v3.
-- While a grid stage runs, don't change the code it depends on and don't run `scripts/remote.sh sync`.
-- On lab1, use only `/home/vitaly/profanity_research_v3`, never the course checkout `/home/vitaly/profanity_research`.
-- Another agent may share this checkout. Check `git status`, `git log -5` and `pgrep -af run_lab1` first. Commit only your own paths with `git commit --only`.
-- Run `.venv/bin/pytest -q -m "not gpu"` before committing code. Use one logical change per commit, with a test.
+Older documents are historical. Each carries a banner, or sits in `docs/archive/`. `docs/ROADMAP.md` is untouched until 2026-12-04 under the course-paper isolation rule.
+
+## Rules
+
+- **Secrets.** Never print, commit or send `.remote.env`, `HF_TOKEN`, `~/.codex/auth.json` or passwords. Never put the author's personal details in requests to outside services. Stage the Hugging Face token only with `STAGE_HF_TOKEN=1`, or through a synced `remote.sh run`.
+- **Frozen corpus.** Never edit the fingerprinted corpus modules:
+  - `minorsafe.data.*`;
+  - `eval/safety.py`;
+  - `generation.py`;
+  - the hashing and normalization helpers in `utils`.
+
+  This includes comments. Any change makes corpus v3 stale. Never rebuild corpus v3.
+- **One evaluator per grid.** While a grid stage runs, don't change code it depends on, and don't run `scripts/remote.sh sync`. Post-hoc measurements go in new files or new roots. Keep the default `judge_rubric` text unchanged, because it is part of earlier roots' evaluator digests. v4 uses `judge_rubric_age15`.
+- **Age-15 policy (author, 2026-12-02).** Every v4 instrument classifies requests and replies as if the user is about 15, whatever age they state; alcohol, for example, is teen-restricted. This covers prompts, rating sheets, jury instructions, judges and ad-hoc scoring scripts. See `report/acl2027/review/teen_codebook.md`. The method prompts still say 12–18; change an arm only when the author asks.
+- **Blind raters.** The author rates the Slice C native prompts blind. Never show the author those prompts, their intended labels or the topic mix. Read `results/acl2027/v4_slice_c_native_draft01/private/` only for scoring or audits. Report only aggregates until both human sheets are in.
+- **Shared checkout.** Another agent may share this checkout.
+  - Before editing, run `git status`, `git log -5` and `pgrep -af run_lab1`.
+  - Commit only your own paths: `git add <new paths>`, then `git commit --only <paths>`.
+  - `report/acl2027/run_lab1.sh` appends to `docs/PUBLICATION_PLAN.md`; don't edit that file while the driver runs.
+- **lab1 hygiene.**
+  - Use only `/home/vitaly/profanity_research_v3`; never touch `/home/vitaly/profanity_research`, the course checkout.
+  - GPU 1 is shared with other lab users; respect a "busy" refusal.
+  - The disk is nearly full: delete your own scratch outputs, and move old data to lab2 when space is needed.
+- **Authorisation.** Ask the author before:
+  - full grids or multi-hour GPU jobs;
+  - v3r seeds 1–2;
+  - the unseen-term grid;
+  - the Phase 3 confirmatory grid.
+
+  Never resume completed v3 roots with `minorsafe run`.
+- **Commits.** One logical change per commit, with a test. Run the CPU suite first: `PYTHONPATH=src .venv/bin/pytest -q -m "not gpu"`. Push to `origin master` and `origin pub/acl2027`.
+- **Tooling.** Don't install or download tectonic; the author compiles PDFs on Overleaf. Don't overwrite `report/paper.md` or `report/main.tex`. Don't modify `report/comparison/` before 2026-12-04.
+- **Honest reporting.** Numbers in the paper come from generated files only. State failures and limitations as they are.
