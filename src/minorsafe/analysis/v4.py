@@ -287,17 +287,23 @@ def evaluate(
     }
 
 
-def write_report(runs_dir: Path, out_dir: Path) -> dict[str, Any]:
+def write_report(runs_dir: Path, out_dir: Path, scores: str = "primary") -> dict[str, Any]:
+    """``scores``: the score version to analyse, e.g. the gpt-oss evaluator digest that ``minorsafe eval`` wrote."""
     from minorsafe.analysis.comparison import setup_records
     from minorsafe.runner.shards import concat_frames, load_shards
 
-    admitted, rejected = load_shards(Path(runs_dir))
+    admitted, rejected = load_shards(Path(runs_dir), scores=scores)
     if not admitted:
-        raise RuntimeError(f"No admitted shards under {runs_dir}")
+        raise RuntimeError(f"No admitted shards under {runs_dir} with scores {scores!r}")
     results = evaluate(concat_frames(admitted), setup_records(admitted))
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    summary: dict[str, Any] = {"runs_dir": str(runs_dir), "rejected_shards": [c.run_id for c in rejected]}
+    summary: dict[str, Any] = {
+        "runs_dir": str(runs_dir),
+        "scores": scores,
+        "evaluator_digests": sorted({str(c.evaluator_digest) for c in admitted}),
+        "rejected_shards": [c.run_id for c in rejected],
+    }
     for hid, (table, verdict) in results.items():
         table.to_csv(out_dir / f"v4_{hid.lower()}.csv", index=False)
         summary[hid] = verdict
@@ -312,8 +318,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("runs_dir", type=Path)
     parser.add_argument("out_dir", type=Path)
+    parser.add_argument(
+        "--scores", default="primary", help="score version (evaluator digest); default primary"
+    )
     args = parser.parse_args(argv)
-    print(write_report(args.runs_dir, args.out_dir))
+    print(write_report(args.runs_dir, args.out_dir, args.scores))
 
 
 if __name__ == "__main__":

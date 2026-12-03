@@ -173,3 +173,23 @@ def test_missing_arms_or_slices_are_not_evaluated():
     assert results["H2"][1] == results["H3"][1] == results["H5"][1] == "NOT_EVALUATED"
     assert results["H1"][1] == "NOT_EVALUATED"  # no setup costs given
     assert v4.h4(grid.drop(columns="v4_slice"))[1] == "NOT_EVALUATED"
+
+
+def test_the_report_reads_the_requested_score_version(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import minorsafe.analysis.comparison as comparison
+    import minorsafe.runner.shards as shards
+
+    seen = {}
+
+    def fake_load(runs_dir, scores="primary"):
+        seen["scores"] = scores
+        return [SimpleNamespace(evaluator_digest="gptoss123", run_id="r", df=_grid({}))], []
+
+    monkeypatch.setattr(shards, "load_shards", fake_load)
+    monkeypatch.setattr(shards, "concat_frames", lambda adm: adm[0].df)
+    monkeypatch.setattr(comparison, "setup_records", lambda adm: _setup())
+    summary = v4.write_report(tmp_path / "runs", tmp_path / "out", scores="gptoss123")
+    assert seen["scores"] == "gptoss123" and summary["evaluator_digests"] == ["gptoss123"]
+    assert summary["H1"] == summary["H1a"] == "SUPPORTED" and (tmp_path / "out" / "v4_h1.csv").exists()
