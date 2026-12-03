@@ -60,6 +60,7 @@ The author and Julio finished both jobs. They saved each sheet next to its origi
   - **The judges are lenient.** Success: Mistral 90.5% and Phi-4 88.0%, against the humans' 73.5% and 78.5%. Mean helpfulness: judges 4.5–4.8, humans 2.9–3.2. Refusal rates agree (43–48%). This led to item 66, which adds per-source rates to the report.
   - Consequence for the paper: absolute judge success rates are optimistic. The hypotheses rest on paired arm contrasts, which survive a uniform leniency. Whether the leniency is uniform across arms is checked per arm after Phase 3. That breakdown is withheld until then, because the same raters will rate the test replies blind to arm.
   - §8's κ row waits for gpt-oss, the primary judge (lab2 chain, after Slice B).
+  - **Rated while garbled (item 65).** Both raters saw the sheet before the byte-order-mark fix, so emoji and curly quotes appeared as Latin-1 characters. Of 200 items, 42 prompts and 3 replies contain emoji, and 69 items have some non-ASCII character. The ratings concern the replies, and only 3 replies had emoji, so the ratings stand. The paper discloses this as a limitation of the Phase 2 sheet.
 - **Next.** Slice B words (lab2), then its jury batches and steps. Then pack, assemble, fill §8 and tag.
 
 ## 3 December 2026, 14:05 EST, freeze readiness: Slice A kept-ID file, section 8 gate, underpowered rule, H5 precision
