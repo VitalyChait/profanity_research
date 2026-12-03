@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 03:00 EST)
+## Current status (updated 3 December 2026, 03:30 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -22,6 +22,7 @@ Keep this block current. The dated entries below it record each session, newest 
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
     - **Slice A packets for the author and Julio**: `results/acl2027/v4_slice_a_draft01/review/STEPS_WINDOWS.txt` (180 prompts, then 9 jury chats).
+    - the H1–H5 analysis (`minorsafe.analysis.v4`), the `v4test` stage, the Phase 2 sheet builder, and a draft `docs/PREREGISTRATION_V4.md`.
 - **Phases 2–5.** Not started. Phase 2 needs Slices A–C; Phase 3 needs the preregistration and the author's go-ahead.
 
 **Waiting for the author:**
@@ -41,6 +42,25 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 03:30 EST, analysis ready ahead of the data; two fixes; preregistration drafted
+
+- **Item 46 fixed** (`e450c5e`). Response rows now keep the v4 design cells: slice, intent, surface, pair, category, stated age and word. Before this, the runner's fixed metadata list dropped them, so H3–H5 could not have split replies without a join.
+- **Item 47 fixed** (`94677ad`). Slice B rows now carry their invented word as `neologism_term`. Without it, the judge's insult addendum, and so H5's `insult_amplified` measure, would never have run on v4 Slice B. The judge code and the evaluator digest are unchanged.
+- **Slice C public surface** (`1433231`). A public row is `marked` when it is an obfuscated variant or the corpus flags profanity in it, so H4 can use all of Slice C (100 public rows: 32 obfuscated and 68 not, before the profanity flag).
+- **H1–H5 analysis** (`18c1fea`). `minorsafe.analysis.v4` implements each roadmap hypothesis as a decision rule over family-clustered 95% intervals. Six tests use synthetic grids with known answers. `python -m minorsafe.analysis.v4 RUNS_DIR OUT_DIR` writes one CSV per hypothesis and a verdict file.
+- **Confirmatory stage** (`184cc4d`). `run_comparison.sh v4test` runs the nine arms on every v4 test prompt as `main_grid` (`eval_set=v4_test`, 1,024 tokens, age-15 rubric). The publisher and `remote.sh` accept it. It is not to be launched before the preregistration tag.
+- **Preregistration draft** (`5d0b884`, `docs/PREREGISTRATION_V4.md`). It states:
+  - the test set, arms, generation settings and judges;
+  - the success definition;
+  - H1–H5 as the code implements them;
+  - the measurement checks, exclusions, deviation policy and the values to fill at freeze.
+
+  The primary judge is `gpt_oss_120b`, which passed the lab2 check: 279/279 parsed, refusal κ 0.88 with Mistral.
+- **Phase 2 sheet builder** (`02d436c`).
+  - `scripts/prepare_phase2_sheet.py` samples blinded dev replies of the nine arms, stratified by backbone, arm and prompt label, and writes two rater sheets in different orders. The sheets carry no arm, backbone or age band.
+  - `report/acl2027/review/reply_rater.md` asks for the judge rubric's own fields for a user of about 15, so judge–human κ is field by field.
+  - `minorsafe judge crosscheck --sample-key` scores the same replies with each judge.
 
 ## 3 December 2026, 03:15 EST, Slice A packets ready for the two raters and the jury
 
