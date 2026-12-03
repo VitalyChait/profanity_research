@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 04:45 EST)
+## Current status (updated 3 December 2026, 04:20 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -44,7 +44,7 @@ Keep this block current. The dated entries below it record each session, newest 
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
 
-## 3 December 2026, 04:45 EST, cost split into training and inference; methodology written into the roadmap
+## 3 December 2026, 04:20 EST, cost split into training and inference; methodology written into the roadmap
 
 The author asked: "for the cost, separate between training and inference as well", "Write it in the roadmap files" and "make sure to document the steps and the entire methodology".
 
