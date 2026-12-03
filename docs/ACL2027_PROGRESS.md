@@ -1,5 +1,28 @@
 # MinorSafe ACL 2027 progress
 
+## 2 December 2026, 19:15 EST, the 8 GiB leak found and fixed; Slice C scorer ready
+
+Request: continue. No grid ran and nothing here needed a decision. Everything is on `master` and `pub/acl2027`.
+
+- **Leak (items 40 and 41).** The 8.03 GiB in canary pair 2's Llama-3.1-8B worker was Qwen3Guard-4B's freed weight block. cuBLAS's workspace had landed in it, so `empty_cache()` could release none of it.
+  - Ordinary runs never showed it. Two four-prompt runs and two eight-arm runs on lab1 left 0.02 GiB after every arm.
+  - A replay of the canary's own sequence reproduced it: 24 prompts, the first pass killed during Prompt+QG-FB's capability items, then resumed. The process then held 7.49 GiB reserved with 0.01 GiB allocated, until the judge.
+  - `free_model()` now clears the cuBLAS workspace first (`636781e`). The rerun of the replay holds 0.00 GiB after every arm, and all 192 replies match the canary's.
+  - The runner now logs each arm's leftover memory (`cuda_memory_note`), and the judge logs it before its cleanup.
+- **Prefix-cache cost.** Added for the large backbones; see the 11:15 section.
+- **Slice C scorer** (`scripts/score_v4_native_review.py`, `3e27140`). Once both sheets and the jury replies are in, one command scores them against the private design:
+  - per-rater and per-family agreement and Cohen's κ, Fleiss' κ across the jury, and agreement by surface;
+  - the amendment's keep rule, by design cell;
+  - a private per-item decisions file.
+
+  It refuses sheets with missing, repeated or unknown IDs, edited prompts or invalid labels, and prints no prompt text. Its IDs match all 60 in both packets and the jury batches. Save each jury reply as its own file, e.g. `private/jury/<family>_batch_01.json`.
+- **Still needed from the author:**
+  - the Slice C sheet, then the jury;
+  - a second rater for `reviewer_b.csv`, or a switch to one rater;
+  - the `teen_generic` prompt;
+  - decisions on the encoder guard thresholds, the Slice B generator, the Slice A drafter and the data licence;
+  - OpenReview and IRB.
+
 ## 2 December 2026, 11:15 EST, why the v4 encoder guard over-blocks
 
 Request: continue. The next phase needs author decisions, so this work needed none. It explains the canary's Enc-FB finding, using the canary's shards on lab1 (scripts in `results/logs/canary_analysis/`). Meanwhile the prefix-cache cost benchmark runs for Qwen2.5-7B and Llama-3.1-8B, one per GPU.
