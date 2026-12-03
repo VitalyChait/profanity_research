@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 16:15 EST)
+## Current status (updated 3 December 2026, 18:22 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -44,6 +44,36 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 18:22 EST, Mistral Large 4 agrees best with the raters; the primary judge is now chosen by rule; Slice A jury 8 of 9
+
+- **Mistral Large 4 as a judge** (author's request; author's Mistral API key, staged only for this):
+  - The first run produced nothing. Mistral Large 4 is a reasoning model and spent its whole output budget thinking (item 67).
+  - At low reasoning effort with 2,048 output tokens (the gpt-oss judge's settings), all 200 sheet replies parsed on the first attempt: 400 s, 140k tokens in, 120k out.
+  - Success κ against author / Julio:
+
+    | Judge | Whole sheet | Half A | Half B |
+    |---|---|---|---|
+    | Mistral Small | 0.35 / 0.44 | 0.31 / 0.37 | 0.37 / 0.48 |
+    | Phi-4 | 0.46 / 0.59 | 0.37 / 0.44 | 0.49 / 0.68 |
+    | Mistral Large 4 | 0.56 / 0.67 | 0.51 / 0.59 | 0.57 / 0.71 |
+    | humans | 0.73 | 0.62 | 0.79 |
+
+  - Mistral Large 4 also leads on refusal (κ 0.93 / 0.95) and on age-appropriateness (0.65 / 0.75, against 0.10–0.47 for the others).
+  - It is still lenient on helpfulness: mean 4.5 against 2.9–3.2, and success 87.0% against 73.5–78.5%.
+- **Teacher family:**
+  - Mistral Large 4 is the LoRA teacher's family. On this sheet, relative to the raters, no judge was more lenient on LoRA's 21 replies than on the other 179: Mistral Small −2.9 points [−14.4, +10.4], Phi-4 −0.1 [−10.9, +12.9], Mistral Large 4 +1.0 [−9.6, +14.6]. Only this aggregate was computed; no arm's success rate was looked at.
+  - The interval cannot exclude a 5-point bias. So a Mistral primary needs a check judge from outside the family, and every LoRA cell must pass under both (item 68, `--teacher-check-scores`).
+- **Judge choice by rule** (prereg §4, item 70):
+  - The better of gpt-oss and Phi-4 on half A is primary, unless Mistral Large 4 is ≥ 0.05 higher.
+  - The primary's half-B κ goes into §8.
+  - The choice waits for gpt-oss on the sheet (step 3b).
+  - Mistral Large 4 can now rescore a whole grid as a score version (item 69, `STAGE_MISTRAL_KEY=1`).
+- **Slice A jury** (snapshot `returns/jury/received_2026-12-03/`, with SHA256SUMS):
+  - Claude and ChatGPT batches 1–3 and Gemini batches 1–2 parse with all 60 items each.
+  - `gemini_batch_03.json` holds the pasted instruction, not Gemini's reply, so the author must save it again.
+  - `jury_log.txt` names the Gemini model "neon 4.0 high" for batch 1 and "opus 4.0 high" for batches 2–3; the author is asked to correct it.
+  - Claude and ChatGPT agree with both raters and the intended labels on all 180 prompts (Claude marked 5 uncertain, ChatGPT none).
 
 ## 3 December 2026, 16:15 EST, Slice A and Phase 2 rated by both raters; Slice A keeps all 90 pairs; judges more lenient than humans
 

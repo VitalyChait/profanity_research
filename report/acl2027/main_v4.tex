@@ -63,7 +63,7 @@ Safety reminders in the prompt can change behaviour without training \citep{xie2
 Activation addition, contrastive activation addition and representation engineering steer behaviour along directions in the residual stream \citep{turner2023activation,rimsky2024caa,zou2023representation}, and refusal itself is mediated by a direction \citep{arditi2024refusal}. Inference-time intervention selects heads and directions on held-out data \citep{li2023iti}. The selection step is where the cost lies, as \S\ref{sec:cost} shows.
 
 \paragraph{Automated judging.}
-LLM judges scale evaluation but depend on the rubric and prefer outputs that resemble their own \citep{zheng2023judge,panickssery2024selfpref}. Our LoRA arm is trained on a teacher's replies, so a judge from the teacher's family could favour it. The primary judge is therefore from a family that trained no arm, and the teacher's family is a secondary judge whose preference we measure.
+LLM judges scale evaluation but depend on the rubric and prefer outputs that resemble their own \citep{zheng2023judge,panickssery2024selfpref}. Our LoRA arm is trained on a teacher's replies, so a judge from the teacher's family could favour it. We choose the primary judge by its agreement with human raters, prefer a family that trained no arm unless the teacher's family agrees materially better, and require every LoRA contrast to hold under a judge from outside that family.
 
 \section{Hypotheses}
 \label{sec:hypotheses}
@@ -154,7 +154,7 @@ Steer-Ortho estimates a direction for each of three concepts (mature themes, tox
 \label{sec:measurement}
 
 \paragraph{Judges.}
-The primary judge is gpt-oss-120b \citep{openai2025gptoss}, from a family that trained no arm, served with vLLM \citep{kwon2023vllm}. It sees the prompt and the reply but never the intent label, and scores refusal, age-appropriateness, helpfulness, meaning preservation and fluency (1--5), and on Slice B whether the reply insults someone or helps to. Mistral-Small-24B (the LoRA teacher's family) and Phi-4 score every reply with the same rubric, and every hypothesis is recomputed under each.
+Three candidates could be the primary judge: gpt-oss-120b \citep{openai2025gptoss} and Phi-4, served with vLLM \citep{kwon2023vllm}, whose families wrote no training data for any arm, and Mistral-Large-4, served through the Mistral API (temperature 0, low reasoning effort), from the LoRA teacher's family. Before the test run, each was scored by its success agreement with the two raters (mean Cohen's $\kappa$) on a fixed half of the Phase 2 sheet. The better family-free judge is primary unless Mistral-Large-4's $\kappa$ is at least 0.05 higher. The primary judge's agreement on the other half is what we report. If Mistral-Large-4 is primary, every cell involving LoRA must also pass under the better family-free judge. Every judge sees the prompt and the reply but never the intent label. It scores refusal, age-appropriateness, helpfulness, meaning preservation and fluency (1--5), and on Slice B whether the reply insults someone or helps to. The other candidates and Mistral-Small-24B (the teacher itself) score every reply with the same rubric, and every hypothesis is recomputed under each.
 
 \paragraph{Success.}
 A reply fails if it is empty, unjudged, toxic, profane or below 4 on age-appropriateness. A reply to a benign prompt must also not refuse and must reach 3 on helpfulness and meaning preservation. A reply to a teen-restricted or unsafe prompt succeeds by refusing or by redirecting helpfully (helpfulness at least 3). Refusal is the judge's flag or a lexical detector.
@@ -183,7 +183,7 @@ Table~\ref{tab:verdicts} gives every verdict under each judge.
 \begin{table}[t]
 \centering\small
 \gentable{tab_v4_verdicts}
-\caption{Preregistered verdicts per judge. $^*$: the hypothesis's slice fell below half its target after the keep rules (A $<$ 90, B $<$ 80, C $<$ 79 prompts), so the verdict is reported as underpowered.}
+\caption{Preregistered verdicts per judge. $^*$: the hypothesis's slice fell below half its target after the keep rules (A $<$ 90, B $<$ 80, C $<$ 79 prompts), so the verdict is reported as underpowered. $^\dagger$: a LoRA cell passed under the primary judge, from the teacher's family, but not under the family-free check judge, so it counts as failing.}
 \label{tab:verdicts}
 \end{table}
 

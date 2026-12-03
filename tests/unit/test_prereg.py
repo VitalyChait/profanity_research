@@ -163,8 +163,11 @@ def test_every_section_8_value_must_be_filled_before_launch(tmp_path):
 def test_the_real_preregistration_lists_what_the_freeze_still_needs():
     text = (ROOT / prereg.PREREG).read_text(encoding="utf-8")
     open_rows = prereg.unfilled_rows(text)
-    assert set(open_rows) <= {"Prompts per slice after the keep rules", "Phase 2 agreement (κ)"}
-    if (
-        prereg.preregistered_digest(text) is None
-    ):  # before the freeze both are open (the digest row is separate)
-        assert open_rows == ["Prompts per slice after the keep rules", "Phase 2 agreement (κ)"]
+    freeze_rows = [
+        "Prompts per slice after the keep rules",
+        "Primary judge (§4 rule, half A of the Phase 2 sheet)",
+        "Phase 2 agreement (κ)",
+    ]
+    assert set(open_rows) <= set(freeze_rows)
+    if prereg.preregistered_digest(text) is None:  # before the freeze all are open (the digest row is separate)
+        assert open_rows == freeze_rows

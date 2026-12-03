@@ -883,3 +883,19 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 
   The 7 tests of `test_api_judge.py` still pass on the shared client. Full suite 719 passed.
 
+### 70. The primary judge was fixed by family alone, before any evidence of agreement with humans
+
+- **Problem.** The preregistration made gpt-oss-120b primary because its family trained no arm. The returned Phase 2 sheet showed that judges differ widely in agreement with the raters (item 67), and gpt-oss had not yet been measured. Keeping a judge for its family when a materially better one exists would weaken every verdict. Switching to the best-agreeing judge on the same 200 replies would inflate its reported agreement.
+- **Fix.**
+  - `PREREGISTRATION_V4.md` §4 now chooses the primary judge by rule:
+    - the candidates are gpt-oss-120b, Phi-4 and Mistral Large 4;
+    - each is scored by its mean success κ against the two raters on half A (`score_phase2.py --half A`);
+    - the better of gpt-oss and Phi-4 wins unless Mistral Large 4 is at least 0.05 higher;
+    - the winner's half-B κ is the reported agreement.
+  - A Mistral primary triggers the item 68 check on every LoRA cell. The change is dated, with its reasons and the dev numbers.
+  - §6's self-preference check covers each Mistral judge.
+  - §8 lists the candidates and gains the row "Primary judge (§4 rule, half A of the Phase 2 sheet)", so the freeze gate (`prereg.unfilled_rows`) refuses until the choice is recorded.
+  - The paper's judge paragraphs and verdict caption say the same, and roadmap step 3e runs the rule.
+- **Status.** Rule fixed. The choice waits for gpt-oss on the sheet (step 3b, lab2, after Slice B). Half-A scores so far: Mistral Large 4 0.55, Phi-4 0.41, Mistral Small 0.34. If gpt-oss scores below 0.50, Mistral Large 4 becomes primary with the check.
+- **Test.** `test_prereg.py::test_the_real_preregistration_lists_what_the_freeze_still_needs` now expects the three open §8 rows, in order: slice sizes, primary judge, κ. The 14 prereg tests pass.
+
