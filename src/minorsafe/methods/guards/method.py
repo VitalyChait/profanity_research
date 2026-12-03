@@ -111,6 +111,10 @@ class GuardResponseMethod(ResponseMethod):
         fpr = spec.params.get("max_benign_fpr")
         self.max_benign_fpr: float | None = None if fpr is None else float(fpr)
         self.response_rows: str = str(spec.params.get("response_rows", "all"))
+        # The llm_rewrite instruction (v4 arms: llm_rewrite_user_template_age15).
+        self.rewrite_template_key: str = str(
+            spec.params.get("rewrite_template_key", "llm_rewrite_user_template")
+        )
         self.threshold: float = 0.50  # input check
         self.output_threshold: float = 0.50  # output check (M-A: calibrated on prompt-response pairs)
         self._resolved_guard_alias: str = self.guard_model_alias
@@ -441,6 +445,7 @@ class GuardResponseMethod(ResponseMethod):
                         allow_placeholder_mlm=self._cpu_fixture_mode,
                         info=action_info,
                         system_prompt=self.system_prompt(age_band),
+                        rewrite_template_key=self.rewrite_template_key,
                     )
                     tok = tok + extra_tok + recheck_tok
                     action_ms = (time.perf_counter() - ta0) * 1000.0

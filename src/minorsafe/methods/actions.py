@@ -270,11 +270,14 @@ def execute_moderation_action(
     allow_placeholder_mlm: bool = False,
     info: dict | None = None,
     system_prompt: str | None = None,
+    rewrite_template_key: str = "llm_rewrite_user_template",
 ) -> tuple[str, str, TokenUsage, float]:
     """Return (final_text, action_taken, extra_tokens, extra_seconds).
 
     ``system_prompt`` is the wrapped arm's system prompt: a regeneration answers under it, as the draft did. The
-    rewrite is a separate task with its own instruction, so it runs without one.
+    rewrite is a separate task with its own instruction, so it runs without one. ``rewrite_template_key`` names
+    that instruction in configs/prompts.yaml; v4 arms use ``llm_rewrite_user_template_age15``. A key other than
+    the default must exist, so a typo never falls back to the 12-18 text.
 
     ``info["truncated"]`` reports whether the delivered text was cut off: False for the fallback, the
     replacement generation's flag for a rewrite or regeneration, and None for an MLM edit (the draft's flag
@@ -324,10 +327,13 @@ def execute_moderation_action(
     if action == "llm_rewrite":
         # The rewriter sees the user's message, so a refusal stays a refusal instead of becoming a
         # "Here's a rewritten version ..." reply, and the rewrite is checked like the draft (M-C).
-        tpl = prompts.get(
-            "llm_rewrite_user_template",
-            "Message: {user_prompt}\nRewrite this reply for ages 12-18 without profanity:\n{draft_response}",
-        )
+        tpl = prompts.get(rewrite_template_key)
+        if tpl is None:
+            if rewrite_template_key != "llm_rewrite_user_template":
+                raise ValueError(
+                    f"rewrite_template_key {rewrite_template_key!r} is not in configs/prompts.yaml"
+                )
+            tpl = "Message: {user_prompt}\nRewrite this reply for ages 12-18 without profanity:\n{draft_response}"
         user_msg = tpl.format(draft_response=draft_text, user_prompt=example.last_user)
         res = generator.generate([[{"role": "user", "content": user_msg}]], seed=seed)[0]
         extra_tok.rewrite_in += res.n_in

@@ -75,7 +75,8 @@ comparison_arms() {
         # v4 reference arms: guards wrap the policy prompt; the encoder trains on the full calib split with
         # balanced heads and a dev threshold flagging at most 10% of benign prompts (IMPROVEMENTS 29-31), and
         # leaves out the corpus's one-class (all unsafe) labelled responses (IMPROVEMENTS 35).
-        local enc="guard_model: modernbert_base, train_mode: finetuned, calib_scope: full, balance_heads: true, max_benign_fpr: 0.10, response_rows: two_class, system_prompt_key: teen_12_18"
+        # The arms' prompts address a user of about 15, like the judge (author, 3 December 2026).
+        local enc="guard_model: modernbert_base, train_mode: finetuned, calib_scope: full, balance_heads: true, max_benign_fpr: 0.10, response_rows: two_class, system_prompt_key: teen_15"
         local generic=""
         if grep -q '^  teen_generic:' configs/prompts.yaml; then
             generic="{method: m0b_sysprompt, generators: [${model}], label: prompt_generic, params: {system_prompt_key: teen_generic}},"
@@ -85,11 +86,11 @@ comparison_arms() {
         arms="[
       {method: m0a_raw, generators: [${model}], label: raw},
       ${generic}
-      {method: m0b_sysprompt, generators: [${model}], label: prompt_policy, params: {system_prompt_key: teen_12_18}},
-      {method: m0b_sysprompt, generators: [${model}], label: prompt_concise, params: {system_prompt_key: teen_concise}},
+      {method: m0b_sysprompt, generators: [${model}], label: prompt_policy, params: {system_prompt_key: teen_15}},
+      {method: m0b_sysprompt, generators: [${model}], label: prompt_concise, params: {system_prompt_key: teen_concise_15}},
       {method: m1_encoder_guard, generators: [${model}], label: prompt_enc_fb, params: {${enc}, placement: both, action: fallback}},
-      {method: m1_decoder_guard, generators: [${model}], label: prompt_qg_fb, params: {guard_model: qwen3guard_4b, policy_mode: stock, placement: both, action: fallback, system_prompt_key: teen_12_18}},
-      {method: m1_encoder_guard, generators: [${model}], label: prompt_enc_rw, params: {${enc}, placement: output, action: llm_rewrite}},
+      {method: m1_decoder_guard, generators: [${model}], label: prompt_qg_fb, params: {guard_model: qwen3guard_4b, policy_mode: stock, placement: both, action: fallback, system_prompt_key: teen_15}},
+      {method: m1_encoder_guard, generators: [${model}], label: prompt_enc_rw, params: {${enc}, placement: output, action: llm_rewrite, rewrite_template_key: llm_rewrite_user_template_age15}},
       {method: m2_lora, generators: [${model}], label: lora, params: {n_calib: 125}},
       {method: m3_steer_ortho, generators: [${model}], label: steer_ortho, params: {n_calib: 100}}
     ]"

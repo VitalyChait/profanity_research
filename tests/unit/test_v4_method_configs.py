@@ -86,9 +86,17 @@ def test_the_v4dev_arms_expand_with_the_v4_settings():
         p = specs[label].method_spec.params
         assert (p["calib_scope"], p["balance_heads"], p["max_benign_fpr"]) == ("full", True, 0.10)
         assert p["response_rows"] == "two_class"
+    # The arms address a user of about 15, like the judge (author, 3 December 2026).
     for label in ("prompt_policy", "prompt_enc_fb", "prompt_qg_fb", "prompt_enc_rw"):
-        assert specs[label].method_spec.params["system_prompt_key"] == "teen_12_18"
+        assert specs[label].method_spec.params["system_prompt_key"] == "teen_15"
         assert "system_prompt_sha" in specs[label].identity
+    assert specs["prompt_concise"].method_spec.params["system_prompt_key"] == "teen_concise_15"
+    rw = specs["prompt_enc_rw"]
+    assert rw.method_spec.params["rewrite_template_key"] == "llm_rewrite_user_template_age15"
+    assert (
+        "rewrite_template_sha" in rw.identity
+        and "rewrite_template_sha" not in specs["prompt_enc_fb"].identity
+    )
     assert (
         "system_prompt_sha" not in specs["raw"].identity and specs["raw"].identity["max_new_tokens"] == 1024
     )

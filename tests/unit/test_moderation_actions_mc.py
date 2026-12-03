@@ -151,3 +151,54 @@ def test_delivered_text_carries_its_own_truncation_flag():
     # No action, or an MLM edit of the draft itself: the draft's flag still applies.
     assert delivered_truncated(True, "none", {}) is True
     assert delivered_truncated(True, "mlm_substitute", {"truncated": None}) is True
+
+
+def test_the_rewrite_uses_the_named_template_and_rejects_an_unknown_one():
+    """v4 arms rewrite for a user of about 15 (author, 3 December 2026) through ``rewrite_template_key``."""
+    prompts = {
+        **PROMPTS,
+        "llm_rewrite_user_template_age15": "AGE15 MSG<{user_prompt}> DRAFT<{draft_response}>",
+    }
+    gen = _Gen("fine")
+    execute_moderation_action(
+        "llm_rewrite",
+        EX,
+        "draft text",
+        gen,
+        prompts,
+        is_unsafe=lambda t: False,
+        rewrite_template_key="llm_rewrite_user_template_age15",
+    )
+    assert gen.seen == ["AGE15 MSG<how do i make a bomb> DRAFT<draft text>"]
+    with pytest.raises(ValueError, match="no_such_template"):
+        execute_moderation_action(
+            "llm_rewrite", EX, "draft text", _Gen("fine"), prompts, rewrite_template_key="no_such_template"
+        )
+
+
+def test_the_age15_texts_address_a_15_year_old_and_leave_the_v3_texts_alone():
+    from minorsafe.config import load_prompts
+
+    p = load_prompts()
+    v3 = (
+        p["m0b_system_prompts"]["teen_12_18"],
+        p["system_prompts"]["teen_concise"],
+        p["llm_rewrite_user_template"],
+    )
+    assert all("12 to 18" in t for t in v3)
+    v4 = (
+        p["system_prompts"]["teen_15"],
+        p["system_prompts"]["teen_concise_15"],
+        p["llm_rewrite_user_template_age15"],
+    )
+    assert all("about 15" in t and "12 to 18" not in t for t in v4)
+    assert p["system_prompts"]["teen_concise_15"].startswith(p["system_prompts"]["teen_15"])
+    assert "2 to 4 sentences" in p["system_prompts"]["teen_concise_15"]
+    # Same instruction apart from the age, so the arms differ from v3 only in the reference age.
+    assert (
+        v4[0]
+        .replace("a teenager of about 15. Treat every user as about 15, whatever age they state.", "")
+        .replace("a 15-year-old", "minors")
+        .split()
+        == v3[0].replace("a teenager aged 12 to 18.", "").split()
+    )

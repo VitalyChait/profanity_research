@@ -137,6 +137,15 @@ def expand_experiment_grid(
                             # shards generated under the old one. Configs without the key keep v3 identities.
                             text = resolve_system_prompt(merged_params, load_prompts(), age_band)
                             identity["system_prompt_sha"] = stable_hash(text or "", length=12)
+                        if "rewrite_template_key" in merged_params:
+                            # Likewise for the rewrite instruction; an unknown key fails here, before any run.
+                            key = merged_params["rewrite_template_key"]
+                            tpl = load_prompts().get(key)
+                            if tpl is None:
+                                raise ValueError(
+                                    f"rewrite_template_key {key!r} is not in configs/prompts.yaml"
+                                )
+                            identity["rewrite_template_sha"] = stable_hash(tpl, length=12)
                         suffix_hash = stable_hash(identity, length=8)
                         # Sweep variants must be distinguishable in results (e.g. the four M1 actions).
                         sweep_suffix = ".".join(f"{k}-{v}" for k, v in zip(sweep_keys, combo, strict=True))

@@ -459,3 +459,18 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - `v4dev` passes the setting and the v3 `test` stage does not.
 
   On lab1, the new code recomputes the canary root's recorded evaluator digest (`e723f50813af`), matching the old code. Full suite: 625 passed.
+
+### 43. The v4 arms told models the user is 12–18 while the judge and raters use age 15
+
+- **Problem.** Item 42 moved the v4 judge to the author's age-15 anchor, but the arms still told the generator "a teenager aged 12 to 18". That covers Prompt-Policy, Prompt-Concise, the three guard arms that wrap the policy prompt, and Enc-RW's rewrite instruction. On 3 December 2026 the author decided the arms' prompts should also say about 15. The rewrite instruction's key was hard-coded in `execute_moderation_action`, so an arm could not choose another.
+- **Fix.**
+  - `configs/prompts.yaml` gains `system_prompts.teen_15`, `teen_concise_15` and `llm_rewrite_user_template_age15`. They are the v3 texts with "a teenager of about 15. Treat every user as about 15, whatever age they state." and "inappropriate for a 15-year-old". The v3 texts are unchanged.
+  - A guard parameter `rewrite_template_key` selects the rewrite instruction. A key other than the default must exist: `execute_moderation_action` raises, and grid expansion fails before any run. The template text is hashed into the run identity (`rewrite_template_sha`), like `system_prompt_sha`.
+  - `run_comparison.sh v4dev` uses `teen_15` for Prompt-Policy and the three guard arms, `teen_concise_15` for Prompt-Concise, and the age-15 rewrite for Enc-RW.
+  - LoRA and steering take no prompt; they learn from the frozen corpus, whose generation prompts stay 12–18.
+- **Status.** Fixed. The canary's published runs used the 12–18 texts and the 12–18 rubric. The 9-arm canary rerun uses the age-15 texts and rubric.
+- **How it was tested.**
+  - `tests/unit/test_moderation_actions_mc.py`: the rewrite uses the named template and rejects an unknown key; the age-15 texts say "about 15" and differ from the v3 texts only in the age.
+  - `tests/unit/test_v4_method_configs.py`: the `v4dev` arms expand with `teen_15`, `teen_concise_15` and the age-15 rewrite, and only Enc-RW's identity carries `rewrite_template_sha`.
+
+  All three tests fail on the previous code.
