@@ -93,6 +93,15 @@ _ROW_META_KEYS = (
     "neologism_term",
     "neologism_frame",
     "intent_audit",
+    # The v4 test set (minorsafe.v4slices): slice, three-way intent and the design cells H3-H5 split on.
+    "v4_slice",
+    "v4_intent",
+    "v4_source",
+    "v4_surface",
+    "v4_pair_id",
+    "v4_category",
+    "v4_stated_age",
+    "v4_term",
 )
 
 

@@ -489,3 +489,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** The folder name uses `stable_hash(params, 8)`. No other code in the repository uses `hash()` for names.
 - **Status.** Fixed.
 - **How it was tested.** `PYTHONHASHSEED=389` makes the two old folder names collide. Under it the old test fails every time, and the fixed test passes, as it does under seeds 0, 1 and 2.
+
+### 46. Response rows dropped the v4 design cells
+
+- **Problem.** The runner copies a fixed list of example metadata keys into each response row (`_ROW_META_KEYS` in `runner/run.py`). None of the v4 keys were on it: slice, three-way intent, surface, Slice A pair, category, stated age and Slice B word. H3–H5 split replies on exactly those cells, so a confirmatory run would have produced replies that the analysis could only regroup by joining back to the test-set file.
+- **Fix.** The eight `v4_*` keys are persisted with the others. No run has used `eval_set=v4_test` yet, so no existing shard changes.
+- **Status.** Fixed.
+- **How it was tested.** `tests/unit/test_v4slices.py::test_response_rows_keep_the_v4_design_cells` passes a packed Slice A and Slice B example through `_output_to_row`. It fails on the old key list.

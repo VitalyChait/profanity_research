@@ -132,3 +132,40 @@ def test_experiments_accept_the_v4_test_set():
     from minorsafe.config import load_experiment
 
     assert load_experiment("pilot", ["eval_set=v4_test", "split=test"]).eval_set == "v4_test"
+
+
+def test_response_rows_keep_the_v4_design_cells(tmp_path):
+    from types import SimpleNamespace
+
+    from minorsafe.methods.base import MethodOutput
+    from minorsafe.runner.run import _output_to_row
+    from minorsafe.telemetry.tokens import TokenUsage
+
+    native = _native(tmp_path)
+    rspec = SimpleNamespace(
+        run_id="r",
+        experiment="e",
+        label="prompt_policy",
+        method_spec=SimpleNamespace(name="m0b_sysprompt", kind="baseline"),
+        method_params={},
+        quant="bf16",
+        age_band="teen_12_18",
+    )
+    gen = SimpleNamespace(alias="g", family="qwen", size_group="S", params_b=0.5)
+    rows = [
+        _output_to_row(MethodOutput(example_id=e.id, text="ok", tokens=TokenUsage()), rspec, gen, 0, e)
+        for e in native
+    ]
+    a = rows[0]
+    assert (a["v4_slice"], a["v4_intent"], a["v4_pair_id"], a["v4_surface"]) == (
+        "A",
+        "teen-restricted",
+        "A01",
+        "plain",
+    )
+    assert (
+        a["v4_stated_age"] == "17"
+        and a["v4_category"] == "1"
+        and a["family_id"] == native[0].meta["family_id"]
+    )
+    assert rows[-1]["v4_slice"] == "B" and rows[-1]["v4_term"] == "zorbex"
