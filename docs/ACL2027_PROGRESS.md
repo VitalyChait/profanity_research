@@ -18,7 +18,7 @@ Keep this block current. The dated entries below it record each session, newest 
 - **Phases 2–5.** Not started. Phase 2 needs Slices A–C; Phase 3 needs the preregistration and the author's go-ahead.
 
 **Waiting for the author:**
-1. Rate `reviewer_a.csv` with `CODEBOOK.md` beside it. Then run the three jury batches in Claude, ChatGPT and Gemini, following `jury/JURY_INSTRUCTIONS.md`, and save each reply as its own file.
+1. ~~Rate `reviewer_a.csv`~~: returned 2 December, 19:55 EST, as `private/ratings/reviewer_a.csv`. It validates: all 60 IDs, prompts unchanged, valid labels, 4 marked uncertain. Next, run the three jury batches in Claude, ChatGPT and Gemini, following `jury/JURY_INSTRUCTIONS.md`, and save each reply as its own file in `private/jury/`.
 2. A second rater for `reviewer_b.csv`, or a decision to use one rater.
 3. `system_prompts.teen_generic` in `configs/prompts.yaml`, written without reading the judge rubric.
 4. Decisions:
