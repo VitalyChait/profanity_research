@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 08:00 EST)
+## Current status (updated 3 December 2026, 07:55 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -45,7 +45,7 @@ Keep this block current. The dated entries below it record each session, newest 
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
 
-## 3 December 2026, 08:00 EST, post-fix dev run checked; Phi-4 score version; early sign of teacher self-preference; single-request cost run launched
+## 3 December 2026, 07:55 EST, post-fix dev run checked; Phi-4 score version; early sign of teacher self-preference; single-request cost run launched
 
 **Post-fix dev run** (`postfix_dev`, lab1 code `f5465bd`, finished 07:26, 36/36 admitted).
 - Enc-FB at the 5% cap flags 15.7% of benign and 85.3% of unsafe dev prompts.
