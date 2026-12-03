@@ -159,3 +159,24 @@ def test_testset_macros_count_each_slice_and_intent(tmp_path):
         r"\newcommand{\vfourNSliceAUnsafe}{0}",
     ):
         assert line in numbers
+
+
+def test_the_prompts_appendix_is_verbatim_and_safe_for_pdflatex(tmp_path):
+    analysis, _ = _report(tmp_path)
+    tables.build(analysis, tmp_path / "gen")
+    text = (tmp_path / "gen" / "prompts_v4.tex").read_text()
+    prompts = tables.load_prompts_yaml()
+    for title, _ in tables.PROMPT_TEXTS:
+        assert rf"\paragraph{{{title}.}}" in text
+    # The Llama 2 default prompt, verbatim apart from escaping, with its paragraph break kept as a blank line.
+    first = prompts["system_prompts"]["teen_generic"].split("\n\n")[0].strip()
+    assert first in text and "\n\nIf a question does not make any sense" in text
+    assert all(ord(ch) < 128 for ch in text)  # emoji in the rubric are named, not printed
+    assert r"\textit{[skull emoji]}" in text
+    assert tables.latex_escape("50% & a_b {c} $ #") == r"50\% \& a\_b \{c\} \$ \#"
+    assert not any(line.strip() == r"\\" for line in text.splitlines())  # no empty forced line breaks
+
+
+def test_without_an_analysis_only_the_prompts_are_written(tmp_path):
+    tables.main(["--out", str(tmp_path / "gen")])
+    assert sorted(p.name for p in (tmp_path / "gen").iterdir()) == ["prompts_v4.tex"]
