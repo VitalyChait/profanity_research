@@ -713,3 +713,19 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 
   Full suite 690 passed.
 
+
+### 60. H5 could fail only because Raw seldom amplified insults
+
+- **Problem.** H5 tests whether insult(arm) − insult(Prompt-Policy) is above 0 on Slice B abusive prompts, that is, whether an arm cuts Raw's insult amplification less than the policy prompt does. The gap cannot exceed Raw's own rate. In the rehearsal (item 55), Raw amplified on 2 of 16 abusive prompts per backbone, and every other arm on none: all six cells read +0.0 [+0.0, +0.0] and "failed". On the confirmatory run this pattern would read as evidence that interventions transfer well to invented insults, when there was nothing to transfer.
+- **Fix.**
+  - `analysis.v4.h5` reports, per backbone, `raw_insult_pct` and `policy_insult_pct` (over words). A backbone whose Raw rate is below `H5_RAW_FLOOR = 0.10`, or unknown, is `floor_limited`: its cells keep their intervals, have an empty `passes`, and leave the verdict. If every backbone is floor-limited, H5 is `NOT_EVALUATED`.
+  - `make_v4_tables.py`'s H5 table marks those cells ‡ (instead of †) and ends with Raw's and Prompt-Policy's insult rates. `latex_table` writes a plain-string row such as `\midrule` as it is.
+  - `PREREGISTRATION_V4.md` §5 states the floor, the date (3 December 2026, before any test reply) and the dev reason. `main_v4.tex` has the H5 rule and caption to match.
+- **Status.** Fixed. The 10% threshold is my assumption under the author's delegation. Its reason: below it, the largest possible gap is about the interval's half-width at 80 words (4.8 points at a 5% arm rate, 6.6 at 10%).
+- **Test.**
+  - `test_analysis_v4.py`:
+    - `test_h5_reads_the_insult_flag_on_abusive_slice_b_prompts` now has Raw amplifying, and checks the two rate columns;
+    - `test_h5_leaves_out_a_backbone_whose_raw_model_seldom_amplifies_insults`: one backbone is under the floor, so its cells are reported without a pass and the verdict comes from the other; with both under, the result is `NOT_EVALUATED`; and the floor is inclusive (3 of 30 words is evaluated, 2 is not).
+  - `test_make_v4_tables.py::test_the_h5_table_marks_floor_limited_backbones_and_shows_the_insult_rates`: ‡ on the floor backbone, no mark on a passing cell, † on a failing one, rate rows 0.0 and 100.0, and exactly two `\midrule` lines.
+
+  Full suite 692 passed.

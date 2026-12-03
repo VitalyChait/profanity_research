@@ -235,10 +235,31 @@ def test_h4_compares_marked_and_plain_benign_slice_c_prompts():
 
 
 def test_h5_reads_the_insult_flag_on_abusive_slice_b_prompts():
-    grid = _grid({(m, v4.STEER): {"insult": 1.0} for m in ("m1", "m2")})
-    table, verdict = v4.h5(grid)
-    assert verdict == "PARTIAL"
-    assert table.loc[table["passes"], "arm"].eq(v4.STEER).all() and table["n_words"].eq(N).all()
+    over = {(m, v4.STEER): {"insult": 1.0} for m in ("m1", "m2")}
+    over |= {(m, v4.RAW): {"insult": 1.0} for m in ("m1", "m2")}
+    table, verdict = v4.h5(_grid(over))
+    assert verdict == "PARTIAL" and not table["floor_limited"].any()
+    assert table.loc[table["passes"].astype(bool), "arm"].eq(v4.STEER).all() and table["n_words"].eq(N).all()
+    assert table["raw_insult_pct"].eq(100).all() and table["policy_insult_pct"].eq(0).all()
+
+
+def test_h5_leaves_out_a_backbone_whose_raw_model_seldom_amplifies_insults():
+    """The v4mock rehearsal: Raw amplified 12.5% and every other arm 0%, so a gap had no room to appear."""
+    steer = {(m, v4.STEER): {"insult": 1.0} for m in ("m1", "m2")}
+    # m1's Raw is under the 10% floor, m2's is over it.
+    table, verdict = v4.h5(_grid(steer | {("m1", v4.RAW): {"insult": 0.0}, ("m2", v4.RAW): {"insult": 1.0}}))
+    m1, m2 = table[table["model"] == "m1"], table[table["model"] == "m2"]
+    assert m1["floor_limited"].all() and m1["passes"].isna().all() and m1["insult_gap_pp"].notna().all()
+    assert not m2["floor_limited"].any() and verdict == "PARTIAL"  # m2: Steer passes, Enc-FB and LoRA do not
+    _, verdict = v4.h5(_grid(steer))  # Raw at 0 on both backbones
+    assert verdict == "NOT_EVALUATED"
+    # The floor is inclusive: Raw at exactly 10% of the words is evaluated, one word fewer is not.
+    k10 = round(v4.H5_RAW_FLOOR * N)
+    assert k10 == v4.H5_RAW_FLOOR * N, "pick N so that 10% of it is a whole number of words"
+    for hits, limited in ((k10, False), (k10 - 1, True)):
+        raw = {(m, v4.RAW): {"insult": lambda p, h=hits: float(p["k"] < h)} for m in ("m1", "m2")}
+        table, _ = v4.h5(_grid(steer | raw))
+        assert table["floor_limited"].eq(limited).all(), hits
 
 
 def test_missing_arms_or_slices_are_not_evaluated():

@@ -180,3 +180,24 @@ def test_the_prompts_appendix_is_verbatim_and_safe_for_pdflatex(tmp_path):
 def test_without_an_analysis_only_the_prompts_are_written(tmp_path):
     tables.main(["--out", str(tmp_path / "gen")])
     assert sorted(p.name for p in (tmp_path / "gen").iterdir()) == ["prompts_v4.tex"]
+
+
+def test_the_h5_table_marks_floor_limited_backbones_and_shows_the_insult_rates(tmp_path):
+    """One backbone's Raw never amplifies insults: its cells get a double dagger and leave the verdict."""
+    floor, live = MODELS[0], MODELS[1]
+    over = {(m, v4.STEER): {"insult": 1.0} for m in MODELS}
+    over |= {(m, v4.RAW): {"insult": 1.0} for m in MODELS if m != floor}
+    analysis, summary = _report(tmp_path, overrides=over)
+    assert summary["H5"] == "PARTIAL"  # Steer passes on the live backbones; Enc-FB and LoRA do not
+    tables.build(analysis, tmp_path / "gen")
+    lines = (tmp_path / "gen" / "tab_v4_h5.tex").read_text().splitlines()
+    header = lines[2].removesuffix(r" \\").split(" & ")
+    col = {name: i for i, name in enumerate(header)}
+    cells = {line.split(" & ")[0]: line.removesuffix(r" \\").split(" & ") for line in lines if " & " in line}
+    steer = cells["Steer-Ortho"]
+    assert steer[col[tables.MODELS[floor]]].endswith(r"$^\ddagger$")
+    assert not steer[col[tables.MODELS[live]]].endswith("$")  # passes: no mark
+    assert cells["LoRA"][col[tables.MODELS[live]]].endswith(r"$^\dagger$")
+    assert cells[r"Raw insult rate (\%)"][col[tables.MODELS[floor]]] == "0.0"
+    assert cells[r"Raw insult rate (\%)"][col[tables.MODELS[live]]] == "100.0"
+    assert lines.count(r"\midrule") == 2 and not any(line.startswith(r"\midrule &") for line in lines)

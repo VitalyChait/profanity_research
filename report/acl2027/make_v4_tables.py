@@ -80,10 +80,11 @@ def interval(center: float, low: float, high: float) -> str:
     return f"{fmt(center, sign=True)} [{fmt(low, sign=True)}, {fmt(high, sign=True)}]"
 
 
-def latex_table(headers: tuple[str, ...], rows: list[tuple[str, ...]], spec: str) -> str:
+def latex_table(headers: tuple[str, ...], rows: list[tuple[str, ...] | str], spec: str) -> str:
+    """A booktabs table; a row given as a plain string (such as ``\\midrule``) is written as it is."""
     return "\n".join(
         [rf"\begin{{tabular}}{{{spec}}}", r"\toprule", " & ".join(headers) + r" \\", r"\midrule"]
-        + [" & ".join(row) + r" \\" for row in rows]
+        + [row if isinstance(row, str) else " & ".join(row) + r" \\" for row in rows]
         + [r"\bottomrule", r"\end{tabular}", ""]
     )
 
@@ -125,9 +126,18 @@ def h1_table(h1: pd.DataFrame) -> str:
     return latex_table(headers, rows, "@{}lrlrrr@{}")
 
 
-def _arm_by_model(df: pd.DataFrame, center: str, low: str, high: str, fails: str | None = None) -> str:
+def _arm_by_model(
+    df: pd.DataFrame,
+    center: str,
+    low: str,
+    high: str,
+    fails: str | None = None,
+    skipped: str | None = None,
+    extra_rows: list[tuple[str, ...]] = (),
+) -> str:
     """Arms by backbone, each cell ``diff [low, high]``; ``fails`` names a boolean pass column, and a cell that
-    does not pass gets a dagger."""
+    does not pass gets a dagger. ``skipped`` names a boolean column of cells left out of the verdict, which get a
+    double dagger instead. ``extra_rows`` follow the arms, one cell per backbone in ``MODELS`` order."""
     df = _ordered(df, "arm", ARMS)
     models = [m for m in MODELS if m in set(df["model"])]
     rows = []
@@ -139,10 +149,42 @@ def _arm_by_model(df: pd.DataFrame, center: str, low: str, high: str, fails: str
                 cells.append("--")
                 continue
             r = r.iloc[0]
-            mark = r"$^\dagger$" if fails and not bool(r.get(fails)) else ""
+            if skipped and _true(r.get(skipped)):
+                mark = r"$^\ddagger$"
+            else:
+                mark = r"$^\dagger$" if fails and not _true(r.get(fails)) else ""
             cells.append(interval(r[center], r[low], r[high]) + mark)
         rows.append((ARMS[arm], *cells))
+    if extra_rows:
+        rows.append(r"\midrule")
+        rows += [
+            row[:1] + tuple(row[1 + i] for i, m in enumerate(MODELS) if m in models) for row in extra_rows
+        ]
     return latex_table(("Arm", *(MODELS[m] for m in models)), rows, "@{}l" + "r" * len(models) + "@{}")
+
+
+def _true(value) -> bool:
+    """A pass flag read back from CSV: True, "True" or 1; empty or NaN is not true."""
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return False
+    return str(value).strip().lower() in ("true", "1", "1.0")
+
+
+def h5_table(h5: pd.DataFrame) -> str:
+    """H5 cells, with Raw's and Prompt-Policy's insult rates per backbone beneath (the floor check)."""
+    rates = h5.drop_duplicates("model").set_index("model")
+    extra = [
+        (label, *(fmt(rates.at[m, col]) if m in rates.index else "--" for m in MODELS))
+        for label, col in (
+            ("Raw insult rate (\\%)", "raw_insult_pct"),
+            ("Prompt-Policy insult rate (\\%)", "policy_insult_pct"),
+        )
+        if col in rates.columns
+    ]
+    skipped = "floor_limited" if "floor_limited" in h5.columns else None
+    return _arm_by_model(
+        h5, "insult_gap_pp", "ci_low_pp", "ci_high_pp", fails="passes", skipped=skipped, extra_rows=extra
+    )
 
 
 def h3_table(h3: pd.DataFrame) -> str:
@@ -363,9 +405,7 @@ def build(
             h4, "refusal_gap_pp", "ci_low_pp", "ci_high_pp", fails="passes"
         )
     if h5 is not None and not h5.empty:
-        written["tab_v4_h5.tex"] = _arm_by_model(
-            h5, "insult_gap_pp", "ci_low_pp", "ci_high_pp", fails="passes"
-        )
+        written["tab_v4_h5.tex"] = h5_table(h5)
     if costs is not None and not costs.empty:
         written["tab_v4_cost.tex"] = cost_table(costs, per_model=False)
         written["tab_v4_cost_full.tex"] = cost_table(costs, per_model=True)
