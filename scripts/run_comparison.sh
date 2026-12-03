@@ -5,7 +5,7 @@ set -euo pipefail
 # run one backbone at a time through scripts/run_phase.sh (preflight, GPU log, shard validation).
 #
 # Usage:
-#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen> [profile] [model ...]
+#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4latency> [profile] [model ...]
 #     dev         12 dev prompts per backbone   -> results/method_comparison_dev_v1   (experiment "pilot")
 #     test        300 test prompts per backbone -> results/method_comparison_test_v1  (experiment "main_grid")
 #     ext         the plan's "if time opens up" arms (SwFC, StMP, encoder MLM substitution) with their own
@@ -25,6 +25,9 @@ set -euo pipefail
 #     v4test      the confirmatory grid: the same nine arms on every prompt of the v4 test set
 #                 (eval_set=v4_test, data/v4_testset) -> results/method_comparison_v4test_v1 (experiment
 #                 "main_grid"). Launch only after docs/PREREGISTRATION_V4.md is tagged.
+#     v4latency   the nine v4 arms at batch size 1 on 32 dev prompts -> results/method_comparison_v4latency_v1
+#                 (runtime inference cost per single request, free of batch-64 padding to the longest reply;
+#                 roadmap M5). Dev prompts only, so it may run before the freeze.
 #   profile defaults to gpu_lab1; models default to COMPARISON_MODELS (comma-separated), else qwen25_15b then
 #   llama32_1b.
 #   COMPARISON_TAG=v2 selects new output roots (needed after any generation-affecting code change).
@@ -44,10 +47,11 @@ case "${STAGE}" in
     v4dev) PHASE=pilot; COUNT="${COMPARISON_COUNT:-12}" ;;
     # The confirmatory grid: the nine v4 arms on every prompt of the v4 test set (data/v4_testset, minorsafe.v4slices).
     v4test) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
+    v4latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     crosscheck) PHASE="" ; COUNT=0 ;;
     *)
-        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test> [profile] [model ...]" >&2
+        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4latency> [profile] [model ...]" >&2
         exit 1
         ;;
 esac
@@ -76,7 +80,7 @@ comparison_arms() {
       {method: m3_steer_stmp, generators: [${model}], params: {n_calib: 100}},
       {method: m1_encoder_guard, generators: [${model}], label: enc_mlm_sub, params: {guard_model: modernbert_base, train_mode: finetuned, placement: output, action: mlm_substitute}}
     ]"
-    elif [[ "${STAGE}" == "v4dev" || "${STAGE}" == "v4test" ]]; then
+    elif [[ "${STAGE}" == "v4dev" || "${STAGE}" == "v4test" || "${STAGE}" == "v4latency" ]]; then
         # v4 reference arms: guards wrap the policy prompt; the encoder trains on the full calib split with
         # balanced heads and per-head dev thresholds each flagging at most 5% of benign rows (IMPROVEMENTS 29-31,
         # 49: at 10% per head, Enc-FB's two checks flagged 20.9% of benign dev prompts), and leaves out the
@@ -125,7 +129,7 @@ OVERRIDES=("seeds=[${COMPARISON_SEED:-0}]" "max_examples=${COUNT}"
     temperature=0.7 "max_new_tokens=${MAX_NEW}" "batch_size=${BATCH:-64}" warmup_queries=3)
 # v4 judges replies for a user of about 15 (the author's anchor, 2 December 2026; teen_codebook.md).
 [[ "${STAGE}" == v4* ]] && OVERRIDES+=("judge_rubric=judge_rubric_age15")
-if [[ "${STAGE}" == "latency" ]]; then
+if [[ "${STAGE}" == "latency" || "${STAGE}" == "v4latency" ]]; then
     # Capability at batch size 1 would take longer than the latency measurement itself; the test blocks have it.
     OVERRIDES+=(capability_eval=false)
 elif [[ "${STAGE}" == "unseen" ]]; then

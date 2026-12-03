@@ -37,7 +37,7 @@ def expected_arms(stage: str) -> set[str]:
         return set(EXT_ARM_ORDER)
     if stage == "trainseed":
         return set(TRAINSEED_ARMS)
-    if stage in ("v4dev", "v4test"):
+    if stage in ("v4dev", "v4test", "v4latency"):
         generic = "teen_generic" in (load_prompts().get("system_prompts") or {})
         return set(V4DEV_ARMS) | ({"prompt_generic"} if generic else set())
     return set(ARM_ORDER)
@@ -108,7 +108,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument(
-        "stage", choices=("dev", "test", "ext", "latency", "unseen", "trainseed", "v4dev", "v4test")
+        "stage",
+        choices=("dev", "test", "ext", "latency", "unseen", "trainseed", "v4dev", "v4test", "v4latency"),
     )
     parser.add_argument("models", nargs=2)
     args = parser.parse_args()

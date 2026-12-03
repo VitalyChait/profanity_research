@@ -167,3 +167,22 @@ def test_the_v4test_stage_runs_the_nine_arms_on_the_whole_v4_test_set():
     pc = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pc)
     assert pc.expected_arms("v4test") == pc.expected_arms("v4dev") and "v4test" in pc.MAIN_GRID_STAGES
+
+
+def test_the_v4latency_stage_times_the_nine_arms_one_request_at_a_time():
+    """Runtime inference cost per single request (roadmap M5), on dev prompts, without capability items."""
+    import importlib.util
+    from pathlib import Path
+
+    command = _v4dev_command_stage("v4latency")
+    assert "method_comparison_v4latency_v1" in command and " pilot gpu_lab1 " in command
+    assert "batch_size=1" in command and "max_examples=32" in command and "capability_eval=false" in command
+    assert "max_new_tokens=1024" in command and "judge_rubric=judge_rubric_age15" in command
+    assert command.count("method:") == 9 and "eval_set=v4_test" not in command
+    path = Path(__file__).resolve().parents[2] / "scripts" / "publish_comparison.py"
+    spec = importlib.util.spec_from_file_location("publish_comparison", path)
+    pc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pc)
+    assert (
+        pc.expected_arms("v4latency") == pc.expected_arms("v4dev") and "v4latency" not in pc.MAIN_GRID_STAGES
+    )
