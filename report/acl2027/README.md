@@ -15,6 +15,21 @@ These read the three v3 test roots, the publication-specific pooled directory, t
 
 Copy the official ACL files **acl.sty** and **acl_natbib.bst** into this directory, then compile **main.tex** with Tectonic or **latexmk -pdf**. With no generated results, the source builds a working draft. **make_tables.py --allow-pending-human** builds the automated-results draft after the grid, while the default build requires all three author-agreement summaries. Check the page where Limitations begins and inspect the appendix tables and figure labels before packaging the review PDF.
 
+## v4 tables
+
+The v4 paper's tables come from `analysis.v4` reports, not from the v3 roots:
+
+~~~bash
+PYTHONPATH=src python -m minorsafe.analysis.v4 <test root>/runs/main_grid results/acl2027/v4_analysis --scores <gpt-oss digest>
+PYTHONPATH=src python -m minorsafe.analysis.v4 <test root>/runs/main_grid results/acl2027/v4_analysis_phi4 --scores <Phi-4 digest>
+PYTHONPATH=src python -m minorsafe.analysis.v4 <v4latency root>/runs/pilot results/acl2027/v4_latency_analysis
+.venv/bin/python report/acl2027/make_v4_tables.py --analysis results/acl2027/v4_analysis \
+    --judge Mistral=results/acl2027/v4_analysis_mistral --judge Phi-4=results/acl2027/v4_analysis_phi4 \
+    --latency results/acl2027/v4_latency_analysis --phase2 results/acl2027/phase2_agreement.json
+~~~
+
+It writes bare `tabular` files and `numbers_v4.tex` to `generated_v4/` (ignored, like `generated/`). The methodology and the step table are in the roadmap's "Methodology and steps (v4)".
+
 ## Lab execution and author ratings
 
 The launch sequence, frozen home directory and status ledger are in [the publication plan](../../docs/PUBLICATION_PLAN.md). **run_lab1.sh** monitors the already launched dev canary, syncs the idle v3 checkout after validating the canary, and runs the documented stages one at a time. It logs and commits milestones on **pub/acl2027**. The output files include raw model responses and a private annotation key under the ignored results directory.

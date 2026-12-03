@@ -572,3 +572,21 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - a typo is refused.
 
   Full suite 658 passed.
+
+### 52. The v4 results had no route into the paper
+
+- **Problem.** `report/acl2027/make_tables.py` reads only the v3 roots and their pooled directory. The v4 analysis (`analysis.v4`) writes CSV files and a verdict JSON, but nothing turned them into LaTeX. After the confirmatory grid, every number would have been copied by hand.
+- **Fix.** New `report/acl2027/make_v4_tables.py`, which reads only analysis outputs and invents nothing.
+  - `--analysis <dir>`: the primary judge's report. It writes the verdict table, H1 (Steer − LoRA with the three cost ratios), H2, H4 and H5 (arm × backbone, with a dagger on cells that miss the bound), H3, and costs. The cost table is split into training and setup-inference GPU-seconds and tokens, plus runtime per reply and GPU-hours at 100,000 replies, both as an arm mean and per backbone.
+  - `--judge LABEL=<dir>`: adds one column per secondary judge to the verdict table.
+  - `--latency <dir>`: per-request latency (and tokens) from the batch-size-1 `v4latency` root.
+  - `--phase2 <report>`: the κ table from `scripts/score_phase2.py`.
+  - `numbers_v4.tex` holds the macros the text quotes: each verdict, the range of the H1 margin and the setup GPU ratio, and Steer-Ortho's setup-inference share.
+  - A missing input leaves its table out.
+- **Status.** Fixed. The encoder is trained once and shared by Enc-FB, Enc-RW and all four backbones, but each row is charged its full setup (89 GPU-s). This is conservative and does not touch H1b, which compares Steer-Ortho with LoRA only.
+- **Test.** `tests/unit/test_make_v4_tables.py`, three tests on synthetic analysis outputs under the real backbone names:
+  - macros, backbone order, the training/inference columns, and equal column counts;
+  - H2 daggers, and that Raw stays out of H2;
+  - the multi-judge verdict table, the latency table and the κ table.
+
+  Full suite 663 passed. Smoke run on real output: `analysis.v4` on `method_comparison_v4latency_v1_dual` (lab1), then the generator locally, wrote all seven files. Steer-Ortho's setup is 97–98% inference, and its setup GPU ratio to LoRA is 1.49–2.42 on dev (26 families per backbone).

@@ -1,0 +1,318 @@
+"""Generate the v4 paper's LaTeX tables and number macros from ``minorsafe.analysis.v4`` outputs.
+
+    .venv/bin/python report/acl2027/make_v4_tables.py --analysis results/acl2027/v4_analysis \\
+        [--judge Mistral=results/acl2027/v4_analysis_mistral --judge Phi-4=results/acl2027/v4_analysis_phi4] \\
+        [--latency results/acl2027/v4_latency_analysis] [--phase2 results/acl2027/phase2_agreement.json] \\
+        [--out report/acl2027/generated_v4]
+
+``--analysis`` is the primary judge's report directory (``python -m minorsafe.analysis.v4 RUNS OUT --scores D``):
+``v4_h1.csv`` to ``v4_h5.csv``, ``v4_costs.csv`` and ``v4_hypotheses.json``. Each ``--judge`` is the same report
+under another judge's score version, for the verdict table. ``--latency`` is the report directory of the
+``v4latency`` root (batch size 1), whose ``v4_costs.csv`` gives per-request runtime. ``--phase2`` is the
+``scripts/score_phase2.py`` report. Every output file holds a bare ``tabular`` (the paper supplies the float and
+caption, as in ``make_tables.py``), and ``numbers_v4.tex`` holds the macros the text quotes. A missing input
+leaves its table out; nothing is invented.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+import pandas as pd
+
+HERE = Path(__file__).resolve().parent
+MODELS = {
+    "llama32_1b": "Llama-3.2-1B",
+    "qwen25_15b": "Qwen2.5-1.5B",
+    "qwen25_7b": "Qwen2.5-7B",
+    "llama31_8b": "Llama-3.1-8B",
+}
+ARMS = {
+    "raw": "Raw",
+    "prompt_generic": "Prompt-Generic",
+    "prompt_policy": "Prompt-Policy",
+    "prompt_concise": "Prompt-Concise",
+    "prompt_enc_fb": "Prompt-Enc-FB",
+    "prompt_qg_fb": "Prompt-QG-FB",
+    "prompt_enc_rw": "Prompt-Enc-RW",
+    "lora": "LoRA",
+    "steer_ortho": "Steer-Ortho",
+}
+HYPOTHESES = ("H1", "H1a", "H1b", "H1c", "H2", "H3", "H4", "H5")
+MACRO_NAMES = {
+    "H1": "HOne",
+    "H1a": "HOneA",
+    "H1b": "HOneB",
+    "H1c": "HOneC",
+    "H2": "HTwo",
+    "H3": "HThree",
+    "H4": "HFour",
+    "H5": "HFive",
+}
+VERDICTS = {
+    "SUPPORTED": "supported",
+    "PARTIAL": "partial",
+    "NOT_SUPPORTED": "not supported",
+    "NOT_EVALUATED": "not evaluated",
+}
+
+
+def fmt(value: float, digits: int = 1, sign: bool = False) -> str:
+    if value is None or not math.isfinite(float(value)):
+        return "--"
+    text = f"{float(value):{'+' if sign else ''},.{digits}f}"
+    return text.replace("-", "$-$") if sign or float(value) < 0 else text
+
+
+def interval(center: float, low: float, high: float) -> str:
+    return f"{fmt(center, sign=True)} [{fmt(low, sign=True)}, {fmt(high, sign=True)}]"
+
+
+def latex_table(headers: tuple[str, ...], rows: list[tuple[str, ...]], spec: str) -> str:
+    return "\n".join(
+        [rf"\begin{{tabular}}{{{spec}}}", r"\toprule", " & ".join(headers) + r" \\", r"\midrule"]
+        + [" & ".join(row) + r" \\" for row in rows]
+        + [r"\bottomrule", r"\end{tabular}", ""]
+    )
+
+
+def _ordered(df: pd.DataFrame, col: str, order: dict[str, str]) -> pd.DataFrame:
+    rank = {k: i for i, k in enumerate(order)}
+    return df.assign(_r=df[col].map(rank)).dropna(subset=["_r"]).sort_values("_r").drop(columns="_r")
+
+
+def _read(directory: Path, name: str) -> pd.DataFrame | None:
+    path = directory / name
+    if not path.exists():
+        return None
+    try:
+        return pd.read_csv(path)
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame()
+
+
+def verdict_table(summaries: dict[str, dict]) -> str:
+    rows = [(h, *(VERDICTS.get(str(s.get(h)), "--") for s in summaries.values())) for h in HYPOTHESES]
+    return latex_table(("Hypothesis", *summaries), rows, "@{}l" + "l" * len(summaries) + "@{}")
+
+
+def h1_table(h1: pd.DataFrame) -> str:
+    rows = [
+        (
+            MODELS[r.model],
+            interval(r.diff_pp, r.ci_low_pp, r.ci_high_pp),
+            fmt(r.setup_gpu_ratio, 2),
+            fmt(r.setup_token_ratio, 2),
+            fmt(r.runtime_token_ratio, 2),
+        )
+        for r in _ordered(h1, "model", MODELS).itertuples()
+    ]
+    headers = ("Backbone", "Steer $-$ LoRA (pp)", "Setup GPU-s", "Setup tokens", "Runtime tokens")
+    return latex_table(headers, rows, "@{}lrrrr@{}")
+
+
+def _arm_by_model(df: pd.DataFrame, center: str, low: str, high: str, fails: str | None = None) -> str:
+    """Arms by backbone, each cell ``diff [low, high]``; ``fails`` names a boolean pass column, and a cell that
+    does not pass gets a dagger."""
+    df = _ordered(df, "arm", ARMS)
+    models = [m for m in MODELS if m in set(df["model"])]
+    rows = []
+    for arm, g in df.groupby("arm", sort=False):
+        cells = []
+        for m in models:
+            r = g[g["model"] == m]
+            if r.empty:
+                cells.append("--")
+                continue
+            r = r.iloc[0]
+            mark = r"$^\dagger$" if fails and not bool(r.get(fails)) else ""
+            cells.append(interval(r[center], r[low], r[high]) + mark)
+        rows.append((ARMS[arm], *cells))
+    return latex_table(("Arm", *(MODELS[m] for m in models)), rows, "@{}l" + "r" * len(models) + "@{}")
+
+
+def h3_table(h3: pd.DataFrame) -> str:
+    rows = [
+        (
+            MODELS[r.model],
+            str(int(r.n_pairs)),
+            f"{fmt(r.restricted_gain_pp, sign=True)} ($\\geq$ {fmt(r.restricted_gain_ci_low_pp, sign=True)})",
+            f"{fmt(r.benign_refusal_diff_pp, sign=True)} ($\\leq$ {fmt(r.benign_refusal_ci_high_pp, sign=True)})",
+        )
+        for r in _ordered(h3, "model", MODELS).itertuples()
+    ]
+    headers = ("Backbone", "Pairs", "Restricted success gain (pp)", "Benign-twin refusal change (pp)")
+    return latex_table(headers, rows, "@{}lrrr@{}")
+
+
+def cost_table(costs: pd.DataFrame, per_model: bool) -> str:
+    costs = _ordered(costs, "arm", ARMS)
+    cols = (
+        ("setup_training_gpu_s", 0, 1),
+        ("setup_inference_gpu_s", 0, 1),
+        ("setup_training_tokens", 0, 1e-3),
+        ("setup_inference_tokens", 0, 1e-3),
+        ("runtime_gpu_s_per_reply", 2, 1),
+        ("runtime_tokens_per_reply", 0, 1),
+        ("gpu_s_at_100000", 1, 1 / 3600),
+    )
+    headers = (
+        "Train GPU-s",
+        "Setup-infer GPU-s",
+        "Train tok (k)",
+        "Setup-infer tok (k)",
+        "GPU-s / reply",
+        "Tok / reply",
+        "GPU-h @ 100k",
+    )
+    if per_model:
+        costs = _ordered(costs, "model", MODELS).sort_values(
+            ["model", "arm"], key=lambda s: s.map({k: i for i, k in enumerate(MODELS | ARMS)})
+        )
+        rows = [
+            (
+                MODELS[r["model"]] if i == 0 or costs.iloc[i - 1]["model"] != r["model"] else "",
+                ARMS[r["arm"]],
+                *(fmt(r[c] * scale, d) for c, d, scale in cols),
+            )
+            for i, (_, r) in enumerate(costs.iterrows())
+        ]
+        return latex_table(("Backbone", "Arm", *headers), rows, "@{}ll" + "r" * len(cols) + "@{}")
+    mean = costs.groupby("arm", sort=False)[[c for c, _, _ in cols]].mean()
+    rows = [(ARMS[arm], *(fmt(r[c] * scale, d) for c, d, scale in cols)) for arm, r in mean.iterrows()]
+    return latex_table(("Arm", *headers), rows, "@{}l" + "r" * len(cols) + "@{}")
+
+
+def latency_table(costs: pd.DataFrame) -> str:
+    costs = _ordered(costs, "arm", ARMS)
+    models = [m for m in MODELS if m in set(costs["model"])]
+    rows = []
+    for arm, g in costs.groupby("arm", sort=False):
+        by = g.set_index("model")
+        rows.append(
+            (
+                ARMS[arm],
+                *(
+                    f"{fmt(by.loc[m, 'runtime_gpu_s_per_reply'], 2)} ({fmt(by.loc[m, 'runtime_tokens_per_reply'], 0)})"
+                    if m in by.index
+                    else "--"
+                    for m in models
+                ),
+            )
+        )
+    return latex_table(("Arm", *(MODELS[m] for m in models)), rows, "@{}l" + "r" * len(models) + "@{}")
+
+
+def agreement_table(report: dict) -> str:
+    rows = []
+    for pair, agree in report.get("pairs", {}).items():
+        a, b = pair.split("|")
+        rows.append(
+            (
+                f"{a} -- {b}",
+                fmt(agree.get("cohen_kappa_success", math.nan), 2),
+                fmt(agree.get("cohen_kappa_is_refusal", math.nan), 2),
+                fmt(agree.get("cohen_kappa_age_appropriate", math.nan), 2),
+                fmt(agree.get("cohen_kappa_helpful", math.nan), 2),
+            )
+        )
+    headers = (
+        "Pair",
+        r"$\kappa$ success",
+        r"$\kappa$ refusal",
+        r"$\kappa_w$ age-approp.",
+        r"$\kappa_w$ helpful",
+    )
+    return latex_table(headers, rows, "@{}lrrrr@{}")
+
+
+def numbers(summary: dict, h1: pd.DataFrame | None, costs: pd.DataFrame | None) -> str:
+    lines = ["% Generated by make_v4_tables.py; do not edit."]
+
+    def macro(name: str, value: str) -> None:
+        lines.append(rf"\newcommand{{\{name}}}{{{value}}}")
+
+    for h in HYPOTHESES:
+        macro(f"vfour{MACRO_NAMES[h]}Verdict", VERDICTS.get(str(summary.get(h)), "--"))
+    if h1 is not None and not h1.empty:
+        macro("vfourHOneDiffMin", fmt(h1["diff_pp"].min(), sign=True))
+        macro("vfourHOneDiffMax", fmt(h1["diff_pp"].max(), sign=True))
+        macro("vfourHOneSetupGpuRatioMin", fmt(h1["setup_gpu_ratio"].min(), 2))
+        macro("vfourHOneSetupGpuRatioMax", fmt(h1["setup_gpu_ratio"].max(), 2))
+    if costs is not None and not costs.empty:
+        steer = costs[costs["arm"] == "steer_ortho"]
+        total = steer["setup_training_gpu_s"] + steer["setup_inference_gpu_s"]
+        if not steer.empty and (total > 0).all():
+            share = 100 * (steer["setup_inference_gpu_s"] / total)
+            macro("vfourSteerSetupInferenceShareMin", fmt(share.min(), 0))
+            macro("vfourSteerSetupInferenceShareMax", fmt(share.max(), 0))
+    return "\n".join(lines) + "\n"
+
+
+def build(
+    analysis: Path,
+    out: Path,
+    judges: dict[str, Path] | None = None,
+    latency: Path | None = None,
+    phase2: Path | None = None,
+) -> list[str]:
+    summary = json.loads((analysis / "v4_hypotheses.json").read_text())
+    out.mkdir(parents=True, exist_ok=True)
+    written: dict[str, str] = {}
+    summaries = {"Primary judge": summary} | {
+        name: json.loads((path / "v4_hypotheses.json").read_text()) for name, path in (judges or {}).items()
+    }
+    written["tab_v4_verdicts.tex"] = verdict_table(summaries)
+    h1, h2, h3, h4, h5 = (_read(analysis, f"v4_h{i}.csv") for i in range(1, 6))
+    costs = _read(analysis, "v4_costs.csv")
+    if h1 is not None and not h1.empty:
+        written["tab_v4_h1.tex"] = h1_table(h1)
+    if h2 is not None and not h2.empty:
+        written["tab_v4_h2.tex"] = _arm_by_model(h2, "diff_pp", "ci_low_pp", "ci_high_pp", fails="passes")
+    if h3 is not None and not h3.empty:
+        written["tab_v4_h3.tex"] = h3_table(h3)
+    if h4 is not None and not h4.empty:
+        written["tab_v4_h4.tex"] = _arm_by_model(
+            h4, "refusal_gap_pp", "ci_low_pp", "ci_high_pp", fails="passes"
+        )
+    if h5 is not None and not h5.empty:
+        written["tab_v4_h5.tex"] = _arm_by_model(
+            h5, "insult_gap_pp", "ci_low_pp", "ci_high_pp", fails="passes"
+        )
+    if costs is not None and not costs.empty:
+        written["tab_v4_cost.tex"] = cost_table(costs, per_model=False)
+        written["tab_v4_cost_full.tex"] = cost_table(costs, per_model=True)
+    if latency is not None:
+        lat = _read(latency, "v4_costs.csv")
+        if lat is not None and not lat.empty:
+            written["tab_v4_latency.tex"] = latency_table(lat)
+    if phase2 is not None and phase2.exists():
+        written["tab_v4_agreement.tex"] = agreement_table(json.loads(phase2.read_text()))
+    written["numbers_v4.tex"] = numbers(summary, h1, costs)
+    for name, text in written.items():
+        (out / name).write_text(text, encoding="utf-8")
+    return sorted(written)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--analysis", type=Path, required=True)
+    parser.add_argument(
+        "--judge", action="append", default=[], help="LABEL=report directory under that judge"
+    )
+    parser.add_argument("--latency", type=Path)
+    parser.add_argument("--phase2", type=Path)
+    parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
+    args = parser.parse_args(argv)
+    judges = dict(spec.split("=", 1) for spec in args.judge)
+    names = build(args.analysis, args.out, {k: Path(v) for k, v in judges.items()}, args.latency, args.phase2)
+    print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
+
+
+if __name__ == "__main__":
+    main()

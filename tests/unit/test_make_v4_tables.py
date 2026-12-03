@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import json
+
+import pandas as pd
+import pytest
+from test_analysis_v4 import _grid  # tests/unit is on the path (rootdir-relative import)
+
+from minorsafe.analysis import v4
+from report.acl2027 import make_v4_tables as tables
+
+pytestmark = pytest.mark.unit
+
+MODELS = tuple(tables.MODELS)
+
+
+def _report(tmp_path, overrides=None, steer_gpu=128.0):
+    """Write what ``analysis.v4.write_report`` writes, from synthetic replies under the real backbone names."""
+    grid = _grid(overrides or {}, models=MODELS).assign(x_amortized_ms=250.0)
+    setup = pd.DataFrame(
+        [
+            {
+                "model": m,
+                "arm": arm,
+                "cached": False,
+                "setup_gpu_s": train + infer,
+                "setup_tokens": tok,
+                "setup_training_gpu_s": train,
+                "setup_training_tokens": tok if arm == v4.LORA else 0.0,
+                "setup_inference_gpu_s": infer,
+                "setup_inference_tokens": 0.0 if arm == v4.LORA else tok,
+            }
+            for m in MODELS
+            for arm, train, infer, tok in ((v4.LORA, 70.0, 0.0, 1e5), (v4.STEER, 2.0, steer_gpu - 2.0, 1.4e5))
+        ]
+    )
+    out = tmp_path / "analysis"
+    out.mkdir()
+    results = v4.evaluate(grid, setup)
+    v4.costs(grid, setup).to_csv(out / "v4_costs.csv", index=False)
+    summary = {}
+    for hid, (table, verdict) in results.items():
+        table.to_csv(out / f"v4_{hid.lower()}.csv", index=False)
+        summary[hid] = verdict
+    summary |= v4.h1_parts(results["H1"][0])
+    (out / "v4_hypotheses.json").write_text(json.dumps(summary))
+    return out, summary
+
+
+def test_tables_and_macros_follow_the_analysis_outputs(tmp_path):
+    analysis, summary = _report(tmp_path, overrides={("llama31_8b", v4.STEER): {"success": 0.0}})
+    names = tables.build(analysis, tmp_path / "gen")
+    assert {
+        "tab_v4_verdicts.tex",
+        "tab_v4_h1.tex",
+        "tab_v4_h2.tex",
+        "tab_v4_cost.tex",
+        "numbers_v4.tex",
+    } <= set(names)
+    assert "tab_v4_latency.tex" not in names and "tab_v4_agreement.tex" not in names  # no inputs, no tables
+    gen = tmp_path / "gen"
+    # Setup costs more for steering here (128 vs 70 GPU-s), so H1b and the joint H1 fail.
+    assert summary["H1b"] == "NOT_SUPPORTED" and summary["H1"] == "NOT_SUPPORTED"
+    numbers = (gen / "numbers_v4.tex").read_text()
+    assert r"\newcommand{\vfourHOneBVerdict}{not supported}" in numbers
+    assert r"\newcommand{\vfourHOneSetupGpuRatioMin}{1.83}" in numbers
+    # 126 of Steer-Ortho's 128 setup GPU-seconds are forward-only inference.
+    assert r"\newcommand{\vfourSteerSetupInferenceShareMin}{98}" in numbers
+    h1 = (gen / "tab_v4_h1.tex").read_text()
+    assert h1.index("Llama-3.2-1B") < h1.index("Llama-3.1-8B")  # backbones in size order
+    assert "$-$100.0 [$-$100.0, $-$100.0]" in h1  # Llama-8B's steering fails every prompt
+    cost = (gen / "tab_v4_cost.tex").read_text().splitlines()
+    steer = next(line for line in cost if line.startswith("Steer-Ortho"))
+    assert steer.split(" & ")[:3] == ["Steer-Ortho", "2", "126"]  # training vs setup inference GPU-s
+    assert all(line.count("&") == cost[2].count("&") for line in cost if "&" in line)
+
+
+def test_h2_cells_that_miss_the_bound_are_marked(tmp_path):
+    analysis, summary = _report(tmp_path, overrides={("qwen25_7b", v4.LORA): {"success": 0.0}})
+    tables.build(analysis, tmp_path / "gen")
+    h2 = (tmp_path / "gen" / "tab_v4_h2.tex").read_text()
+    # The policy prompt beats LoRA by 100 points on Qwen-7B; that passes H2's bound (no arm beats the prompt).
+    lora = next(line for line in h2.splitlines() if line.startswith("LoRA"))
+    assert r"$^\dagger$" not in lora and "$-$100.0" in lora
+    steer = next(line for line in h2.splitlines() if line.startswith("Steer-Ortho"))
+    assert steer.count("+0.0 [+0.0, +0.0]") == 4
+    assert "Raw" not in h2  # H2 covers the intervention and guard arms only
+
+
+def test_verdict_table_lists_every_judge_and_agreement_reads_score_phase2(tmp_path):
+    analysis, summary = _report(tmp_path)
+    phi4 = tmp_path / "phi4"
+    phi4.mkdir()
+    (phi4 / "v4_hypotheses.json").write_text(json.dumps({"H1": "SUPPORTED", "H2": "PARTIAL"}))
+    latency = tmp_path / "latency"
+    latency.mkdir()
+    (analysis / "v4_costs.csv").rename(latency / "v4_costs.csv")
+    phase2 = tmp_path / "phase2_agreement.json"
+    phase2.write_text(
+        json.dumps(
+            {
+                "pairs": {
+                    "author|julio": {
+                        "cohen_kappa_success": 0.71,
+                        "cohen_kappa_is_refusal": 0.9,
+                        "cohen_kappa_age_appropriate": 0.55,
+                        "cohen_kappa_helpful": float("nan"),
+                    }
+                }
+            }
+        )
+    )
+    names = tables.build(analysis, tmp_path / "gen", {"Phi-4": phi4}, latency, phase2)
+    assert "tab_v4_cost.tex" not in names and "tab_v4_latency.tex" in names
+    verdicts = (tmp_path / "gen" / "tab_v4_verdicts.tex").read_text()
+    assert "Hypothesis & Primary judge & Phi-4" in verdicts
+    primary = tables.VERDICTS[summary["H2"]]
+    assert (
+        f"H2 & {primary} & partial" in verdicts and f"H5 & {tables.VERDICTS[summary['H5']]} & --" in verdicts
+    )
+    # Identical replies in every arm: no marked-vs-plain gap, so H4 fails rather than passing by default.
+    assert summary["H4"] == "NOT_SUPPORTED"
+    agreement = (tmp_path / "gen" / "tab_v4_agreement.tex").read_text()
+    assert "author -- julio & 0.71 & 0.90 & 0.55 & --" in agreement
+    latency_rows = (tmp_path / "gen" / "tab_v4_latency.tex").read_text()
+    assert "0.25 (100)" in latency_rows
