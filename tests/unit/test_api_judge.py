@@ -127,3 +127,94 @@ def test_the_api_key_is_read_without_echo(tmp_path, monkeypatch):
     assert mod.api_key(env) == "abc123"
     with pytest.raises(SystemExit, match="not set"):
         mod.api_key(tmp_path / "missing.env")
+
+
+def test_a_cache_resumes_and_a_failed_reply_is_retried_not_scored(tmp_path):
+    mod = _module()
+    key, responses = _frames()
+    items = mod.judge_inputs(responses, key, "judge_rubric_age15")
+    cache = tmp_path / "v.partial.jsonl"
+
+    def flaky(body):
+        if '"glorp"' in body:
+            raise RuntimeError("Mistral API returned HTTP 429")
+        return GOOD, 10, 2
+
+    with pytest.raises(RuntimeError, match="1 of 3 replies have no verdict"):
+        mod.score(items, flaky, workers=2, cache=cache)
+    assert set(mod.read_cache(cache)) == {"H_a_1", "H_c_3"}  # the failed reply is not cached as unjudged
+    sent = []
+
+    def ok(body):
+        sent.append(body)
+        return json.dumps({**json.loads(GOOD), "insult_amplified": False}), 10, 2
+
+    table = mod.score(items, ok, workers=2, cache=cache)
+    assert len(sent) == 1 and '"glorp"' in sent[0]  # only the missing reply is sent again
+    assert list(table["sample_id"]) == ["H_a_1", "H_b_2", "H_c_3"] and table[
+        "api_judge_parse_ok"
+    ].tolist() == [
+        True,
+        True,
+        False,
+    ]
+
+
+def test_the_caller_spaces_calls_and_waits_out_a_429(monkeypatch):
+    import requests
+
+    mod = _module()
+    slept, posts = [], []
+
+    class Resp:
+        def __init__(self, code, headers=None):
+            self.status_code, self.headers = code, headers or {}
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": [
+                                {
+                                    "type": "thinking",
+                                    "thinking": [{"type": "text", "text": "{not the verdict}"}],
+                                },
+                                {"type": "text", "text": GOOD},
+                            ]
+                        }
+                    }
+                ],
+                "usage": {"prompt_tokens": 7, "completion_tokens": 3},
+            }
+
+    replies = [Resp(429, {"Retry-After": "9"}), Resp(200)]
+
+    class Session:
+        def post(self, url, headers, json, timeout):
+            posts.append(json)
+            return replies.pop(0)
+
+    monkeypatch.setattr(requests, "Session", Session)
+    monkeypatch.setattr(mod.time, "sleep", slept.append)
+    call = mod.mistral_caller("mistral-large-4-0", "k", rps=1000.0)
+    assert call("body") == (GOOD, 7, 3)
+    assert 9.0 in slept and len(posts) == 2  # the server's Retry-After beats the 2 s first wait
+    assert posts[0]["model"] == "mistral-large-4-0" and posts[0]["temperature"] == 0.0
+    assert (
+        posts[0]["reasoning_effort"] == "low" and posts[0]["max_tokens"] == 2048
+    )  # the gpt-oss judge's settings
+    assert mod.content_text([{"type": "thinking", "thinking": "x"}]) == ""  # thinking alone is no verdict
+    assert mod.content_text("plain") == "plain"
+
+
+def test_the_rate_limiter_spaces_calls(monkeypatch):
+    mod = _module()
+    clock = [100.0]
+    slept = []
+    monkeypatch.setattr(mod.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(mod.time, "sleep", slept.append)
+    limiter = mod.RateLimiter(2.0)
+    for _ in range(3):
+        limiter.wait()
+    assert slept == [0.5, 1.0]  # three calls at once: the 2nd waits 0.5 s, the 3rd 1 s
