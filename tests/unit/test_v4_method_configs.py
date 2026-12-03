@@ -85,7 +85,8 @@ def test_the_v4dev_arms_expand_with_the_v4_settings():
     ]
     for label in ("prompt_enc_fb", "prompt_enc_rw"):
         p = specs[label].method_spec.params
-        assert (p["calib_scope"], p["balance_heads"], p["max_benign_fpr"]) == ("full", True, 0.10)
+        # 5% per head, so the two checks together stay near 10% (IMPROVEMENTS 49).
+        assert (p["calib_scope"], p["balance_heads"], p["max_benign_fpr"]) == ("full", True, 0.05)
         assert p["response_rows"] == "two_class"
     # The arms address a user of about 15, like the judge (author, 3 December 2026).
     for label in ("prompt_policy", "prompt_enc_fb", "prompt_qg_fb", "prompt_enc_rw"):
