@@ -8,7 +8,8 @@
   ``.minorsafe_source.json``, because the lab copies have no ``.git``. On a git checkout the tree is asked
   directly;
 * the test set on disk (``data/v4_testset/build_meta.json``) has the digest written in the preregistration's §8, and
-  is not a rehearsal mock.
+  is not a rehearsal mock;
+* no other row of §8 still reads "to be filled" (prompts per slice, the Phase 2 κ).
 
 ``check-mock`` is the opposite gate, for ``run_comparison.sh v4mock``: it passes only on a mock test set built from
 dev prompts (``python -m minorsafe.v4slices mock``), so a rehearsal can never reply to a v4 test prompt.
@@ -58,6 +59,21 @@ def source_state(repo: Path) -> dict:
     }
 
 
+def unfilled_rows(prereg_text: str) -> list[str]:
+    """Items of §8 ("Values fixed at freeze") still marked "to be filled", other than the test-set digest row."""
+    start = prereg_text.find("## 8.")
+    if start < 0:
+        return []
+    end = prereg_text.find("\n## ", start + 1)
+    section = prereg_text[start : end if end >= 0 else None]
+    out = []
+    for line in section.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 2 and "to be filled" in cells[1].lower() and not DIGEST_ROW.match(line):
+            out.append(cells[0])
+    return out
+
+
 def preregistered_digest(prereg_text: str) -> str | None:
     match = DIGEST_ROW.search(prereg_text)
     if not match:
@@ -75,9 +91,12 @@ def problems(repo: Path, data_dir: Path) -> list[str]:
     if state.get("dirty") is not False:
         out.append("the code was synced with uncommitted changes (or their state is unknown)")
     prereg = repo / PREREG
-    expected = preregistered_digest(prereg.read_text(encoding="utf-8")) if prereg.is_file() else None
+    text = prereg.read_text(encoding="utf-8") if prereg.is_file() else ""
+    expected = preregistered_digest(text)
     if expected is None:
         out.append(f"{PREREG} §8 has no test-set digest")
+    if unfilled := unfilled_rows(text):
+        out.append(f"{PREREG} §8 still has values to be filled: {'; '.join(unfilled)}")
     meta_path = data_dir / TESTSET_META
     if not meta_path.is_file():
         out.append(f"no v4 test set at {meta_path.parent}")

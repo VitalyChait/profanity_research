@@ -143,3 +143,28 @@ def test_the_v4mock_stage_runs_the_confirmatory_settings_behind_the_mock_gate():
     assert "judge_rubric=judge_rubric_age15" in command
     if not (ROOT / "data" / "v4_testset" / "build_meta.json").exists():
         assert "Rehearsal refused" in dry.stderr  # this checkout holds no mock
+
+
+def test_every_section_8_value_must_be_filled_before_launch(tmp_path):
+    repo = _layout(tmp_path, stamp=CLEAN)
+    prereg_path = repo / "docs" / "PREREGISTRATION_V4.md"
+    prereg_path.write_text(
+        prereg_path.read_text()
+        + "| Prompts per slice after the keep rules | to be filled |\n| Phase 2 agreement (κ) | To be filled |\n"
+        + "\n## 9. Later section\n\n| Note | to be filled |\n"
+    )
+    found = prereg.problems(repo, repo / "data")
+    assert found == [
+        "docs/PREREGISTRATION_V4.md §8 still has values to be filled: "
+        "Prompts per slice after the keep rules; Phase 2 agreement (κ)"
+    ]
+
+
+def test_the_real_preregistration_lists_what_the_freeze_still_needs():
+    text = (ROOT / prereg.PREREG).read_text(encoding="utf-8")
+    open_rows = prereg.unfilled_rows(text)
+    assert set(open_rows) <= {"Prompts per slice after the keep rules", "Phase 2 agreement (κ)"}
+    if (
+        prereg.preregistered_digest(text) is None
+    ):  # before the freeze both are open (the digest row is separate)
+        assert open_rows == ["Prompts per slice after the keep rules", "Phase 2 agreement (κ)"]

@@ -763,3 +763,15 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 
 
   Full suite 694 passed.
+
+### 63. The launch gate checked only the digest row of §8
+
+- **Problem.** `minorsafe.prereg check` (item 54) refused a launch when §8 lacked the test-set digest, but not when the other freeze values were blank. A tag could be made with "Prompts per slice" or "Phase 2 agreement (κ)" still reading "to be filled", and the confirmatory grid would start.
+- **Fix.** `unfilled_rows` lists every §8 row (other than the digest row, which has its own message) whose value still reads "to be filled", case-insensitive and confined to §8. `problems` names them. The module docstring lists the condition.
+- **Status.** Fixed. Today the gate names both open rows, as it should before the freeze.
+- **Test.** `test_prereg.py`:
+  - `test_every_section_8_value_must_be_filled_before_launch`: two open rows are named in order, and a "to be filled" in a later section is ignored;
+  - `test_the_real_preregistration_lists_what_the_freeze_still_needs`: on the real file, before the freeze both rows are open; afterwards the list may only shrink.
+
+
+  Full suite 697 passed.
