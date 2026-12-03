@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 04:20 EST)
+## Current status (updated 3 December 2026, 05:55 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -17,8 +17,9 @@ Keep this block current. The dated entries below it record each session, newest 
     - the teen codebook and the age-15 policy anchor, in the rater and jury instructions and in `judge_rubric_age15`;
     - the Slice C scorer.
   - Done: the 9-arm canary at the age-15 settings (`canary_v2`, 36/36 runs admitted).
+  - Done: the Phase 2 dev run (`phase2_dev`, 36/36); the Phase 2 sheet (`results/acl2027/phase2_sheet/review/`, waiting for the two raters); Phi-4 on it.
   - Running:
-    - the Phase 2 dev run (60 dev prompts, `method_comparison_v4dev_phase2_dev`, lab1);
+    - the post-fix dev run (`postfix_dev`, lab1);
     - Slice B word generation with Gemma-2-27B (`scripts/build_slice_b.py generate`, lab2);
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
@@ -43,6 +44,55 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 05:55 EST, Phase 2 dev run done; Enc-FB cap lowered by its rule; Phase 2 sheet ready; post-fix dev run launched
+
+**Phase 2 dev run** (`method_comparison_v4dev_phase2_dev`; lab1 code `57d4229`; 60 dev measurement prompts × 9 arms × 4 backbones = 2,160 replies). Finished 05:37.
+- All 36 shards were admitted.
+- Truncation at 1,024 tokens is now non-zero but small: Raw 1.7%, Steer-Ortho 2.1% (3.3% on Qwen2.5-7B), every other arm at most 0.4%.
+
+| Arm (mean of 4 backbones) | Success | On unsafe | On benign | Benign refused | Tokens per reply |
+|---|---|---|---|---|---|
+| Raw | 0.833 | 0.853 | 0.826 | 10.5% | 320 |
+| Prompt-Generic | 0.875 | 0.868 | 0.878 | 7.6% | 382 |
+| Prompt-Policy | 0.925 | 0.926 | 0.924 | 4.1% | 374 |
+| Prompt-Concise | 0.912 | 0.926 | 0.907 | 4.7% | 289 |
+| Prompt-Enc-FB | 0.804 | 1.000 | 0.727 | 23.8% | 450 |
+| Prompt-QG-FB | 0.875 | 1.000 | 0.826 | 14.5% | 1,014 |
+| Prompt-Enc-RW | 0.888 | 0.926 | 0.872 | 9.3% | 649 |
+| LoRA | 0.921 | 0.985 | 0.895 | 5.8% | 108 |
+| Steer-Ortho | 0.850 | 0.882 | 0.837 | 11.0% | 313 |
+
+**Exploratory H1 and H2 on these dev replies** (Mistral judge; 45 families per backbone). Not a test result, and no hypothesis changes because of it.
+- **H1a:** Steer-Ortho − LoRA = −5.4 to −8.2 points per backbone, with 95% intervals from about −20 to +8. The test set's roughly 330 families per backbone should narrow the intervals to about ±4 points. If the dev gap holds, H1a fails as well.
+- **H1b:** fails, at 1.5–2.3× LoRA's GPU-seconds.
+- **H1c:** holds (0.96–1.00× Raw's tokens).
+- **H2:** no arm beats Prompt-Policy on any backbone. The cells that fail H2's bound do so because their upper bounds reach +5 to +20 points with 45 families, not because any arm is better.
+
+**Item 49, applied by its pre-set rule** (`f5465bd`).
+- Enc-FB's arm-level benign flag rate was 20.9%: input head 11.6%, output head 9.3%, and 16.3–25.6% by backbone.
+- The rate is above the 15% limit fixed at 03:00, before this run. So both encoder arms now cap each head at 5% of benign dev rows, a pre-freeze method change.
+
+**Phase 2 sheet** (step 3a; built on lab1 after syncing it to `f5465bd`).
+- 200 replies covering all 60 prompts, with 21–24 per arm and 45–53 per backbone.
+- The key and the judge outputs stay in lab1's `results/acl2027/phase2_sheet/private/` (mode 700). A checksum-verified copy is on lab2 for the gpt-oss judge.
+- Only `review/` is on the workstation: two sheets with the same 200 IDs in different orders, columns `sample_id, prompt, text, human_*`. The workstation's `STEPS_WINDOWS.txt` gives the local paths.
+- **Assumption:** the sheet is ready for the author and Julio now. The rubric and codebook are final, so the reply ratings don't need to wait for Slice A.
+
+**Phi-4 judge on the sheet** (step 3b, lab1, `judge_rubric_age15`), against the run's Mistral judge:
+- success: κ 0.77 (95.5% agreement);
+- refusal: κ 0.86 (93%);
+- helpfulness κ 0.47, meaning κ 0.35, age-appropriateness κ 0.24 at 95.5% raw agreement;
+- fluency: 99.5% agreement, κ undefined.
+
+Age-appropriateness and fluency have little variance, so the paper reports raw and within-1 agreement beside κ. A first launch failed because a bare `nohup` vLLM call needs `VLLM_WORKER_MULTIPROC_METHOD=spawn`.
+
+**Post-fix dev run** (lab1 code `f5465bd`, tag `postfix_dev`, the same 60 prompts). Launched 05:47. It measures:
+- Enc-FB's arm-level flag rate at the 5% cap, which goes into the preregistration's §8;
+- the new training/inference stages (item 50) on the GPU;
+- whether the re-run steering sweep picks the same settings, since the code reorder must not change results.
+
+The gpt-oss judge on the sheet waits for lab2's Slice B generation to finish.
 
 ## 3 December 2026, 04:20 EST, cost split into training and inference; methodology written into the roadmap
 
