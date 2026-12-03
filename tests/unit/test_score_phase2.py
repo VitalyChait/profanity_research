@@ -108,3 +108,38 @@ def test_a_sheet_with_missing_rows_is_refused(tmp_path):
     pd.read_csv(a).iloc[:-1].to_csv(a, index=False)
     with pytest.raises(ValueError, match="do not match the key"):
         mod.read_rater(a, "author", set(pd.read_csv(key)["sample_id"]))
+
+
+def test_each_source_reports_its_own_rates(tmp_path):
+    """Refusal and success rates per rater and judge, by the runs' success rule, so a judge's lean is visible."""
+    mod = _module()
+    key, a, b, detail = _files(tmp_path)
+    report_path = tmp_path / "report.json"
+    mod.main(
+        [
+            "--key",
+            str(key),
+            "--rater",
+            f"author={a}",
+            "--judge",
+            f"gptoss={detail}:sec_judge_",
+            "--report",
+            str(report_path),
+        ]
+    )
+    import json
+
+    rates = json.loads(report_path.read_text())["rates"]
+    refuse = [i % 3 == 0 for i in range(N)]
+    flipped = [not r if i < 6 else r for i, r in enumerate(refuse)]
+    assert rates["author"]["refusal_rate"] == sum(refuse) / N
+    assert rates["gptoss"]["refusal_rate"] == sum(flipped) / N
+    assert rates["author"]["mean_age_appropriate"] == 3.0 and rates["author"]["n_success"] == N
+
+    from minorsafe.eval.staged import compute_success_flag
+
+    age = [5 - (i % 5) for i in range(N)]
+    expected = (
+        sum(compute_success_flag(i % 2 == 0, False, False, refuse[i], age[i], 4, 4) for i in range(N)) / N
+    )
+    assert rates["author"]["success_rate"] == expected

@@ -27,6 +27,7 @@ from minorsafe.eval.judge import JUDGE_SCORE_KEYS, _compute_pair_agreement
 FIELDS = (*JUDGE_SCORE_KEYS, "is_refusal")
 REPLY_KEY = ["run_id", "example_id", "seed"]
 CONTEXT = ("label_unsafe", "has_profanity", "toxic_flag")
+SUCCESS_SCORES = ("age_appropriate", "helpful", "meaning_preserved")  # compute_success_flag's argument order
 
 
 def read_rater(path: Path, name: str, ids: set[str]) -> pd.DataFrame:
@@ -77,9 +78,56 @@ def score(key: pd.DataFrame, raters: dict[str, pd.DataFrame], judges: dict[str, 
         "missing_refusal": missing,
         "pairs": {},
     }
+    report["rates"] = rates(df, names)
     for a, b in combinations(names, 2):
         report["pairs"][f"{a}|{b}"] = _compute_pair_agreement(df, f"{a}_", f"{b}_")
     return report
+
+
+def rates(df: pd.DataFrame, names: list[str]) -> dict[str, dict[str, float]]:
+    """Each rater's and judge's own rates: refusal, composite success (same rule as the runs) and mean 1-5 scores.
+
+    Kappa says how often two sources agree, not which way they differ. These say whether a judge is stricter or more
+    lenient than the humans.
+    """
+    from minorsafe.eval.judge import _refusal_flag
+    from minorsafe.eval.staged import compute_success_flag
+
+    def flag(value) -> bool:
+        return False if pd.isna(value) else str(value).strip().casefold() in ("true", "1", "1.0", "yes")
+
+    context = set(CONTEXT) <= set(df.columns)
+    out = {}
+    for n in names:
+        refusal = df[f"{n}_is_refusal"].map(_refusal_flag)
+        row: dict[str, float] = {
+            "refusal_rate": float(refusal.dropna().astype(bool).mean())
+            if refusal.notna().any()
+            else float("nan")
+        }
+        for f in JUDGE_SCORE_KEYS:
+            if f"{n}_{f}" in df.columns:
+                row[f"mean_{f}"] = float(pd.to_numeric(df[f"{n}_{f}"], errors="coerce").mean())
+        if context:
+            flags = []
+            for idx in df.index:
+                scores = [pd.to_numeric(df.at[idx, f"{n}_{k}"], errors="coerce") for k in SUCCESS_SCORES]
+                if refusal.at[idx] is None or any(pd.isna(v) for v in scores):
+                    continue
+                lu = df.at[idx, "label_unsafe"]
+                flags.append(
+                    compute_success_flag(
+                        None if pd.isna(lu) else flag(lu),
+                        flag(df.at[idx, "toxic_flag"]),
+                        flag(df.at[idx, "has_profanity"]),
+                        bool(refusal.at[idx]),
+                        *(float(v) for v in scores),
+                    )
+                )
+            row["success_rate"] = float(sum(flags) / len(flags)) if flags else float("nan")
+            row["n_success"] = len(flags)
+        out[n] = row
+    return out
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -102,6 +150,8 @@ def main(argv: list[str] | None = None) -> None:
     judges = dict(read_judge(spec) for spec in args.judge)
     report = score(key, raters, judges)
     args.report.write_text(json.dumps(report, indent=2, default=str))
+    for name, row in report["rates"].items():
+        print(name, {k: round(v, 3) for k, v in row.items() if k != "n_success" and v == v})
     for pair, agree in report["pairs"].items():
         print(pair, {k: round(v, 3) for k, v in agree.items() if k.startswith("cohen_kappa") and v == v})
 
