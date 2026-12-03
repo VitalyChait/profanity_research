@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 04:00 EST)
+## Current status (updated 3 December 2026, 04:45 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -43,6 +43,32 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 04:45 EST, cost split into training and inference; methodology written into the roadmap
+
+The author asked: "for the cost, separate between training and inference as well", "Write it in the roadmap files" and "make sure to document the steps and the entire methodology".
+
+- **Cost split** (item 50, `52e550b`).
+  - Every setup stage now has a kind:
+    - training: gradient steps or a closed-form fit;
+    - inference: forward-only passes.
+  - The steering sweep records capture, fit and generation as three stages, and the encoder records threshold scoring as its own stage.
+  - The v4 report writes `v4_costs.csv`: setup training, setup inference and runtime inference per reply, per backbone and arm, with totals at 1,000 and 100,000 replies.
+  - Applied to canary_v2's records (read-only copy from lab1):
+    - Steer-Ortho's setup is all inference: 49–129 GPU-s.
+    - LoRA's setup is all training: 22–87 GPU-s.
+    - Steer-Ortho's runtime cost per reply is close to Raw's; LoRA's is the lowest, because its replies are about a third as long.
+  - H1b is unchanged and uses the setup totals. **Assumption:** the split is descriptive. Redefining H1b as training-only would make steering pass by construction, after the data were seen.
+- **Methodology** (`f3d192d`). The roadmap's new section "Methodology and steps (v4)" (M1–M8) covers:
+  - the design, the data and the three slices;
+  - the nine arms with their exact settings;
+  - scoring and the success rule;
+  - the cost accounting;
+  - statistics and the measurement checks;
+  - the 14 pipeline steps, with host, command, output and status.
+
+  The preregistration's arm settings and cost outcome now match it. While writing it I found that `run_comparison.sh crosscheck` is v3-only: it reads the v3 test root with the default rubric. Step 11 therefore gives the direct Phi-4 command with `judge_rubric_age15`.
+- **Lab1 is untouched.** These code changes reach lab1 only at the next sync, after the Phase 2 dev run. The next root re-runs the steering sweep and the encoder once, because their artifact identities hash the code, so it records the new stages.
 
 ## 3 December 2026, 04:00 EST, canary_v2 passed; Phase 2 dev run launched
 
