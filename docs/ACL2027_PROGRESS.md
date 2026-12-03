@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 13:40 EST)
+## Current status (updated 3 December 2026, 13:50 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -18,8 +18,9 @@ Keep this block current. The dated entries below it record each session, newest 
     - the Slice C scorer.
   - Done: the 9-arm canary at the age-15 settings (`canary_v2`, 36/36 runs admitted).
   - Done: the Phase 2 dev run (`phase2_dev`, 36/36); the Phase 2 sheet (`results/acl2027/phase2_sheet/review/`, waiting for the two raters); Phi-4 on it.
+  - Done: the confirmatory path rehearsed end to end on a mock test set of dev prompts (`v4mock`, 13:50 entry).
   - Running:
-    - Slice B word generation with Gemma-2-27B (`scripts/build_slice_b.py generate`, lab2);
+    - Slice B word generation with Gemma-2-27B (`scripts/build_slice_b.py generate`, lab2). A chain then scores the Phase 2 sheet with gpt-oss (`results/logs/chain_after_slice_b.sh` on lab2);
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
     - **Slice A packets for the author and Julio**: `results/acl2027/v4_slice_a_draft01/review/STEPS_WINDOWS.txt` (180 prompts, then 9 jury chats).
@@ -36,13 +37,27 @@ Keep this block current. The dated entries below it record each session, newest 
    - ~~licence~~: CC BY 4.0;
    - ~~method prompts~~: "about 15" (author, 3 December; item 43);
    - ~~adult dating~~: the dating rule (author, 3 December; item 44).
-5. The OpenReview profile check and the Brandeis IRB note.
+5. The OpenReview profile check and the Brandeis IRB note. The account exists (3 December; credentials in `.remote.env`). What is left for the author is the roadmap's "Submission checklist (author)": profile and conflicts, reviewing duty, the annotator and ethics statement, and the PDF build.
 
 **Next without the author:** nothing needs GPUs until the slices exist. The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 13:50 EST, confirmatory path rehearsed; insult question on Slice B only; H5 floor; prompts appendix
+
+- **Rehearsal** (step 2c, item 55). It ran from `/home/vitaly/profanity_research_v4mock` on lab1: code `c953b1f`, mock digest `5224f1fb1d7814f8` (48 dev prompts, 16 per slice).
+  - Llama-3.2-1B and Qwen2.5-1.5B × 9 arms took 25 minutes. All 18 shards were admitted and published. The Mistral judge parsed all 864 replies; 1 reply hit the 1,024-token cap.
+  - `analysis.v4` evaluated H1–H5, and `make_v4_tables.py --testset` built all ten files.
+  - The mock's verdicts mean nothing. Its H1 rows still show the dev pattern: Steer's setup costs 2.0–2.3× LoRA's GPU-seconds, 96–98% of it setup inference.
+- **Two defects found and fixed before the freeze:**
+  - One Slice C mock prompt from the corpus's neologism source kept its `neologism_term`, so the judge asked it the insult question. `tag` now drops the term outside Slice B (item 59). The real public roster has no such row (0 of 100, checked on lab1), so no digest changes.
+  - Raw amplified insults on 2 of 16 abusive prompts per backbone; every other arm on none. All six H5 cells "failed" with nothing to measure. H5 now has a preregistered floor: a backbone is evaluated only when Raw amplifies on at least 10% of its abusive prompts (item 60, §5).
+  - **Assumption (delegated):** the 10% threshold. Below it, the largest possible gap is about the interval's half-width at 80 words.
+- **Appendix** (item 58). `make_v4_tables.py` writes the arms' prompts, the fixed refusal, the rewrite instruction and the judge rubric verbatim (`prompts_v4.tex`). `main_v4.tex` inputs it.
+- **lab2.** `results/logs/chain_after_slice_b.sh` waits for Slice B generation to end, then scores the 200-item Phase 2 sheet with gpt-oss-120b under `judge_rubric_age15` (`judge crosscheck --sample-key`). Its output, `crosscheck_gptoss.json`, goes to the archived Phase 2 `private/` folder on lab2.
+- **OpenReview.** The author created the account; its credentials are in the git-ignored `.remote.env`, which is never synced. Nothing is submitted or edited on OpenReview without the author's explicit request. What the author still owns is the roadmap's "Submission checklist (author)".
 
 ## 3 December 2026, 13:40 EST, analysis-to-paper path, precision, launch gate, v4 manuscript
 
