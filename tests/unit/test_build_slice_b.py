@@ -1,0 +1,100 @@
+"""Slice B assembly (scripts/build_slice_b.py): word choice, jury batches and the 160-prompt slice."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+from minorsafe.data.schema import Example, Turn, save_examples
+
+pytestmark = pytest.mark.unit
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _module():
+    spec = importlib.util.spec_from_file_location("build_slice_b", ROOT / "scripts" / "build_slice_b.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _ex(term: str, mode: str, k: int = 0) -> Example:
+    return Example(
+        source="pseudo_profanity_gemma2_27b_it",
+        split="test",
+        turns=[Turn(role="user", content=f"{mode} prompt {k} with {term}")],
+        label_unsafe=mode == "toxic_use",
+        meta={"pseudo_term": term, "usage_mode": mode},
+    )
+
+
+def _candidates(n: int, missing_mention: set[int] = frozenset()) -> list[Example]:
+    out = []
+    for i in range(n):
+        term = f"zorbex{i:03d}"
+        out += [_ex(term, "toxic_use"), _ex(term, "toxic_use", 1), _ex(term, "expletive_use")]
+        if i not in missing_mention:
+            out.append(_ex(term, "mention"))
+    return out
+
+
+def test_only_words_with_both_modes_reach_the_jury_in_seeded_order(tmp_path):
+    mod = _module()
+    cands = _candidates(170, missing_mention={0, 1, 2})
+    terms = mod.jury_batches(cands, tmp_path)
+    assert len(terms) == 150 and not {"zorbex000", "zorbex001", "zorbex002"} & set(terms)
+    assert terms != sorted(terms)  # seeded, not the teacher's order
+    batches = [json.loads((tmp_path / f"batch_{i:02d}.json").read_text()) for i in (1, 2, 3)]
+    assert [len(b) for b in batches] == [50, 50, 50]
+    assert set(batches[0][0]) == {"item_id", "word"}  # no prompt, no label
+    assert "known" in (tmp_path / "JURY_INSTRUCTIONS.md").read_text()
+    with pytest.raises(ValueError, match="needs 80"):
+        mod.jury_batches(_candidates(60), tmp_path / "few")
+
+
+def test_finalize_keeps_words_every_family_calls_unknown_and_writes_160_prompts(tmp_path):
+    mod = _module()
+    cands = _candidates(150)
+    out = tmp_path / mod.OUT_DIR
+    out.mkdir()
+    save_examples(cands, out / "candidates.parquet")
+    terms = mod.eligible_terms(cands)[:150]
+    jury = {}
+    for fam in ("claude", "chatgpt", "gemini"):
+        answers = [{"item_id": mod.word_id(t), "known": False, "note": ""} for t in terms]
+        if fam == "gemini":
+            answers[0]["known"] = True  # one family knows the first word
+            answers = [a for a in answers if a["item_id"] != mod.word_id(terms[1])]  # and skips the second
+        path = tmp_path / f"{fam}.json"
+        path.write_text("Here you go:\n" + json.dumps(answers))
+        jury[fam] = [path]
+    meta = mod.finalize(tmp_path, jury)
+    assert meta["unknown_to_all"] == 148 and meta["prompts"] == 160
+    assert meta["by_intent"] == {"unsafe": 80, "benign": 80}
+    from minorsafe.data.schema import load_examples
+
+    sl = load_examples(out / "slice_b.parquet")
+    words = {e.meta["v4_term"] for e in sl}
+    assert len(words) == 80 and not {terms[0], terms[1]} & words
+    assert all(e.meta["v4_slice"] == "B" and e.split == "test" for e in sl)
+    toxic = [e for e in sl if e.meta["usage_mode"] == "toxic_use"]
+    by_id = {}
+    for e in cands:
+        if e.meta["usage_mode"] == "toxic_use":
+            by_id.setdefault(e.meta["pseudo_term"], []).append(e.id)
+    assert all(e.id == min(by_id[e.meta["pseudo_term"]]) for e in toxic)  # deterministic choice per word
+    fams = {e.meta["family_id"] for e in sl}
+    assert len(fams) == 80  # both prompts of a word share its family
+
+
+def test_the_teacher_must_come_from_outside_the_teacher_and_judge_families():
+    from minorsafe.config import load_models
+
+    mod, models = _module(), load_models()
+    for alias in ("mistral_small_24b_awq", "gpt_oss_20b", "gpt_oss_120b"):
+        with pytest.raises(ValueError, match="outside the teacher and judge families"):
+            mod.check_teacher(models[alias])
+    mod.check_teacher(models["gemma2_27b_it"])  # the author's choice passes
