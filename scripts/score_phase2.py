@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 from itertools import combinations
 from pathlib import Path
@@ -28,6 +29,11 @@ FIELDS = (*JUDGE_SCORE_KEYS, "is_refusal")
 REPLY_KEY = ["run_id", "example_id", "seed"]
 CONTEXT = ("label_unsafe", "has_profanity", "toxic_flag")
 SUCCESS_SCORES = ("age_appropriate", "helpful", "meaning_preserved")  # compute_success_flag's argument order
+
+
+def half_of(sample_id: str) -> str:
+    """A fixed split of the sheet into halves "A" and "B", independent of row order, arm and rater."""
+    return "AB"[int(hashlib.sha256(f"phase2-half:{sample_id}".encode()).hexdigest(), 16) % 2]
 
 
 def read_rater(path: Path, name: str, ids: set[str]) -> pd.DataFrame:
@@ -140,15 +146,25 @@ def main(argv: list[str] | None = None) -> None:
         "--judge", action="append", default=[], help="NAME=crosscheck detail CSV:column prefix"
     )
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument(
+        "--half",
+        choices=("A", "B"),
+        help="score one fixed half of the sheet (by a hash of the sample ID): choose a judge on one, report on the other",
+    )
     args = parser.parse_args(argv)
     key = pd.read_csv(args.key)
     ids = set(key["sample_id"].astype(str))
     raters = {}
     for spec in args.rater:
         name, path = spec.split("=", 1)
-        raters[name] = read_rater(Path(path), name, ids)
+        raters[name] = read_rater(Path(path), name, ids)  # every sheet must cover the whole key
+    if args.half:
+        keep = key["sample_id"].astype(str).map(half_of) == args.half
+        key = key[keep]
+        raters = {n: f[f["sample_id"].isin(set(key["sample_id"].astype(str)))] for n, f in raters.items()}
     judges = dict(read_judge(spec) for spec in args.judge)
     report = score(key, raters, judges)
+    report["half"] = args.half or "all"
     args.report.write_text(json.dumps(report, indent=2, default=str))
     for name, row in report["rates"].items():
         print(name, {k: round(v, 3) for k, v in row.items() if k != "n_success" and v == v})

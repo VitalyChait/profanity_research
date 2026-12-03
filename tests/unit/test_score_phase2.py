@@ -143,3 +143,34 @@ def test_each_source_reports_its_own_rates(tmp_path):
         sum(compute_success_flag(i % 2 == 0, False, False, refuse[i], age[i], 4, 4) for i in range(N)) / N
     )
     assert rates["author"]["success_rate"] == expected
+
+
+def test_the_two_halves_split_the_sheet_once_and_for_all(tmp_path):
+    mod = _module()
+    key, a, b, detail = _files(tmp_path)
+    halves = {}
+    for half in ("A", "B"):
+        out = tmp_path / f"r_{half}.json"
+        mod.main(
+            [
+                "--key",
+                str(key),
+                "--rater",
+                f"author={a}",
+                "--judge",
+                f"j={detail}:judge_",
+                "--report",
+                str(out),
+                "--half",
+                half,
+            ]
+        )
+        import json
+
+        report = json.loads(out.read_text())
+        halves[half] = report["n"]
+        assert report["half"] == half
+    assert halves["A"] + halves["B"] == N and min(halves.values()) > N // 4
+    assert mod.half_of("H_x_001") == mod.half_of("H_x_001") and {
+        mod.half_of(f"H_{i}") for i in range(20)
+    } == {"A", "B"}
