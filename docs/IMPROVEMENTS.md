@@ -808,3 +808,20 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - `test_v4_native_review.py` now reads the packets as `utf-8-sig`.
 
   Full suite 701 passed.
+
+### 66. The Phase 2 agreement showed how often sources agreed, not which way a judge leaned
+
+- **Problem.** `score_phase2.py` reported κ for every pair of sources. κ cannot tell a strict judge from a lenient one, and the paper must say which. On the returned sheets (3 December), κ alone would have hidden that both judges rate success 10–17 points higher than either human.
+- **Fix.** The report has a `rates` section per rater and judge: refusal rate, success rate (`compute_success_flag`, the runs' rule, with the reply's label and detector flags) and the mean of each 1–5 score. The command prints them before the κ lines.
+- **Status.** Fixed. Results on the 200-reply sheet (lab1, `private/phase2_agreement.json`):
+
+  | Source | Success | Refusal | Mean helpful |
+  |---|---|---|---|
+  | author | 73.5% | 43% | 2.9 |
+  | Julio | 78.5% | 44% | 3.2 |
+  | Mistral | 90.5% | 48% | 4.8 |
+  | Phi-4 | 88.0% | 46% | 4.5 |
+
+  Success κ: humans 0.73; humans–Phi-4 0.46–0.59; humans–Mistral 0.35–0.44. Refusal κ is 0.86–0.94 for every pair.
+- **Test.** `test_score_phase2.py::test_each_source_reports_its_own_rates`: refusal rates per source, mean scores, and a success rate equal to `compute_success_flag` applied row by row. Full suite 702 passed.
+

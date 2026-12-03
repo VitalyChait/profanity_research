@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 14:05 EST)
+## Current status (updated 3 December 2026, 16:20 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -17,7 +17,7 @@ Keep this block current. The dated entries below it record each session, newest 
     - the teen codebook and the age-15 policy anchor, in the rater and jury instructions and in `judge_rubric_age15`;
     - the Slice C scorer.
   - Done: the 9-arm canary at the age-15 settings (`canary_v2`, 36/36 runs admitted).
-  - Done: the Phase 2 dev run (`phase2_dev`, 36/36); the Phase 2 sheet (`results/acl2027/phase2_sheet/review/`, waiting for the two raters); Phi-4 on it.
+  - Done: the Phase 2 dev run (`phase2_dev`, 36/36); the Phase 2 sheet, rated by both raters on 3 December; Phi-4 on it. Slice A rated by both raters on 3 December: all 180 kept (90 pairs).
   - Done: the confirmatory path rehearsed end to end on a mock test set of dev prompts (`v4mock`, 13:50 entry).
   - Running:
     - Slice B word generation with Gemma-2-27B (`scripts/build_slice_b.py generate`, lab2). A chain then scores the Phase 2 sheet with gpt-oss (`results/logs/chain_after_slice_b.sh` on lab2);
@@ -44,6 +44,23 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 16:20 EST, Slice A and Phase 2 rated by both raters; Slice A keeps all 90 pairs; judges more lenient than humans
+
+The author and Julio finished both jobs. They saved each sheet next to its original as `review/reviewer_{a,b}_completed.csv`. Each was copied to `returns/` (Phase 2 also to lab1), with a `received_2026-12-03/` snapshot. SHA-256 prefixes: Slice A `318117c665afb419` (A) and `f8a52c1e58f9a2b9` (B); Phase 2 `992469e22c76fa31` (A) and `6f0e8a6312df1f2c` (B). Every sheet is complete, with IDs matching the packet.
+- **Slice A keep rule** (`score_v4_native_review.py --kept-ids`):
+  - Both raters gave every prompt its intended label: κ 1.0, 180/180 kept, 90/90 pairs, 45 per intent × surface cell.
+  - The sheets were filled independently: both raters wrote a note on every row, none of the 180 note pairs match, and only the author marked an item uncertain (one).
+  - Ceiling agreement fits the design: minimal pairs differ in one teen-specific detail, and the codebook is explicit. The paper reports it with this evidence.
+  - Outputs: `private/review_scores.json`, `private/decisions.csv` and `private/slice_a_kept_ids.txt`.
+  - The 9 jury chats are not run yet. They are reported per family and do not change the keep rule.
+- **Phase 2 agreement** (`score_phase2.py`, lab1; gpt-oss still to come):
+  - Humans: success κ 0.73, refusal κ 0.94, quadratic κ 0.69–0.81 on the 1–5 scores.
+  - Humans vs the judges: refusal κ 0.86–0.90. Success κ is 0.46–0.59 for Phi-4 and 0.35–0.44 for Mistral. Age-appropriateness κ with Mistral is only 0.10–0.16.
+  - **The judges are lenient.** Success: Mistral 90.5% and Phi-4 88.0%, against the humans' 73.5% and 78.5%. Mean helpfulness: judges 4.5–4.8, humans 2.9–3.2. Refusal rates agree (43–48%). This led to item 66, which adds per-source rates to the report.
+  - Consequence for the paper: absolute judge success rates are optimistic. The hypotheses rest on paired arm contrasts, which survive a uniform leniency. Whether the leniency is uniform across arms is checked per arm after Phase 3. That breakdown is withheld until then, because the same raters will rate the test replies blind to arm.
+  - §8's κ row waits for gpt-oss, the primary judge (lab2 chain, after Slice B).
+- **Next.** Slice B words (lab2), then its jury batches and steps. Then pack, assemble, fill §8 and tag.
 
 ## 3 December 2026, 14:05 EST, freeze readiness: Slice A kept-ID file, section 8 gate, underpowered rule, H5 precision
 
