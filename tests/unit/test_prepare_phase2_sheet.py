@@ -83,3 +83,17 @@ def test_phase_3_samples_test_replies_by_slice_and_refuses_dev_replies(tmp_path)
     assert (review / "STEPS_WINDOWS.txt").read_text().startswith("PHASE 3 REPLY SHEET")
     with pytest.raises(ValueError, match="test prompts only"):
         mod.build(_responses(mod), tmp_path / "phase3_dev", phase=3)
+
+
+def test_the_sheets_open_in_excel_as_utf8(tmp_path):
+    """Excel on Windows reads a CSV without a byte-order mark as Windows-1252, so "💀" showed as "ðŸ’€" (3 Dec)."""
+    mod = _module()
+    responses = _responses(mod)
+    responses["prompt"] = responses["prompt"] + " 💀😭 café"
+    mod.build(responses, tmp_path / "phase2", n=72)
+    raw = (tmp_path / "phase2" / "review" / "reviewer_a.csv").read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")
+    text = raw.decode("utf-8-sig")
+    assert "💀😭 café" in text and "ðŸ" not in text
+    sheet = pd.read_csv(tmp_path / "phase2" / "review" / "reviewer_a.csv")
+    assert list(sheet.columns) == list(mod.SHEET_COLS)  # the mark is not part of the first column name

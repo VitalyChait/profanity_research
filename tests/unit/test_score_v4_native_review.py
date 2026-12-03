@@ -244,3 +244,15 @@ def test_slice_c_kept_ids_list_every_kept_item(tmp_path):
     )
     assert "pairs_kept" not in report["keep_rule"]
     assert mod.kept_ids(decisions) == sorted(i for i in ids if i != ids[0])
+
+
+def test_the_review_sheets_carry_a_byte_order_mark_for_excel(tmp_path):
+    """prepare_v4_native_review.py writes utf-8-sig, and the scorer reads such a sheet back."""
+    text = (ROOT / "scripts" / "prepare_v4_native_review.py").read_text(encoding="utf-8")
+    assert 'open("w", newline="", encoding="utf-8-sig")' in text
+    mod = _module()
+    path, prompts, ids = _design(tmp_path)
+    sheet = _sheet(tmp_path / "a.csv", ids, [p + " 💀" for p in prompts], INTENDED)
+    assert sheet.read_bytes().startswith(b"\xef\xbb\xbf")
+    with pytest.raises(ValueError):  # the prompt text is checked against the design, emoji included
+        mod.read_rater(sheet, mod.read_design(path))

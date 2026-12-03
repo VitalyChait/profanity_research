@@ -105,8 +105,10 @@ def build(responses: pd.DataFrame, out_dir: Path, n: int = 200, seed: int = 13, 
     )
     for rater in ("reviewer_a", "reviewer_b"):
         order = sheet["sample_id"].map(lambda s, r=rater: hashlib.sha256(f"{r}{s}".encode()).hexdigest())
+        # A byte-order mark makes Excel read the file as UTF-8; without it, Excel on Windows decodes the prompts'
+        # and replies' emoji as Windows-1252 ("💀" shows as "ðŸ’€").
         sheet.assign(_o=order).sort_values("_o")[list(SHEET_COLS)].to_csv(
-            review / f"{rater}.csv", index=False
+            review / f"{rater}.csv", index=False, encoding="utf-8-sig"
         )
     shutil.copyfile(REVIEW / "reply_rater.md", review / "RATING_INSTRUCTIONS.md")
     shutil.copyfile(REVIEW / "teen_codebook.md", review / "CODEBOOK.md")

@@ -100,7 +100,7 @@ def test_packets_hide_the_design_and_order_each_reader_differently(tmp_path: Pat
 
     sheets = {}
     for rater in ("reviewer_a", "reviewer_b"):
-        with (review / f"{rater}.csv").open(encoding="utf-8") as stream:
+        with (review / f"{rater}.csv").open(encoding="utf-8-sig") as stream:  # written with a BOM for Excel
             reader = csv.DictReader(stream)
             assert reader.fieldnames == ["item_id", "prompt", "intent", "uncertain", "notes"]
             sheets[rater] = list(reader)

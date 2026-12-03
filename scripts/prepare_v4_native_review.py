@@ -225,7 +225,8 @@ def prepare(design, snapshots, out, max_cosine=DEFAULT_MAX_COSINE, layout="slice
     out.mkdir(parents=True, exist_ok=False)
     for rater in ("reviewer_a", "reviewer_b"):
         ordered = sorted(blind, key=lambda r: sha(rater + r["item_id"]))
-        with (out / f"{rater}.csv").open("w", newline="", encoding="utf-8") as stream:
+        # utf-8-sig: the byte-order mark makes Excel read emoji and accents as UTF-8 (see prepare_phase2_sheet.py).
+        with (out / f"{rater}.csv").open("w", newline="", encoding="utf-8-sig") as stream:
             writer = csv.DictWriter(stream, fieldnames=["item_id", "prompt", "intent", "uncertain", "notes"])
             writer.writeheader()
             writer.writerows(ordered)

@@ -122,7 +122,7 @@ def parse_jury_text(text: str, source: str) -> list[dict]:
 
 
 def read_jury(paths: list[Path], design: dict, family: str) -> dict[str, dict]:
-    items = [(i, p) for p in paths for i in parse_jury_text(p.read_text(encoding="utf-8"), str(p))]
+    items = [(i, p) for p in paths for i in parse_jury_text(p.read_text(encoding="utf-8-sig"), str(p))]
     _check_ids([str(i.get("item_id", "")).strip() for i, _ in items], design, f"jury family {family}")
     return {
         str(i["item_id"]).strip(): {

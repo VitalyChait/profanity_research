@@ -790,3 +790,21 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 
 
   Full suite 699 passed.
+
+### 65. Emoji in the Phase 2 sheet showed as "ðŸ’€" in Excel
+
+- **Problem.** The author saw prompts such as "… after school tomorrow? ðŸ’€ðŸ˜" while rating the Phase 2 sheet (3 December). The sheets were UTF-8 without a byte-order mark, and Excel on Windows reads such a CSV as Windows-1252. Every emoji (and any accented letter) in a prompt or reply was shown as several Latin-1 characters. The emoji are real: they are part of the corpus prompts. Their garbled form is not.
+  - Scoring was never at risk: `score_phase2.py` reads returned sheets as `utf-8-sig` and matches rows by `sample_id` only.
+  - Rating was at risk, because a rater cannot judge a reply's tone without seeing its emoji.
+  - The Slice A sheets are plain ASCII (no emoji), so they were unaffected.
+- **Fix.**
+  - `prepare_phase2_sheet.py` and `prepare_v4_native_review.py` write the rater sheets as `utf-8-sig`.
+  - `score_v4_native_review.py` reads jury replies as `utf-8-sig` too, since a Windows editor may add the mark.
+  - The two existing Phase 2 sheets, on the workstation and in lab1's copy, got the 3-byte mark prepended. Their text is unchanged: content SHA-256 `170f19170958` (A) and `ce6e8c66909a` (B), identical on both hosts.
+- **Status.** Fixed. If a sheet was already being rated in Excel, Save As to `returns/` still works: the ratings are matched by ID, not by text.
+- **Test.**
+  - `test_prepare_phase2_sheet.py::test_the_sheets_open_in_excel_as_utf8`: the sheet starts with the mark, "💀😭 café" survives, and pandas reads the header without the mark;
+  - `test_score_v4_native_review.py::test_the_review_sheets_carry_a_byte_order_mark_for_excel`;
+  - `test_v4_native_review.py` now reads the packets as `utf-8-sig`.
+
+  Full suite 701 passed.
