@@ -267,3 +267,34 @@ def test_the_report_reads_the_requested_score_version(tmp_path, monkeypatch):
     summary = v4.write_report(tmp_path / "runs", tmp_path / "out", scores="gptoss123")
     assert seen["scores"] == "gptoss123" and summary["evaluator_digests"] == ["gptoss123"]
     assert summary["H1"] == summary["H1a"] == "SUPPORTED" and (tmp_path / "out" / "v4_h1.csv").exists()
+
+
+def test_score_versions_lists_each_judge_once_with_its_shard_count(tmp_path, capsys):
+    import json
+
+    def shard(name, primary, others=()):
+        d = tmp_path / "main_grid" / name
+        (d / "scores").mkdir(parents=True)
+        (d / "responses.parquet").write_bytes(b"")
+        ev = {"settings": {"judge_model": primary, "judge_rubric": "judge_rubric_age15"}}
+        (d / "manifest.json").write_text(
+            json.dumps({"evaluation": {"evaluator": ev, "evaluator_digest": "m1"}})
+        )
+        for judge, digest in others:
+            other = {"settings": {"judge_model": judge, "judge_rubric": "judge_rubric_age15"}}
+            (d / "scores" / f"{digest}.json").write_text(
+                json.dumps({"evaluator": other, "evaluator_digest": digest})
+            )
+
+    shard("run_a", "mistral_small_24b_awq", [("gpt_oss_120b", "g1"), ("phi4_14b", "p1")])
+    shard("run_b", "mistral_small_24b_awq", [("gpt_oss_120b", "g1")])
+    table = v4.score_versions(tmp_path / "main_grid").set_index("scores")
+    assert (
+        table.loc["primary", "judge_model"] == "mistral_small_24b_awq"
+        and table.loc["primary", "n_shards"] == 2
+    )
+    assert table.loc["g1", "judge_model"] == "gpt_oss_120b" and table.loc["g1", "n_shards"] == 2
+    assert table.loc["p1", "n_shards"] == 1  # Phi-4 scored only one shard so far
+    assert set(table["judge_rubric"]) == {"judge_rubric_age15"}
+    v4.main([str(tmp_path / "main_grid"), "--list-scores"])
+    assert "gpt_oss_120b" in capsys.readouterr().out

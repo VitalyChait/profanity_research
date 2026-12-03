@@ -670,3 +670,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - three missing Gemini replies are named;
   - the complete folder maps to 3 × 3 files;
   - an empty jury folder is refused.
+
+### 57. Finding a judge's score version meant reading folders by hand
+
+- **Problem.** Steps 10–12 analyse the grid under three judges by `analysis.v4 --scores <evaluator digest>`. The digests were visible only as file names under each shard's `scores/`, with the judge inside a JSON file. An analysis on the wrong digest would have run without complaint.
+- **Fix.** `python -m minorsafe.analysis.v4 <runs> --list-scores` (`score_versions`) prints one row per score version: `primary` or the digest, the judge model, the rubric, and how many shards carry it. A judge that has scored only part of the grid shows a smaller shard count.
+- **Status.** Fixed.
+- **Test.** `test_analysis_v4.py::test_score_versions_lists_each_judge_once_with_its_shard_count`: two shards, a primary Mistral version, gpt-oss on both, and Phi-4 on one. Full suite below.

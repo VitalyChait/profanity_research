@@ -401,16 +401,63 @@ def write_report(runs_dir: Path, out_dir: Path, scores: str = "primary") -> dict
     return summary
 
 
+def score_versions(runs_dir: Path) -> pd.DataFrame:
+    """Every score version under ``runs_dir``: its evaluator digest, judge, rubric and shard count.
+
+    The primary scores are those in each shard's ``responses.parquet`` (``--scores primary``); the others are
+    ``scores/<digest>.parquet`` written by ``minorsafe eval`` with another judge or rubric.
+    """
+    import json
+
+    from minorsafe.runner.shards import MANIFEST, SCORES_DIR, shard_dirs
+
+    rows = []
+
+    def describe(evaluator: dict, digest: str, primary: bool) -> None:
+        settings = (evaluator or {}).get("settings") or {}
+        rows.append(
+            {
+                "scores": "primary" if primary else digest,
+                "evaluator_digest": digest,
+                "judge_model": settings.get("judge_model"),
+                "judge_rubric": settings.get("judge_rubric") or "judge_rubric",
+            }
+        )
+
+    for shard in shard_dirs(Path(runs_dir)):
+        manifest = shard / MANIFEST
+        if manifest.exists():
+            ev = json.loads(manifest.read_text()).get("evaluation") or {}
+            if ev.get("evaluator"):
+                describe(ev["evaluator"], str(ev.get("evaluator_digest")), True)
+        for meta in sorted((shard / SCORES_DIR).glob("*.json")):
+            info = json.loads(meta.read_text())
+            describe(info.get("evaluator") or {}, str(info.get("evaluator_digest") or meta.stem), False)
+    if not rows:
+        return pd.DataFrame(columns=["scores", "evaluator_digest", "judge_model", "judge_rubric", "n_shards"])
+    df = pd.DataFrame(rows)
+    keys = ["scores", "evaluator_digest", "judge_model", "judge_rubric"]
+    return df.groupby(keys, dropna=False).size().rename("n_shards").reset_index()
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("runs_dir", type=Path)
-    parser.add_argument("out_dir", type=Path)
+    parser.add_argument("out_dir", type=Path, nargs="?")
     parser.add_argument(
         "--scores", default="primary", help="score version (evaluator digest); default primary"
     )
+    parser.add_argument(
+        "--list-scores", action="store_true", help="list the score versions under runs_dir and exit"
+    )
     args = parser.parse_args(argv)
+    if args.list_scores:
+        print(score_versions(args.runs_dir).to_string(index=False))
+        return
+    if args.out_dir is None:
+        parser.error("out_dir is required unless --list-scores is given")
     print(write_report(args.runs_dir, args.out_dir, args.scores))
 
 
