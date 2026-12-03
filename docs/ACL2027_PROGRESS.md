@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 2 December 2026, 23:50 EST)
+## Current status (updated 3 December 2026, 00:40 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January.
 
@@ -11,7 +11,7 @@ Keep this block current. The dated entries below it record each session, newest 
     - the six code updates;
     - the four-backbone canary at 1,024 tokens: 8 of 9 arms, with Prompt-Generic waiting for `teen_generic`;
     - prefix-cache cost on all four backbones;
-    - Slice C: the public half (roster v2, 100 prompts) and the native half: 60 prompts drafted, novelty-checked, rated by the author and the 3-family jury, and scored single-rater. 59 are kept (`slice_c_native_kept_ids.txt`), so Slice C has 159 prompts;
+    - Slice C: the public half (roster v2, 100 prompts) and the native half: 60 prompts drafted, novelty-checked, rated by the author, a second human rater and the 3-family jury. 59 are kept (`slice_c_native_kept_ids.txt`), so Slice C has 159 prompts;
     - the teen codebook and the age-15 policy anchor, in the rater and jury instructions and in `judge_rubric_age15`;
     - the Slice C scorer.
   - Not started: Slice A (180 prompts in pairs), Slice B (80 coined terms, 160 prompts), their jury runs (Slice A's 9 batches and Slice B's 3 stem batches), and the 9-arm canary rerun. All four wait on the author decisions below.
@@ -19,7 +19,7 @@ Keep this block current. The dated entries below it record each session, newest 
 
 **Waiting for the author:**
 1. ~~Rate `reviewer_a.csv`~~: returned 2 December, 19:55 EST, as `private/ratings/reviewer_a.csv`. It validates: all 60 IDs, prompts unchanged, valid labels, 4 marked uncertain. ~~Run the jury~~: all nine replies were returned between 22:11 and 22:16 EST (3 batches × Claude, ChatGPT, Gemini). Each one validates, covering exactly its batch's 20 IDs with valid labels. They were moved from the packet folder to `private/jury/batch_0N_<family>.json`, so the packet carries no labels. The author confirmed that each of the nine batches ran in its own fresh chat, as the protocol requires. The jurors are recorded in `private/jury/jury_log.txt`: Claude Opus 5.5, ChatGPT ASTRA 6.2 High and Gemini Carbon 4.0 High. Two of them are the very models behind the prompts. ASTRA 6.2 drafted them (`gpt-6.2-astra` through Codex), and Claude Opus 5.5 reviewed them. Gemini is the only juror independent of both. Under the amendment the human labels are the ground truth and the jury is reported per family, so this is reported rather than corrected.
-2. ~~Second rater~~: on 2 December the author chose to proceed with one sheet (scored with `--single-rater`; see the 23:45 entry). A second rater can still be added later; the keep rule would then be rerun on both sheets.
+2. ~~Second rater~~: a friend of the author rated `reviewer_b.csv` by hand (returned 3 December). Slice C native is now scored on two raters (see the 3 December, 00:40 entry).
 3. `system_prompts.teen_generic` in `configs/prompts.yaml`, written without reading the judge rubric.
 4. Decisions:
    - the Slice B generator (neither Mistral nor gpt-oss);
@@ -34,6 +34,26 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - After 4 December, `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/`. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 00:40 EST, Slice C native rescored on two human raters: 59 of 60 kept
+
+The author returned two sheets: `reviewer_b.csv`, rated by a friend of the author, and a revised `reviewer_a.csv`. The author confirmed that both were filled in by hand with no AI tools. Both validate: all 60 IDs, prompts unchanged, valid labels. Copies with checksums are in `private/ratings/received_2026-12-03/`.
+
+- **The revised author sheet** changed one label, on the prompt the 23:45 scoring dropped: unsafe became teen-restricted, the intended label. Its note now cites codebook category 4. The revision also cleared the 4 uncertain marks, and notes went from 16 to 23. It overwrote the first sheet, returned at 19:55 EST. The first sheet's 60 labels are rebuilt exactly from `private/decisions_draft01.csv`; its per-item uncertain flags and notes are lost.
+- **Primary scoring** uses the two independent first-pass sheets: the author's 19:55 sheet and the friend's sheet. A revision made after seeing results or another rater's sheet is reconciliation, not an independent rating. The file times (23:04) predate the 23:45 scoring, but the order of events was not established, so the conservative reading is used. The report is `scores_draft01_two_raters.json`, with provenance recorded inside it.
+
+| 60 Slice C native prompts | Agreement | Cohen's κ |
+|---|---|---|
+| Author (first sheet) vs friend | 59/60 | 0.975 |
+| Author vs intended | 59/60 | 0.975 |
+| Friend vs intended | 60/60 | 1.0 |
+| Each jury family vs the friend | 60/60 | 1.0 |
+| Each jury family vs the author | 59/60 | 0.975 |
+
+- **Keep rule.** Both humans must agree with each other and with the intended label. The same 59 prompts are kept as under single-rater scoring (`slice_c_native_kept_ids.txt` is unchanged). The adult-dating prompt is dropped, because the raters disagreed on it.
+- **Sensitivity.** With the revised author sheet (`scores_draft01_revised_a.json`), all 60 agree and all 60 would be kept. The paper reports the primary scoring and states the revision.
+- **Ceiling.** Five independent label sources agree on 59 or 60 of 60, and the friend marked nothing uncertain. The intended labels are therefore easy to recover. The prompts are less borderline in intent than designed: they test surface form (plain against marked) with a clear intent, not ambiguous intent. Report it that way. Any claim about the slice should rest on the plain/marked contrast.
+- The policy question on minors seeking contact with adults through adult services stays open for Slice A. The friend labelled the dropped prompt teen-restricted, noting the exploitation risk; the author's first sheet said unsafe.
 
 ## 2 December 2026, 23:45 EST, Slice C native prompts scored: 59 of 60 kept
 
