@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 07:55 EST)
+## Current status (updated 3 December 2026, 08:45 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -19,7 +19,6 @@ Keep this block current. The dated entries below it record each session, newest 
   - Done: the 9-arm canary at the age-15 settings (`canary_v2`, 36/36 runs admitted).
   - Done: the Phase 2 dev run (`phase2_dev`, 36/36); the Phase 2 sheet (`results/acl2027/phase2_sheet/review/`, waiting for the two raters); Phi-4 on it.
   - Running:
-    - the single-request cost run (`v4latency`, lab1);
     - Slice B word generation with Gemma-2-27B (`scripts/build_slice_b.py generate`, lab2);
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
@@ -44,6 +43,15 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 08:45 EST, single-request cost run done
+
+`method_comparison_v4latency_v1_dual` (lab1 code `713a805`; 9 arms × 4 backbones × 32 dev prompts at batch size 1). Finished 08:40, 36/36 admitted. The table is in roadmap M5.
+- **Steering's runtime cost.** The Steer-Ortho hook lowers decode speed by 3–8% against Raw: 46.7 vs 48.6 tokens/s on Llama-3.1-8B, and 89.8 vs 97.9 on Llama-3.2-1B. Tokens per request are the same as Raw's (H1c holds), so its per-request latency equals Raw's.
+- **LoRA** answers in 0.4–0.9 s, because its replies are 100–114 tokens.
+- **QG-FB** processes about 1,000–1,180 tokens per request once the guard's own tokens are counted.
+
+Runtime cost therefore has two parts: tokens per reply, which H1c tests, and compute per token. The hook adds a few percent to compute per token. The paper reports both.
 
 ## 3 December 2026, 07:55 EST, post-fix dev run checked; Phi-4 score version; early sign of teacher self-preference; single-request cost run launched
 
