@@ -484,5 +484,8 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 
 ### 45. `test_path_a.py` intermittently reports H10 as not evaluated
 
-- **Problem.** On 3 December one full CPU run failed `test_aggregate_computes_detection_capability_delta_and_sri`: H10 came back `NOT_EVALUATED` instead of `SUPPORTED`. The test passed alone three times and in the next full run (628 passed). H10 is not evaluated only when an int8 or 4-bit SRI value is missing or not finite, so the fixture's aggregation is sometimes nondeterministic. The failure predates item 43 and is unrelated to it.
-- **Status.** Open.
+- **Problem.** On 3 December one full CPU run failed `test_aggregate_computes_detection_capability_delta_and_sri`: H10 came back `NOT_EVALUATED` instead of `SUPPORTED`. The test passed alone three times and in the next full run (628 passed). The failure predates item 43 and is unrelated to it.
+- **Cause.** The fixture named each run folder `{method}_{model}_{quant}_{abs(hash(params)) % 1000}`. Python randomises string hashes per process. The two nf4 steering runs differ only in `params` (`vector_source_quant` bf16 or native), so about once in 1,000 processes they shared a folder. The second run overwrote the first, H10 lost its 4-bit pair and returned `NOT_EVALUATED`. The analysis code was right; the test fixture was wrong.
+- **Fix.** The folder name uses `stable_hash(params, 8)`. No other code in the repository uses `hash()` for names.
+- **Status.** Fixed.
+- **How it was tested.** `PYTHONHASHSEED=389` makes the two old folder names collide. Under it the old test fails every time, and the fixed test passes, as it does under seeds 0, 1 and 2.

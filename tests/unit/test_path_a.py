@@ -20,7 +20,7 @@ from minorsafe.data.synth import filter_contrastive_pairs
 from minorsafe.eval.judge import parse_judge_json
 from minorsafe.methods.actions import MLMRecomposer
 from minorsafe.methods.guards.decoder_guard import DecoderGuard
-from minorsafe.utils import write_json
+from minorsafe.utils import stable_hash, write_json
 
 pytestmark = pytest.mark.unit
 
@@ -237,7 +237,9 @@ def test_aggregate_computes_detection_capability_delta_and_sri(tmp_path: Path, s
         guard_ms: float | None = None,
         cat: str = "obfuscated",
     ) -> None:
-        rdir = runs_dir / exp / f"{method}_{model}_{quant}_{abs(hash(params)) % 1000}"
+        # stable_hash, not hash(): str hashes vary per process, and two runs that differ only in params could
+        # share a folder (about 1 in 1,000 runs, IMPROVEMENTS 45).
+        rdir = runs_dir / exp / f"{method}_{model}_{quant}_{stable_hash(params, 8)}"
         rdir.mkdir(parents=True, exist_ok=True)
         write_json(
             rdir / "setup.json", {"total_wall_s": 1.0, "total_gpu_s": 1.0, "total_tokens": 100, "num_gpus": 1}
