@@ -510,3 +510,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** `eval` takes the rubric of the shards' primary scores (`runner.shards.rescore_rubric`), or `--judge-rubric` when given. It refuses a root whose shards were scored under different rubrics unless one is named, rejects unknown keys, and prints the rubric it uses. v3 roots keep the default rubric and their digests.
 - **Status.** Fixed. No v4 root had been rescored.
 - **How it was tested.** `tests/unit/test_rescore_rubric.py`: a v4 root scored under `judge_rubric_age15` is rescored under it, and a v3 root under the default. An explicit rubric wins, and mixed roots and unknown keys are refused.
+
+### 49. Prompt-Enc-FB's benign flag cap is per check, so the arm flags up to twice as many
+
+- **Problem.** Items 29–31 cap each encoder head at flagging 10% of benign dev rows (`max_benign_fpr: 0.10`). The input head checks prompts, the output head checks replies, and Enc-FB runs both (`placement: both`), so the arm-level rate can approach the sum. On canary_v2's benign dev prompts the input head flagged 22% (4 of 18 prompts; it does not depend on the backbone) and the output head 9.7%. The two never flagged the same row, and the arm refused 32% of benign prompts (Prompt-Policy 5.6%). `run_comparison.sh` describes the threshold as "flagging at most 10% of benign prompts", which reads as an arm-level promise.
+- **Decision (Claude, under the author's delegation, 3 December 2026).** Keep the per-check calibration for now. 18 prompts are too few to tell whether the input threshold is off or the canary's prompts are hard. The Phase 2 dev run (60 prompts × 4 backbones) measures the arm-level benign flag rate. If it exceeds 15%, the per-check cap becomes 0.05 before the preregistration is frozen, and the change is logged as a pre-freeze method change.
+- **Status.** Open, with that rule.
+- **How it was found.** From canary_v2's shards: `x_input_guard_score` against `x_guard_threshold` (0.07) and `x_output_guard_score` against `x_output_guard_threshold` (0.91), on the 72 benign Enc-FB rows.
