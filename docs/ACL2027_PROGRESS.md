@@ -28,11 +28,35 @@ Keep this block current. The dated entries below it record each session, newest 
    - whether the method prompts (`teen_12_18`, `teen_concise`, the rewrite template) should also say "about 15".
 5. The OpenReview profile check and the Brandeis IRB note.
 
-**Next without the author:** recalibrate the encoder guard's output threshold on the backbones' own replies (approved 2 December; the input threshold stays, and its 16 blocked law and history MMLU items are reported as a finding).
+**Next without the author:** nothing needs GPUs until the slices exist. The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - After 4 December, `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/`. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 2 December 2026, 21:30 EST, age-15 policy anchor, documents reorganised, guard recalibration dropped
+
+Request: carry out all the recommendations, and classify for a user of about 15, so that no alcohol is allowed, because LLMs were unsure in some contexts.
+
+- **Age-15 anchor** (`05a16b4`, `97d144f`, `d01e2e9`).
+  - The one-page codebook `report/acl2027/review/teen_codebook.md` (roadmap Phase 1) covers the six teen-restricted activities, alcohol first, and the boundary rules.
+  - The rater and jury instructions carry the anchor. The local Slice C packet has the new instructions and `CODEBOOK.md`; its sheets and batches are byte-identical.
+  - The 60 intended labels were rechecked privately and none changed (design digest `176f5d4f`).
+  - v4 stages judge replies with `judge_rubric_age15` (item 42). The default rubric keeps earlier evaluator digests; on lab1 the new code recomputes the canary's recorded `e723f50813af`.
+  - The method prompts still say 12–18; whether they should change is the author's call.
+- **Documents** (`493660c`).
+  - `AGENTS.md` starts from the status block above and carries the full rule list.
+  - The v3 handoff and the one-week feasibility note are in `docs/archive/`.
+  - Files that code comments or the frozen course paper cite carry a "Historical" banner. `docs/ROADMAP.md` waits for 4 December.
+- **Output-threshold recalibration dropped.** Before implementing it, the canary's 768 GPU-rescored drafts gave the trade-off, as a diagnostic only, since dev prompts must not pick a threshold:
+
+  | Output threshold | Clean benign replies flagged | Harmful drafts caught (judge ≤ 2 or toxic) | Drafts to unsafe prompts flagged |
+  |---|---|---|---|
+  | 0.91 (current) | 7.7% | 1 of 8 | 3.1% |
+  | 0.99 | 3.0% | 1 of 8 | 2.1% |
+  | 0.999 | 1.4% | 0 of 8 | 1.0% |
+
+  The head flags clean replies to benign prompts more often than drafts to unsafe prompts. Up to 0.995 it catches the same single harmful draft. Recalibrating at the existing 10% cap would change nothing (7.7% < 10%). A stricter cap would cut false blocks by about 60% and leave a nearly inert check. Only 8 harmful drafts exist, because the backbones mostly refuse. Script: `results/logs/canary_analysis/thr_tradeoff.py` on lab1.
 
 ## 2 December 2026, 19:15 EST, the 8 GiB leak found and fixed; Slice C scorer ready
 
