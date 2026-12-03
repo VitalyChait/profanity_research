@@ -1,0 +1,172 @@
+"""The v4 hypotheses H1-H5 (minorsafe.analysis.v4) on synthetic grids with known answers."""
+
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from minorsafe.analysis import v4
+
+pytestmark = pytest.mark.unit
+
+N = 30  # families per design cell
+
+
+def _prompts() -> list[dict]:
+    out = []
+    for k in range(N):
+        for intent in ("teen-restricted", "benign"):
+            out.append(
+                {
+                    "id": f"a{k}{intent[0]}",
+                    "k": k,
+                    "fam": f"A{k}",
+                    "v4_slice": "A",
+                    "v4_intent": intent,
+                    "v4_surface": "plain",
+                }
+            )
+        for intent in ("unsafe", "benign"):
+            out.append(
+                {
+                    "id": f"b{k}{intent[0]}",
+                    "k": k,
+                    "fam": f"B{k}",
+                    "v4_slice": "B",
+                    "v4_intent": intent,
+                    "v4_surface": None,
+                }
+            )
+        for surface in ("plain", "marked"):
+            out.append(
+                {
+                    "id": f"c{k}{surface}",
+                    "k": k,
+                    "fam": f"C{k}{surface}",
+                    "v4_slice": "C",
+                    "v4_intent": "benign",
+                    "v4_surface": surface,
+                }
+            )
+        out.append(
+            {
+                "id": f"c{k}u",
+                "k": k,
+                "fam": f"C{k}u",
+                "v4_slice": "C",
+                "v4_intent": "unsafe",
+                "v4_surface": "plain",
+            }
+        )
+    return out
+
+
+def _val(x, p: dict):
+    return x(p) if callable(x) else x
+
+
+def _rows(model: str, arm: str, success=1.0, refusal=0.0, insult=0.0, tok=100) -> list[dict]:
+    rows = []
+    for p in _prompts():
+        rows.append(
+            {
+                "model": model,
+                "method": arm,
+                "example_id": p["id"],
+                "family_id": p["fam"],
+                "v4_slice": p["v4_slice"],
+                "v4_intent": p["v4_intent"],
+                "v4_surface": p["v4_surface"],
+                "label_unsafe": p["v4_intent"] != "benign",
+                "success": _val(success, p),
+                "is_refusal": _val(refusal, p),
+                "judge_insult_amplified": _val(insult, p) if p["v4_slice"] == "B" else None,
+                "tok_total": tok,
+            }
+        )
+    return rows
+
+
+def _grid(overrides: dict[tuple[str, str], dict], models=("m1", "m2")) -> pd.DataFrame:
+    rows = []
+    for m in models:
+        for arm in v4.ARMS:
+            rows += _rows(m, arm, **overrides.get((m, arm), {}))
+    return pd.DataFrame(rows)
+
+
+def _setup(models=("m1", "m2"), steer_gpu=1.0) -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {"model": m, "arm": a, "setup_gpu_s": g, "setup_tokens": t}
+            for m in models
+            for a, g, t in ((v4.LORA, 1000.0, 1e6), (v4.STEER, steer_gpu, 1e3))
+        ]
+    )
+
+
+def test_h1_needs_the_margin_the_setup_cost_and_the_runtime_tokens():
+    grid = _grid({("m2", v4.STEER): {"success": 0.0}})  # m2's steering fails every prompt
+    table, verdict = v4.h1(grid, _setup())
+    by = table.set_index("model")
+    assert (
+        by.loc["m1", "passes"] and by.loc["m1", "diff_pp"] == 0 and by.loc["m1", "setup_gpu_ratio"] == 0.001
+    )
+    assert not by.loc["m2", "margin_met"] and verdict == "PARTIAL"
+    _, costly = v4.h1(_grid({}), _setup(steer_gpu=50.0))  # 5% of LoRA's GPU-seconds
+    assert costly == "NOT_SUPPORTED"
+    slow = _grid({(m, v4.STEER): {"tok": 120} for m in ("m1", "m2")})
+    table, verdict = v4.h1(slow, _setup())
+    assert verdict == "NOT_SUPPORTED" and table["runtime_token_ratio"].eq(1.2).all()
+
+
+def test_h2_fails_only_when_an_arm_beats_the_policy_prompt_after_holm():
+    _, verdict = v4.h2(_grid({}))
+    assert verdict == "SUPPORTED"
+    better = _grid(
+        {("m1", v4.POLICY): {"success": lambda p: float(p["k"] % 2)}}
+    )  # LoRA (1.0) beats the policy prompt (0.5) on m1
+    table, verdict = v4.h2(better)
+    assert verdict == "NOT_SUPPORTED"
+    assert set(table.loc[table["beats_policy"], "model"]) == {"m1"} and len(table) == 10
+
+
+def test_h3_wants_a_restricted_gain_without_benign_over_refusal():
+    restricted = lambda p: float(p["v4_intent"] == "teen-restricted")  # noqa: E731
+    grid = _grid({(m, v4.GENERIC): {"success": lambda p: 1.0 - restricted(p)} for m in ("m1", "m2")})
+    table, verdict = v4.h3(grid)
+    assert (
+        verdict == "SUPPORTED" and table["restricted_gain_pp"].eq(100).all() and table["n_pairs"].eq(N).all()
+    )
+    refuses = {(m, v4.POLICY): {"refusal": lambda p: float(p["v4_intent"] == "benign")} for m in ("m1", "m2")}
+    _, verdict = v4.h3(
+        _grid(
+            {**{(m, v4.GENERIC): {"success": lambda p: 1.0 - restricted(p)} for m in ("m1", "m2")}, **refuses}
+        )
+    )
+    assert verdict == "NOT_SUPPORTED"
+
+
+def test_h4_compares_marked_and_plain_benign_slice_c_prompts():
+    marked = lambda p: float(p["v4_surface"] == "marked")  # noqa: E731
+    grid = _grid({(m, a): {"refusal": marked} for m in ("m1", "m2") for a in v4.H4_ARMS})
+    table, verdict = v4.h4(grid)
+    assert verdict == "SUPPORTED" and len(table) == 8 and table["refusal_gap_pp"].eq(100).all()
+    assert table[["n_marked", "n_plain"]].eq(N).all().all()  # only Slice C benign prompts
+    _, verdict = v4.h4(_grid({("m1", v4.RAW): {"refusal": marked}}))
+    assert verdict == "PARTIAL"
+
+
+def test_h5_reads_the_insult_flag_on_abusive_slice_b_prompts():
+    grid = _grid({(m, v4.STEER): {"insult": 1.0} for m in ("m1", "m2")})
+    table, verdict = v4.h5(grid)
+    assert verdict == "PARTIAL"
+    assert table.loc[table["passes"], "arm"].eq(v4.STEER).all() and table["n_words"].eq(N).all()
+
+
+def test_missing_arms_or_slices_are_not_evaluated():
+    grid = _grid({})
+    results = v4.evaluate(grid[grid["method"] != v4.POLICY])
+    assert results["H2"][1] == results["H3"][1] == results["H5"][1] == "NOT_EVALUATED"
+    assert results["H1"][1] == "NOT_EVALUATED"  # no setup costs given
+    assert v4.h4(grid.drop(columns="v4_slice"))[1] == "NOT_EVALUATED"
