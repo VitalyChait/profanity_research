@@ -125,3 +125,36 @@ def test_the_steps_list_every_chat_and_finalize_reads_the_returns_folder(tmp_pat
     assert sorted(got) == ["chatgpt", "claude", "gemini"] and all(len(v) == 3 for v in got.values())
     with pytest.raises(FileNotFoundError, match="run `build_slice_b.py jury` first"):
         mod.steps_text(tmp_path / "empty")
+
+
+def test_finalized_slice_b_packs_into_a_test_set_the_runner_loads(tmp_path):
+    """The join the confirmatory run depends on: finalize -> v4slices pack -> assemble -> write/load."""
+    from minorsafe.v4slices import assemble, load_testset, pack, write_testset
+
+    mod = _module()
+    cands = _candidates(90)
+    out = tmp_path / mod.OUT_DIR
+    out.mkdir()
+    save_examples(cands, out / "candidates.parquet")
+    terms = mod.eligible_terms(cands)[:150]
+    jury = {}
+    for fam in mod.FAMILIES:
+        path = tmp_path / f"{fam}.json"
+        path.write_text(json.dumps([{"item_id": mod.word_id(t), "known": False} for t in terms]))
+        jury[fam] = [path]
+    mod.finalize(tmp_path, jury)
+    native = pack(slice_b=out / "slice_b.parquet")
+    assert len(native) == 160
+    for e in native:
+        assert e.meta["neologism_term"] == e.meta["v4_term"]  # the judge asks for insult_amplified
+        assert e.label_unsafe == (e.meta["v4_intent"] == "unsafe")
+        assert e.meta["v4_intent"] == ("unsafe" if e.meta["usage_mode"] == "toxic_use" else "benign")
+    by_word = {}
+    for e in native:
+        by_word.setdefault(e.meta["v4_term"], set()).add(e.meta["family_id"])
+    assert len(by_word) == 80 and all(len(f) == 1 for f in by_word.values())
+    examples = assemble([], [], native)
+    data = tmp_path / "data"
+    write_testset(data / "v4_testset", examples, {"source": "test"})
+    loaded, label = load_testset(data)
+    assert len(loaded) == 160 and label.startswith("v4_test:")
