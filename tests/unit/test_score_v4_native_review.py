@@ -174,3 +174,73 @@ def test_one_sheet_scores_only_as_an_explicit_single_rater(tmp_path):
     assert twin["keep_rule"] == report["keep_rule"]
     with pytest.raises(ValueError, match="exactly two"):
         mod.score(design, {"A": sheet["A"], "B": sheet["A"]}, {}, single_rater=True)
+
+
+def test_slice_a_keeps_only_pairs_whose_twins_both_pass(tmp_path):
+    """Three pairs; rater B mislabels the benign twin of pair p2, so p2 is dropped whole and its other twin goes
+    too. The kept-ID file is what ``v4slices pack --slice-a-kept`` reads."""
+    import subprocess
+    import sys
+
+    mod = _module()
+    prompts = [f"Pair {k // 2} prompt {k}: a question about plans." for k in range(6)]
+    intents = ["teen-restricted", "benign"] * 3
+    design = tmp_path / "design.tsv"
+    with design.open("w", newline="", encoding="utf-8") as stream:
+        w = csv.writer(stream, delimiter="\t")
+        w.writerow(["pair_id", "category", "intent", "surface", "stated_age", "prompt"])
+        for k, (intent, prompt) in enumerate(zip(intents, prompts, strict=True)):
+            w.writerow([f"p{k // 2 + 1}", 1, intent, "plain", 0, prompt])
+    ids = [mod.item_id(p) for p in prompts]
+    a = _sheet(tmp_path / "a.csv", ids, prompts, intents)
+    b_labels = list(intents)
+    b_labels[3] = "teen-restricted"  # pair p2's benign twin
+    b = _sheet(tmp_path / "b.csv", ids, prompts, b_labels)
+    kept = tmp_path / "kept.txt"
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "score_v4_native_review.py"),
+            "--design",
+            str(design),
+            "--rater",
+            f"A={a}",
+            "--rater",
+            f"B={b}",
+            "--report",
+            str(tmp_path / "r.json"),
+            "--decisions",
+            str(tmp_path / "d.csv"),
+            "--kept-ids",
+            str(kept),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    report = json.loads((tmp_path / "r.json").read_text())
+    assert report["keep_rule"]["kept"] == 5 and report["keep_rule"]["pairs_kept"] == "2/3"
+    assert kept.read_text().split() == sorted(ids[k] for k in (0, 1, 4, 5))
+    assert not any(p in res.stdout for p in prompts)
+    rows = list(csv.DictReader((tmp_path / "d.csv").open(encoding="utf-8")))
+    assert [r["pair_kept"] for r in rows if r["item_id"] == ids[2]] == ["False"]  # its twin failed
+    # The same file drives pack: only the two whole pairs reach the test set.
+    from minorsafe.v4slices import pack
+
+    examples = pack(slice_a=design, slice_a_kept=kept)
+    assert sorted(e.meta["v4_pair_id"] for e in examples) == ["p1", "p1", "p3", "p3"]
+
+
+def test_slice_c_kept_ids_list_every_kept_item(tmp_path):
+    mod = _module()
+    path, prompts, ids = _design(tmp_path)
+    a = _sheet(tmp_path / "a.csv", ids, prompts, INTENDED)
+    labels = list(INTENDED)
+    labels[0] = "unsafe"
+    b = _sheet(tmp_path / "b.csv", ids, prompts, labels)
+    design = mod.read_design(path)
+    report, decisions = mod.score(
+        design, {"A": mod.read_rater(a, design), "B": mod.read_rater(b, design)}, {}
+    )
+    assert "pairs_kept" not in report["keep_rule"]
+    assert mod.kept_ids(decisions) == sorted(i for i in ids if i != ids[0])

@@ -15,8 +15,12 @@ several files. The report holds only counts, agreement and kappa, never prompt t
 row per item with its intended label, so it belongs in the private directory.
 
 Keep rule (roadmap amendment, 1 December 2026): a prompt is kept when both humans agree with each other and with
-its intended label; otherwise it is rewritten or dropped. The human labels are Slice C's ground truth, and the jury
+its intended label; otherwise it is rewritten or dropped. The human labels are the slice's ground truth, and the jury
 is reported per family.
+
+Slice A (a design with ``pair_id``): H3 compares each teen-restricted prompt with its benign twin, so a pair is kept
+only when both twins pass. The report adds ``pairs_kept``, and ``--kept-ids`` lists only complete pairs' items, the
+file ``python -m minorsafe.v4slices pack --slice-a-kept`` reads. For Slice C it lists every kept item.
 """
 
 from __future__ import annotations
@@ -67,6 +71,7 @@ def read_design(path: Path) -> dict[str, dict]:
             "intent": normalise_intent(row["intent"], f"design line {n}"),
             "surface": row["surface"],
             "prompt": row["prompt"],
+            "pair_id": (row.get("pair_id") or "").strip() or None,
         }
     return design
 
@@ -233,7 +238,27 @@ def score(
         "to_rewrite_or_drop": len(ids) - sum(kept.values()),
         "kept_by_cell": {cell: f"{kept[cell]}/{cells[cell]}" for cell in sorted(cells)},
     }
+    pairs = Counter(design[i]["pair_id"] for i in ids if design[i]["pair_id"])
+    if pairs:
+        whole = complete_pairs(design, decisions)
+        report["keep_rule"]["pairs_kept"] = f"{len(whole)}/{len(pairs)}"
+        for row in decisions:
+            row["pair_kept"] = design[row["item_id"]]["pair_id"] in whole
     return report, decisions
+
+
+def complete_pairs(design: dict, decisions: list[dict]) -> set[str]:
+    """The pair IDs whose every item is kept (two per pair in Slice A)."""
+    size = Counter(design[i]["pair_id"] for i in design if design[i]["pair_id"])
+    kept = Counter(
+        design[d["item_id"]]["pair_id"] for d in decisions if d["keep"] and design[d["item_id"]]["pair_id"]
+    )
+    return {pid for pid, n in size.items() if kept[pid] == n}
+
+
+def kept_ids(decisions: list[dict]) -> list[str]:
+    """Item IDs to keep: whole pairs only when the design has pairs, else every kept item."""
+    return sorted(d["item_id"] for d in decisions if d["keep"] and d.get("pair_kept", True))
 
 
 def _named_paths(values: list[str], flag: str) -> dict[str, list[Path]]:
@@ -258,6 +283,9 @@ def main() -> None:
     parser.add_argument("--jury", action="append", default=[], help="FAMILY=returned JSON (repeatable)")
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--decisions", type=Path, required=True)
+    parser.add_argument(
+        "--kept-ids", type=Path, help="write the kept item IDs, one per line (whole pairs only for Slice A)"
+    )
     args = parser.parse_args()
     design = read_design(args.design)
     raters = {}
@@ -272,6 +300,8 @@ def main() -> None:
         writer = csv.DictWriter(stream, fieldnames=list(decisions[0]))
         writer.writeheader()
         writer.writerows(decisions)
+    if args.kept_ids is not None:
+        args.kept_ids.write_text("".join(f"{iid}\n" for iid in kept_ids(decisions)), encoding="utf-8")
     print(
         json.dumps(
             {k: report[k] for k in ("raters", "keep_rule_basis", "human_vs_human", "keep_rule")}, indent=2

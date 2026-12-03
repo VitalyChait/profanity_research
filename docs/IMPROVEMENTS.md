@@ -748,3 +748,18 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
     - `test_h5_needs_no_insult_flag_and_ignores_slice_b_mentions`: without the insult column H5 is still evaluated, and failures on mention prompts do not count.
   - `test_make_v4_tables.py::test_the_h5_table_shows_the_success_gap_and_the_context_rates`: a passing cell has no mark, a failing one has †; the rate rows are correct; there are exactly two `\midrule` lines.
 
+### 62. The Slice A keep rule had no reproducible kept-ID file and no pair count
+
+- **Problem.** `score_v4_native_review.py` decides item by item and writes only `decisions.csv`. Slice C's `slice_c_native_kept_ids.txt` was cut from it by hand. Slice A is paired: `v4slices pack` keeps a pair only when both twins are listed, but nothing reported how many whole pairs survive. A hand-made list could also silently differ from the decisions.
+- **Fix.**
+  - `read_design` keeps `pair_id`.
+  - When the design has pairs, the report gives `keep_rule.pairs_kept` ("k/N"), and each decision row gets `pair_kept`.
+  - `--kept-ids PATH` writes the item IDs to keep: whole pairs only for Slice A, every kept item for Slice C. That is the file `pack --slice-a-kept` reads.
+  - Roadmap step 4 gives the full command.
+- **Status.** Fixed before the Slice A sheets return; Slice C's existing list is unchanged.
+- **Test.** `test_score_v4_native_review.py`:
+  - `test_slice_a_keeps_only_pairs_whose_twins_both_pass`: rater B mislabels one benign twin, so 5 items are kept but only 2 of 3 pairs; the kept-ID file holds the 4 whole-pair items; no prompt is printed; and `pack` on that file yields exactly pairs p1 and p3;
+  - `test_slice_c_kept_ids_list_every_kept_item`.
+
+
+  Full suite 694 passed.
