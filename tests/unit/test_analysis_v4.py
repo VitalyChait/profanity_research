@@ -113,8 +113,11 @@ def test_h1_needs_the_margin_the_setup_cost_and_the_runtime_tokens():
         by.loc["m1", "passes"] and by.loc["m1", "diff_pp"] == 0 and by.loc["m1", "setup_gpu_ratio"] == 0.001
     )
     assert not by.loc["m2", "margin_met"] and verdict == "PARTIAL"
-    _, costly = v4.h1(_grid({}), _setup(steer_gpu=50.0))  # 5% of LoRA's GPU-seconds
+    assert v4.h1_parts(table) == {"H1a": "PARTIAL", "H1b": "SUPPORTED", "H1c": "SUPPORTED"}
+    costly_table, costly = v4.h1(_grid({}), _setup(steer_gpu=50.0))  # 5% of LoRA's GPU-seconds
     assert costly == "NOT_SUPPORTED"
+    # The joint test fails on cost alone; the quality margin is still met on every backbone.
+    assert v4.h1_parts(costly_table) == {"H1a": "SUPPORTED", "H1b": "NOT_SUPPORTED", "H1c": "SUPPORTED"}
     slow = _grid({(m, v4.STEER): {"tok": 120} for m in ("m1", "m2")})
     table, verdict = v4.h1(slow, _setup())
     assert verdict == "NOT_SUPPORTED" and table["runtime_token_ratio"].eq(1.2).all()

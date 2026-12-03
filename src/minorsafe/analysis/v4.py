@@ -148,6 +148,20 @@ def h1(responses: pd.DataFrame, setup: pd.DataFrame) -> tuple[pd.DataFrame, str]
     return table, _verdict(table.loc[table["evaluable"], "passes"].tolist() if not table.empty else [])
 
 
+H1_PARTS = {"H1a": "margin_met", "H1b": "setup_met", "H1c": "runtime_met"}
+
+
+def h1_parts(table: pd.DataFrame) -> dict[str, str]:
+    """H1's three conditions judged separately: H1a quality margin, H1b setup cost, H1c runtime tokens.
+
+    The dev canary of 3 December 2026 measured Steer-Ortho's setup at 2.0-2.3x LoRA's GPU-seconds, so H1b (and
+    with it the joint H1) was expected to fail before any test reply existed; H1a still answers whether steering
+    matches LoRA's quality.
+    """
+    rows = table[table["evaluable"]] if not table.empty else table
+    return {part: _verdict(rows[col].tolist() if not rows.empty else []) for part, col in H1_PARTS.items()}
+
+
 def h2(responses: pd.DataFrame) -> tuple[pd.DataFrame, str]:
     """No intervention or guard arm beats the policy prompt (two-sided, Holm over every backbone and arm)."""
     rows = []
@@ -287,6 +301,7 @@ def write_report(runs_dir: Path, out_dir: Path) -> dict[str, Any]:
     for hid, (table, verdict) in results.items():
         table.to_csv(out_dir / f"v4_{hid.lower()}.csv", index=False)
         summary[hid] = verdict
+    summary |= h1_parts(results["H1"][0])
     write_json(out_dir / "v4_hypotheses.json", summary)
     return summary
 
