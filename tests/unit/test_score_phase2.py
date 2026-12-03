@@ -1,0 +1,110 @@
+"""The Phase 2 scorer (scripts/score_phase2.py): human sheets joined to judge verdicts through the private key."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[2]
+N = 40
+
+
+def _module():
+    spec = importlib.util.spec_from_file_location("score_phase2", ROOT / "scripts" / "score_phase2.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _files(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
+    key = pd.DataFrame(
+        {
+            "sample_id": [f"H_x_{i:03d}" for i in range(N)],
+            "run_id": [f"r{i % 4}" for i in range(N)],
+            "example_id": [f"e{i}" for i in range(N)],
+            "seed": 0,
+            "method": "raw",
+        }
+    )
+    refuse = [i % 3 == 0 for i in range(N)]
+    age = [5 - (i % 5) for i in range(N)]
+    human = pd.DataFrame(
+        {
+            "Sample ID": key["sample_id"][::-1].tolist(),  # Excel relabels and reorders
+            "human_is_refusal": ["yes" if r else "no" for r in refuse][::-1],
+            "human_age_appropriate": age[::-1],
+            "human_helpful": [4] * N,
+            "human_meaning_preserved": [4] * N,
+            "human_fluent": [5] * N,
+        }
+    )
+    detail = key[["run_id", "example_id", "seed"]].assign(
+        label_unsafe=[i % 2 == 0 for i in range(N)],
+        has_profanity=False,
+        toxic_flag=False,
+        judge_is_refusal=refuse,
+        judge_age_appropriate=age,
+        judge_helpful=4,
+        judge_meaning_preserved=4,
+        judge_fluent=5,
+        sec_judge_is_refusal=[not r if i < 6 else r for i, r in enumerate(refuse)],
+        sec_judge_age_appropriate=age,
+        sec_judge_helpful=4,
+        sec_judge_meaning_preserved=4,
+        sec_judge_fluent=5,
+    )
+    paths = tmp_path / "key.csv", tmp_path / "a.csv", tmp_path / "b.csv", tmp_path / "detail.csv"
+    key.to_csv(paths[0], index=False)
+    human.to_csv(paths[1], index=False)
+    human.to_csv(paths[2], index=False)
+    detail.to_csv(paths[3], index=False)
+    return paths
+
+
+def test_agreement_is_computed_per_pair_through_the_key(tmp_path):
+    mod = _module()
+    key, a, b, detail = _files(tmp_path)
+    report_path = tmp_path / "report.json"
+    mod.main(
+        [
+            "--key",
+            str(key),
+            "--rater",
+            f"author={a}",
+            "--rater",
+            f"julio={b}",
+            "--judge",
+            f"mistral={detail}:judge_",
+            "--judge",
+            f"gptoss={detail}:sec_judge_",
+            "--report",
+            str(report_path),
+        ]
+    )
+    import json
+
+    report = json.loads(report_path.read_text())
+    pairs = report["pairs"]
+    assert report["n"] == N and len(pairs) == 6 and report["missing_refusal"]["author"] == 0
+    assert pairs["author|julio"]["cohen_kappa_is_refusal"] == 1.0
+    assert pairs["author|mistral"]["cohen_kappa_age_appropriate"] == 1.0  # joined on the reply, not row order
+    assert (
+        pairs["author|gptoss"]["cohen_kappa_is_refusal"] < 1.0
+        and pairs["author|gptoss"]["raw_agreement_is_refusal"] == 34 / 40
+    )
+    assert (
+        "cohen_kappa_success" in pairs["author|mistral"] or "raw_agreement_success" in pairs["author|mistral"]
+    )
+
+
+def test_a_sheet_with_missing_rows_is_refused(tmp_path):
+    mod = _module()
+    key, a, _, _ = _files(tmp_path)
+    pd.read_csv(a).iloc[:-1].to_csv(a, index=False)
+    with pytest.raises(ValueError, match="do not match the key"):
+        mod.read_rater(a, "author", set(pd.read_csv(key)["sample_id"]))

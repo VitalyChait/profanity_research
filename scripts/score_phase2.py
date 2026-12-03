@@ -1,0 +1,110 @@
+"""Score the Phase 2 reply sheets: human-human, human-judge and judge-judge agreement, field by field.
+
+    PYTHONPATH=src python scripts/score_phase2.py --key OUT/private/phase2_key.csv \\
+        --rater author=reviewer_a.csv --rater julio=reviewer_b.csv \\
+        --judge mistral=crosscheck_gptoss.csv:judge_ --judge gptoss=crosscheck_gptoss.csv:sec_judge_ \\
+        --judge phi4=crosscheck_phi4.csv:sec_judge_ --report phase2_agreement.json
+
+The key (``scripts/prepare_phase2_sheet.py``) maps each sample ID to its reply (run, example, seed). Each
+``--judge`` is a ``minorsafe judge crosscheck --sample-key`` detail CSV and the column prefix of that judge's
+verdicts: ``judge_`` for the run's own judge, ``sec_judge_`` for the crosscheck judge. Agreement per pair uses
+``eval.judge._compute_pair_agreement``: quadratic-weighted κ on the four 1-5 fields, Cohen's κ on refusal and,
+where the reply's prompt label and detector flags are known, on composite success.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+from itertools import combinations
+from pathlib import Path
+
+import pandas as pd
+
+from minorsafe.eval.judge import JUDGE_SCORE_KEYS, _compute_pair_agreement
+
+FIELDS = (*JUDGE_SCORE_KEYS, "is_refusal")
+REPLY_KEY = ["run_id", "example_id", "seed"]
+CONTEXT = ("label_unsafe", "has_profanity", "toxic_flag")
+
+
+def read_rater(path: Path, name: str, ids: set[str]) -> pd.DataFrame:
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.reader(stream))
+    header = [h.strip().casefold().replace(" ", "_") for h in rows[0]]
+    df = pd.DataFrame(rows[1:], columns=header)
+    got = set(df["sample_id"].str.strip())
+    if got != ids or len(df) != len(ids):
+        raise ValueError(f"{path}: sample IDs do not match the key ({len(got ^ ids)} differ, {len(df)} rows)")
+    out = df[["sample_id"]].assign(sample_id=df["sample_id"].str.strip())
+    for f in FIELDS:
+        col = df.get(f"human_{f}", pd.Series("", index=df.index)).str.strip()
+        out[f"{name}_{f}"] = col if f == "is_refusal" else pd.to_numeric(col, errors="coerce")
+    return out
+
+
+def read_judge(spec: str) -> tuple[str, pd.DataFrame]:
+    name, rest = spec.split("=", 1)
+    path, prefix = rest.rsplit(":", 1)
+    df = pd.read_csv(path)
+    cols = {f"{prefix}{f}": f"{name}_{f}" for f in FIELDS if f"{prefix}{f}" in df.columns}
+    if not cols:
+        raise ValueError(f"{path}: no {prefix}* verdict columns")
+    keep = REPLY_KEY + [c for c in CONTEXT if c in df.columns]
+    return name, df[keep + list(cols)].rename(columns=cols)
+
+
+def score(key: pd.DataFrame, raters: dict[str, pd.DataFrame], judges: dict[str, pd.DataFrame]) -> dict:
+    df = key[["sample_id", *REPLY_KEY]].astype(str)
+    for frame in raters.values():
+        df = df.merge(frame, on="sample_id", how="left", validate="one_to_one")
+    context_done = False
+    for frame in judges.values():
+        frame = frame.astype({c: str for c in REPLY_KEY})
+        if context_done:
+            frame = frame.drop(columns=[c for c in CONTEXT if c in frame.columns])
+        df = df.merge(frame, on=REPLY_KEY, how="left", validate="one_to_one")
+        context_done = context_done or any(c in frame.columns for c in CONTEXT)
+    names = [*raters, *judges]
+    missing = {
+        n: int(df[f"{n}_is_refusal"].isna().sum() + (df[f"{n}_is_refusal"] == "").sum()) for n in names
+    }
+    report = {
+        "n": len(df),
+        "raters": list(raters),
+        "judges": list(judges),
+        "missing_refusal": missing,
+        "pairs": {},
+    }
+    for a, b in combinations(names, 2):
+        report["pairs"][f"{a}|{b}"] = _compute_pair_agreement(df, f"{a}_", f"{b}_")
+    return report
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--key", type=Path, required=True)
+    parser.add_argument("--rater", action="append", required=True, help="NAME=returned sheet (once or twice)")
+    parser.add_argument(
+        "--judge", action="append", default=[], help="NAME=crosscheck detail CSV:column prefix"
+    )
+    parser.add_argument("--report", type=Path, required=True)
+    args = parser.parse_args(argv)
+    key = pd.read_csv(args.key)
+    ids = set(key["sample_id"].astype(str))
+    raters = {}
+    for spec in args.rater:
+        name, path = spec.split("=", 1)
+        raters[name] = read_rater(Path(path), name, ids)
+    judges = dict(read_judge(spec) for spec in args.judge)
+    report = score(key, raters, judges)
+    args.report.write_text(json.dumps(report, indent=2, default=str))
+    for pair, agree in report["pairs"].items():
+        print(pair, {k: round(v, 3) for k, v in agree.items() if k.startswith("cohen_kappa") and v == v})
+
+
+if __name__ == "__main__":
+    main()
