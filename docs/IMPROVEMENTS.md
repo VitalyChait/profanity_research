@@ -825,3 +825,22 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   Success κ: humans 0.73; humans–Phi-4 0.46–0.59; humans–Mistral 0.35–0.44. Refusal κ is 0.86–0.94 for every pair.
 - **Test.** `test_score_phase2.py::test_each_source_reports_its_own_rates`: refusal rates per source, mean scores, and a success rate equal to `compute_success_flag` applied row by row. Full suite 702 passed.
 
+### 67. No judge agreed with the raters as well as they agreed with each other; an API judge failed silently at first
+
+- **Problem.** On the Phase 2 sheet, the raters agreed on success at κ 0.73. Mistral Small reached 0.35–0.44 against them and Phi-4 0.46–0.59 (item 66). The author asked for a judge that agrees better (Mistral Large 4, through the Mistral API). The first API run scored nothing. Mistral Large 4 is a reasoning model: at the default effort it spent all 512 output tokens thinking, and in a probe 4,096. No reply held a verdict, so every reply failed three times, and the script reported nothing until the end.
+- **Fix.**
+  - `scripts/api_judge.py` (`e94fccc`, `58aa5cb`) exports each sheet reply's judge prompt on lab1. These are `LLMJudge._format_user_prompt` with `judge_rubric_age15` and carry no arm. It scores them through the API on the workstation and joins the verdicts back on lab1.
+  - Settings match the local gpt-oss judge: temperature 0, `reasoning_effort=low`, up to 2,048 output tokens. Only the reply's text parts are parsed, never its thinking.
+  - Verdicts are cached as they arrive, and calls are rate-limited, with `Retry-After` on HTTP 429. A reply whose calls all fail is retried on rerun, not scored as unjudged.
+  - `score_phase2.py --half A|B` scores a fixed half (a hash of the sample ID). A judge can then be chosen on one half and reported on the other.
+- **Status.** Fixed. `mistral-large-4-0` scored all 200 replies on the first attempt in 400 s (140k tokens in, 120k out). Success κ against author / Julio: whole sheet 0.56 / 0.67; half A 0.51 / 0.59; half B 0.57 / 0.71. Refusal κ 0.93 / 0.95; age-appropriateness κ 0.65 / 0.75 (other judges 0.10–0.47). Still lenient on helpfulness: mean 4.5 against 2.9–3.2, so success is 87.0% against 73.5–78.5%. Files on lab1: `private/api_verdicts_mistral_large_4.csv`, `judge_mistral_large_4.csv`, `phase2_agreement_mlarge_{all,A,B}.json`.
+- **Test.** `tests/unit/test_api_judge.py`, 7 tests:
+  - the prompts equal the local judges' and carry no arm;
+  - an unparsed reply is retried with the strict line, and empty replies are not sent;
+  - the join refuses gaps, and the key is read without echo;
+  - the cache resumes, and a failed reply is retried, not scored;
+  - the caller waits out a 429, sends low effort and 2,048 tokens, and ignores thinking parts;
+  - the rate limiter spaces calls.
+
+  Plus `test_score_phase2.py::test_the_two_halves_split_the_sheet_once_and_for_all`. Full suite 710 passed.
+
