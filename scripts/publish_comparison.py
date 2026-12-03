@@ -14,7 +14,7 @@ from minorsafe.hardware import acquire_run_lock
 from minorsafe.runner.shards import load_shards
 
 # Stages run_comparison.sh runs as phase "main" (experiment main_grid); the others run as "pilot".
-MAIN_GRID_STAGES = ("test", "ext", "trainseed", "unseen")
+MAIN_GRID_STAGES = ("test", "ext", "trainseed", "unseen", "v4test")
 # The labels of run_comparison.sh's trainseed and v4dev arms. v4dev adds prompt_generic once
 # configs/prompts.yaml has system_prompts.teen_generic.
 TRAINSEED_ARMS = ("m2_lora_ts14", "m2_lora_ts15")
@@ -37,7 +37,7 @@ def expected_arms(stage: str) -> set[str]:
         return set(EXT_ARM_ORDER)
     if stage == "trainseed":
         return set(TRAINSEED_ARMS)
-    if stage == "v4dev":
+    if stage in ("v4dev", "v4test"):
         generic = "teen_generic" in (load_prompts().get("system_prompts") or {})
         return set(V4DEV_ARMS) | ({"prompt_generic"} if generic else set())
     return set(ARM_ORDER)
@@ -107,7 +107,9 @@ def publish(root: Path, stage: str, models: list[str]) -> Path:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("stage", choices=("dev", "test", "ext", "latency", "unseen", "trainseed", "v4dev"))
+    parser.add_argument(
+        "stage", choices=("dev", "test", "ext", "latency", "unseen", "trainseed", "v4dev", "v4test")
+    )
     parser.add_argument("models", nargs=2)
     args = parser.parse_args()
     try:

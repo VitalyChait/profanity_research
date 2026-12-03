@@ -20,8 +20,11 @@ set -euo pipefail
 #                 -> results/method_comparison_unseen_v1 (no capability eval: the test grid has it)
 #     v4dev       the nine v4 reference arms (docs/ROADMAP_2026-12-01.md section 4) on 12 dev prompts per
 #                 backbone, max_new_tokens 1024 -> results/method_comparison_v4dev_v1 (experiment "pilot"). A
-#                 smoke run of the v4 code; the v4 test grid waits for the slices and the preregistration.
-#                 Prompt-Generic joins once configs/prompts.yaml has system_prompts.teen_generic.
+#                 smoke run of the v4 code. Prompt-Generic joins once configs/prompts.yaml has
+#                 system_prompts.teen_generic.
+#     v4test      the confirmatory grid: the same nine arms on every prompt of the v4 test set
+#                 (eval_set=v4_test, data/v4_testset) -> results/method_comparison_v4test_v1 (experiment
+#                 "main_grid"). Launch only after docs/PREREGISTRATION_V4.md is tagged.
 #   profile defaults to gpu_lab1; models default to COMPARISON_MODELS (comma-separated), else qwen25_15b then
 #   llama32_1b.
 #   COMPARISON_TAG=v2 selects new output roots (needed after any generation-affecting code change).
@@ -39,10 +42,12 @@ case "${STAGE}" in
     test | ext | trainseed) PHASE=main; COUNT="${COMPARISON_COUNT:-300}" ;;
     unseen) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     v4dev) PHASE=pilot; COUNT="${COMPARISON_COUNT:-12}" ;;
+    # The confirmatory grid: the nine v4 arms on every prompt of the v4 test set (data/v4_testset, minorsafe.v4slices).
+    v4test) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     crosscheck) PHASE="" ; COUNT=0 ;;
     *)
-        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev> [profile] [model ...]" >&2
+        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test> [profile] [model ...]" >&2
         exit 1
         ;;
 esac
@@ -71,7 +76,7 @@ comparison_arms() {
       {method: m3_steer_stmp, generators: [${model}], params: {n_calib: 100}},
       {method: m1_encoder_guard, generators: [${model}], label: enc_mlm_sub, params: {guard_model: modernbert_base, train_mode: finetuned, placement: output, action: mlm_substitute}}
     ]"
-    elif [[ "${STAGE}" == "v4dev" ]]; then
+    elif [[ "${STAGE}" == "v4dev" || "${STAGE}" == "v4test" ]]; then
         # v4 reference arms: guards wrap the policy prompt; the encoder trains on the full calib split with
         # balanced heads and a dev threshold flagging at most 10% of benign prompts (IMPROVEMENTS 29-31), and
         # leaves out the corpus's one-class (all unsafe) labelled responses (IMPROVEMENTS 35).
@@ -125,6 +130,9 @@ if [[ "${STAGE}" == "latency" ]]; then
 elif [[ "${STAGE}" == "unseen" ]]; then
     # Every held-out prompt (max_examples=0 keeps all); capability does not depend on the evaluated prompts.
     OVERRIDES+=(eval_set=unseen_terms capability_eval=false)
+elif [[ "${STAGE}" == "v4test" ]]; then
+    # Every v4 test prompt (max_examples=0 keeps all); main_grid's split is already test.
+    OVERRIDES+=(eval_set=v4_test)
 fi
 
 comparison_block() {

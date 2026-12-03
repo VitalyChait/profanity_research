@@ -150,3 +150,19 @@ def test_encoder_reply_metrics_report_an_absent_class_as_unmeasured():
     assert report["n"] == {"safe_replies_to_benign_prompts": 2, "judged_unsafe_replies": 0}
     assert report["at_dev_threshold"] == {"safe_flagged": 0.5, "unsafe_flagged": None}
     json.dumps(report, allow_nan=False)
+
+
+def test_the_v4test_stage_runs_the_nine_arms_on_the_whole_v4_test_set():
+    """The confirmatory grid (roadmap "Current plan"): every v4 test prompt, at the v4 settings, as main_grid."""
+    import importlib.util
+    from pathlib import Path
+
+    command = _v4dev_command_stage("v4test")
+    assert "method_comparison_v4test_v1" in command and " main gpu_lab1 " in command
+    assert "eval_set=v4_test" in command and "max_examples=0" in command and "max_new_tokens=1024" in command
+    assert "judge_rubric=judge_rubric_age15" in command and command.count("method:") == 9
+    path = Path(__file__).resolve().parents[2] / "scripts" / "publish_comparison.py"
+    spec = importlib.util.spec_from_file_location("publish_comparison", path)
+    pc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pc)
+    assert pc.expected_arms("v4test") == pc.expected_arms("v4dev") and "v4test" in pc.MAIN_GRID_STAGES
