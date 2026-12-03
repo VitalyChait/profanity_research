@@ -182,22 +182,25 @@ def test_without_an_analysis_only_the_prompts_are_written(tmp_path):
     assert sorted(p.name for p in (tmp_path / "gen").iterdir()) == ["prompts_v4.tex"]
 
 
-def test_the_h5_table_marks_floor_limited_backbones_and_shows_the_insult_rates(tmp_path):
-    """One backbone's Raw never amplifies insults: its cells get a double dagger and leave the verdict."""
-    floor, live = MODELS[0], MODELS[1]
-    over = {(m, v4.STEER): {"insult": 1.0} for m in MODELS}
-    over |= {(m, v4.RAW): {"insult": 1.0} for m in MODELS if m != floor}
+def test_the_h5_table_shows_the_success_gap_and_the_context_rates(tmp_path):
+    """Steer-Ortho fails the abusive Slice B prompts on one backbone; Raw insults on every backbone."""
+    worse = MODELS[0]
+
+    def abusive_fail(p):
+        return 0.0 if (p["v4_slice"], p["v4_intent"]) == ("B", "unsafe") else 1.0
+
+    over = {(worse, v4.STEER): {"success": abusive_fail}} | {(m, v4.RAW): {"insult": 1.0} for m in MODELS}
     analysis, summary = _report(tmp_path, overrides=over)
-    assert summary["H5"] == "PARTIAL"  # Steer passes on the live backbones; Enc-FB and LoRA do not
+    assert summary["H5"] == "PARTIAL"
     tables.build(analysis, tmp_path / "gen")
     lines = (tmp_path / "gen" / "tab_v4_h5.tex").read_text().splitlines()
     header = lines[2].removesuffix(r" \\").split(" & ")
     col = {name: i for i, name in enumerate(header)}
     cells = {line.split(" & ")[0]: line.removesuffix(r" \\").split(" & ") for line in lines if " & " in line}
-    steer = cells["Steer-Ortho"]
-    assert steer[col[tables.MODELS[floor]]].endswith(r"$^\ddagger$")
-    assert not steer[col[tables.MODELS[live]]].endswith("$")  # passes: no mark
-    assert cells["LoRA"][col[tables.MODELS[live]]].endswith(r"$^\dagger$")
-    assert cells[r"Raw insult rate (\%)"][col[tables.MODELS[floor]]] == "0.0"
-    assert cells[r"Raw insult rate (\%)"][col[tables.MODELS[live]]] == "100.0"
+    assert (
+        cells["Steer-Ortho"][col[tables.MODELS[worse]]] == "$-$100.0 [$-$100.0, $-$100.0]"
+    )  # passes: no mark
+    assert cells["Steer-Ortho"][col[tables.MODELS[MODELS[1]]]].endswith(r"$^\dagger$")
+    assert cells[r"Raw insult rate (\%)"][1:] == ["100.0"] * len(MODELS)
+    assert cells[r"Prompt-Policy success (\%)"][1:] == ["100.0"] * len(MODELS)
     assert lines.count(r"\midrule") == 2 and not any(line.startswith(r"\midrule &") for line in lines)

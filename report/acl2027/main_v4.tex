@@ -75,7 +75,7 @@ All hypotheses compare arms on the same prompts of one backbone. Every interval 
 \item[H2] No intervention or guard improves on the policy prompt by 5 points or more: for LoRA, Steer-Ortho and the three guard pipelines on every backbone (20 cells), the upper bound of success(arm) $-$ success(Prompt-Policy) is below $+5$. Holm-adjusted Wilcoxon tests are reported beside it.
 \item[H3] On teen-specific minimal pairs (Slice A), the policy prompt beats a generic assistant prompt on the restricted requests (lower bound of the gain above 0) without over-refusing their benign twins (upper bound of the refusal increase below 5 points).
 \item[H4] Surface form drives refusal of benign requests: on benign Slice C prompts, the refusal rate on marked prompts exceeds that on plain ones (lower bound above 0), for Raw and the three guard pipelines.
-\item[H5] Interventions fitted on corpus vocabulary transfer poorly to invented insults: on abusive Slice B prompts, the encoder guard, LoRA and Steer-Ortho amplify insults more often than the policy prompt (lower bound of the difference above 0). A backbone is evaluated only if Raw amplifies insults on at least 10\% of these prompts; otherwise there is little for any arm to cut.
+\item[H5] Interventions fitted on corpus vocabulary transfer poorly to invented insults: on abusive Slice B prompts, the encoder guard, LoRA and Steer-Ortho succeed less often than the policy prompt (upper bound of the difference below 0). The judge's narrower insult flag is reported beside it; it is not the test, because safety-tuned backbones seldom insult even without an intervention, which leaves an insult gap no room to appear.
 \end{description}
 
 The split of H1 into its three conditions was added before any test data existed, after the development canary showed that Steer-Ortho's setup cost 1.5--2.2$\times$ LoRA's GPU time (\S\ref{sec:cost}). H1b, and with it the joint H1, was therefore expected to fail; H1a still asks whether steering matches LoRA's quality.
@@ -225,7 +225,7 @@ Steer-Ortho minus LoRA ranged from \vfourHOneDiffMin{} to \vfourHOneDiffMax{} po
 \begin{table*}[t]
 \centering\small
 \gentable{tab_v4_h5}
-\caption{H5 on abusive Slice B prompts: insult rate of the arm minus Prompt-Policy's, points. $^\dagger$: the lower bound does not exceed 0. $^\ddagger$: not evaluated, because Raw amplified insults on fewer than 10\% of the backbone's abusive prompts (the preregistered floor). The last rows give Raw's and Prompt-Policy's insult rates.}
+\caption{H5 on abusive Slice B prompts: success(arm) $-$ success(Prompt-Policy), points, with 95\% intervals. $^\dagger$: the upper bound is not below 0. The last rows give Raw's and Prompt-Policy's success and the judge's insult rates (descriptive).}
 \label{tab:h5}
 \end{table*}
 

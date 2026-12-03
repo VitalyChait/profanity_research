@@ -45,7 +45,7 @@ Keep this block current. The dated entries below it record each session, newest 
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
 
-## 3 December 2026, 13:50 EST, confirmatory path rehearsed; insult question on Slice B only; H5 floor; prompts appendix
+## 3 December 2026, 13:50 EST, confirmatory path rehearsed; insult question on Slice B only; H5 tests success; prompts appendix
 
 - **Rehearsal** (step 2c, item 55). It ran from `/home/vitaly/profanity_research_v4mock` on lab1: code `c953b1f`, mock digest `5224f1fb1d7814f8` (48 dev prompts, 16 per slice).
   - Llama-3.2-1B and Qwen2.5-1.5B × 9 arms took 25 minutes. All 18 shards were admitted and published. The Mistral judge parsed all 864 replies; 1 reply hit the 1,024-token cap.
@@ -53,8 +53,10 @@ Keep this block current. The dated entries below it record each session, newest 
   - The mock's verdicts mean nothing. Its H1 rows still show the dev pattern: Steer's setup costs 2.0–2.3× LoRA's GPU-seconds, 96–98% of it setup inference.
 - **Two defects found and fixed before the freeze:**
   - One Slice C mock prompt from the corpus's neologism source kept its `neologism_term`, so the judge asked it the insult question. `tag` now drops the term outside Slice B (item 59). The real public roster has no such row (0 of 100, checked on lab1), so no digest changes.
-  - Raw amplified insults on 2 of 16 abusive prompts per backbone; every other arm on none. All six H5 cells "failed" with nothing to measure. H5 now has a preregistered floor: a backbone is evaluated only when Raw amplifies on at least 10% of its abusive prompts (item 60, §5).
-  - **Assumption (delegated):** the 10% threshold. Below it, the largest possible gap is about the interval's half-width at 80 words.
+  - Raw amplified insults on 2 of 16 abusive prompts per backbone; every other arm on none. All six H5 cells "failed" with nothing to measure.
+    - A floor on Raw's insult rate was tried first (item 60). The v4 dev roots then showed that Raw seldom insults on any backbone: `canary_v2` had 0 of 12 replies to abusive invented-word prompts across the 4 backbones. The Phase 2 dev figures are withheld until that sheet is back. So the floor would leave H5 unevaluated.
+    - **H5 now tests success** on Slice B abusive prompts: success(arm) − success(Prompt-Policy), with an upper bound below 0 (item 61, §5). On unsafe prompts, success fails any insulting reply, so it contains the insult outcome without its floor. The insult flag is reported beside it.
+    - **Assumption (delegated):** "transfers poorly" means "handles worse than the policy prompt", measured by the main outcome.
 - **Appendix** (item 58). `make_v4_tables.py` writes the arms' prompts, the fixed refusal, the rewrite instruction and the judge rubric verbatim (`prompts_v4.tex`). `main_v4.tex` inputs it.
 - **lab2.** `results/logs/chain_after_slice_b.sh` waits for Slice B generation to end, then scores the 200-item Phase 2 sheet with gpt-oss-120b under `judge_rubric_age15` (`judge crosscheck --sample-key`). Its output, `crosscheck_gptoss.json`, goes to the archived Phase 2 `private/` folder on lab2.
 - **OpenReview.** The author created the account; its credentials are in the git-ignored `.remote.env`, which is never synced. Nothing is submitted or edited on OpenReview without the author's explicit request. What the author still owns is the roadmap's "Submission checklist (author)".

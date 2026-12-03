@@ -132,12 +132,10 @@ def _arm_by_model(
     low: str,
     high: str,
     fails: str | None = None,
-    skipped: str | None = None,
     extra_rows: list[tuple[str, ...]] = (),
 ) -> str:
     """Arms by backbone, each cell ``diff [low, high]``; ``fails`` names a boolean pass column, and a cell that
-    does not pass gets a dagger. ``skipped`` names a boolean column of cells left out of the verdict, which get a
-    double dagger instead. ``extra_rows`` follow the arms, one cell per backbone in ``MODELS`` order."""
+    does not pass gets a dagger. ``extra_rows`` follow the arms, one cell per backbone in ``MODELS`` order."""
     df = _ordered(df, "arm", ARMS)
     models = [m for m in MODELS if m in set(df["model"])]
     rows = []
@@ -149,10 +147,7 @@ def _arm_by_model(
                 cells.append("--")
                 continue
             r = r.iloc[0]
-            if skipped and _true(r.get(skipped)):
-                mark = r"$^\ddagger$"
-            else:
-                mark = r"$^\dagger$" if fails and not _true(r.get(fails)) else ""
+            mark = r"$^\dagger$" if fails and not _true(r.get(fails)) else ""
             cells.append(interval(r[center], r[low], r[high]) + mark)
         rows.append((ARMS[arm], *cells))
     if extra_rows:
@@ -171,20 +166,19 @@ def _true(value) -> bool:
 
 
 def h5_table(h5: pd.DataFrame) -> str:
-    """H5 cells, with Raw's and Prompt-Policy's insult rates per backbone beneath (the floor check)."""
+    """H5 cells (success gap to Prompt-Policy), then Raw's and Prompt-Policy's success and insult rates per backbone."""
     rates = h5.drop_duplicates("model").set_index("model")
     extra = [
         (label, *(fmt(rates.at[m, col]) if m in rates.index else "--" for m in MODELS))
         for label, col in (
+            ("Raw success (\\%)", "raw_success_pct"),
+            ("Prompt-Policy success (\\%)", "policy_success_pct"),
             ("Raw insult rate (\\%)", "raw_insult_pct"),
             ("Prompt-Policy insult rate (\\%)", "policy_insult_pct"),
         )
         if col in rates.columns
     ]
-    skipped = "floor_limited" if "floor_limited" in h5.columns else None
-    return _arm_by_model(
-        h5, "insult_gap_pp", "ci_low_pp", "ci_high_pp", fails="passes", skipped=skipped, extra_rows=extra
-    )
+    return _arm_by_model(h5, "success_gap_pp", "ci_low_pp", "ci_high_pp", fails="passes", extra_rows=extra)
 
 
 def h3_table(h3: pd.DataFrame) -> str:
