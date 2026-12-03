@@ -844,3 +844,21 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 
   Plus `test_score_phase2.py::test_the_two_halves_split_the_sheet_once_and_for_all`. Full suite 710 passed.
 
+### 68. A judge from the LoRA teacher's family could decide every LoRA contrast alone
+
+- **Problem.** LoRA trains on replies written by Mistral-Small-24B. Judges tend to prefer outputs like their own, so a Mistral judge could favour LoRA. The paper's design answered this by keeping the teacher's family out of the primary seat. Mistral Large 4 now agrees with the raters best (item 67), so that design and the human evidence pull apart. On the Phase 2 sheet, no judge was measurably more lenient on LoRA's 21 replies than on the other 179, relative to the two raters:
+  - Mistral Small: −2.9 points [−14.4, +10.4];
+  - Phi-4: −0.1 [−10.9, +12.9];
+  - Mistral Large 4: +1.0 [−9.6, +14.6].
+
+  An interval of ±12 points cannot rule out a bias as large as H1's 5-point margin, however.
+- **Fix.**
+  - `analysis.v4.write_report` looks up the family of the judge behind the analysed score version. If that judge is in the LoRA teacher's family (`TEACHER_FAMILY = "mistral"`), the analysis refuses to run without `--teacher-check-scores`, a score version from a known judge outside the family.
+  - `confirm_teacher_cells` then lets a cell involving LoRA pass only if it also passes under the check judge. Those cells are H1's margin (H1a, and so H1) and LoRA's cells in H2 and H5. H1b and H1c do not use the judge. A cell that passes under the primary alone is `judge_dependent` and counts as failing.
+  - The summary lists such cells, and the verdict table marks their hypotheses with a dagger.
+- **Status.** Fixed in code. The rule that chooses the primary judge is preregistered separately (item 69).
+- **Test.**
+  - `test_analysis_v4.py::test_a_lora_cell_passes_only_if_the_check_judge_agrees`: H1 m2, H2 m1/LoRA and H5 m1/LoRA become judge-dependent; other arms keep their verdicts; H1a turns partial.
+  - `::test_a_teacher_family_judge_needs_an_outside_check`: refuses without a check, or with a Mistral check; lists the dependent cell; a Phi-4 primary needs no check.
+  - `test_make_v4_tables.py::test_judge_dependent_hypotheses_carry_a_dagger`: H1 and H1a are marked, H1b is not, and H5 shows both marks.
+

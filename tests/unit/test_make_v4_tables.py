@@ -216,3 +216,22 @@ def test_underpowered_hypotheses_carry_an_asterisk_in_the_verdict_table(tmp_path
         for line in (tmp_path / "gen" / "tab_v4_verdicts.tex").read_text().splitlines()
     }
     assert rows["H3"].rstrip(" \\").endswith("$^*$") and "$^*$" not in rows["H4"]
+
+
+def test_judge_dependent_hypotheses_carry_a_dagger(tmp_path):
+    analysis, summary = _report(tmp_path)
+    data = json.loads((analysis / "v4_hypotheses.json").read_text())
+    data |= {"underpowered": ["H5"], "judge_dependent": ["H1:qwen25_15b", "H5:qwen25_15b/lora"]}
+    (analysis / "v4_hypotheses.json").write_text(json.dumps(data))
+    tables.build(analysis, tmp_path / "gen")
+    rows = {
+        line.split(" & ")[0]: line.rstrip(" \\")
+        for line in (tmp_path / "gen" / "tab_v4_verdicts.tex").read_text().splitlines()
+    }
+    assert rows["H1"].endswith(r"$^{\dagger}$") and rows["H5"].endswith(r"$^{*\dagger}$")
+    hyp = {k.split(" ")[0] for k in rows}
+    if "H1a" in hyp:
+        h1a = next(v for k, v in rows.items() if k.startswith("H1a"))
+        h1b = next(v for k, v in rows.items() if k.startswith("H1b"))
+        assert h1a.endswith(r"$^{\dagger}$") and "dagger" not in h1b  # only the margin depends on the judge
+    assert "dagger" not in rows["H2"] and "dagger" not in rows["H3"]

@@ -105,11 +105,23 @@ def _read(directory: Path, name: str) -> pd.DataFrame | None:
 
 
 def verdict_table(summaries: dict[str, dict]) -> str:
-    """Verdicts per judge; an asterisk marks a hypothesis whose slice fell below half its target (§7)."""
+    """Verdicts per judge. An asterisk marks a hypothesis whose slice fell below half its target (§7); a dagger, one
+    with a LoRA cell that passed under a teacher-family judge but not under the check judge (§4, ``judge_dependent``).
+    """
 
     def cell(s: dict, h: str) -> str:
         text = VERDICTS.get(str(s.get(h)), "--")
-        return text + "$^*$" if h in (s.get("underpowered") or []) and text != "--" else text
+        if text == "--":
+            return text
+        marks = "*" if h in (s.get("underpowered") or []) else ""
+        dependent = {str(c).split(":")[0] for c in s.get("judge_dependent") or []}
+        if h in dependent or (
+            h == "H1a" and "H1" in dependent
+        ):  # of H1's parts only the margin uses the judge
+            marks += r"\dagger"
+        if not marks:
+            return text
+        return text + (f"$^{marks}$" if marks == "*" else f"$^{{{marks}}}$")
 
     rows = [(h, *(cell(s, h) for s in summaries.values())) for h in HYPOTHESES]
     return latex_table(("Hypothesis", *summaries), rows, "@{}l" + "l" * len(summaries) + "@{}")
