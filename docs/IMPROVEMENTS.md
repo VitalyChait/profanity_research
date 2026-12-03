@@ -604,3 +604,28 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - `test_h1_reports_the_margin_reading_beside_the_verdict`.
 
   `test_make_v4_tables.py` checks the H1 table's reading column. Full suite 670 passed.
+
+### 54. Nothing stopped the confirmatory grid from starting before the freeze
+
+- **Problem.** The preregistration forbids any reply to a v4 test prompt before the `v4-prereg` tag. That rule was enforced by memory only: `run_comparison.sh v4test` would run on any synced code, and on whatever `data/v4_testset` held.
+- **Fix.**
+  - New `minorsafe.prereg check`. It refuses unless:
+    - the code was synced from a clean tree that contains the `v4-prereg` tag;
+    - preregistration §8 holds a test-set digest;
+    - `data/v4_testset/build_meta.json` has that same digest.
+
+    It lists every reason it finds.
+  - `scripts/remote.sh` now records the tag in the sync stamp (`v4_prereg`: the tag's commit when HEAD contains it, else null), because the lab copies have no `.git`. On a git checkout, the check asks git directly.
+  - `scripts/run_comparison.sh v4test` runs the check before anything else and exits on failure. With `DRY_RUN=1` it prints the refusal and still shows the plan.
+- **Status.** Fixed. The freeze (roadmap step 8) stays a manual step: no script creates the tag.
+- **Test.**
+  - `tests/unit/test_prereg.py` (10 tests):
+    - a covered launch passes;
+    - each of six gaps is named alone (no tag, dirty, unknown dirt, wrong digest, no test set, unfilled §8);
+    - the real preregistration's §8 row is recognised;
+    - a git checkout passes only after the tag, and turns dirty after an edit;
+    - `run_comparison.sh v4test` with a failing check exits 1 before printing a launch, and the dry run in this untagged checkout shows the refusal.
+  - `test_acceptance_budget.py::test_remote_sync_writes_a_source_stamp` covers the stamp's new key, before and after tagging.
+  - The stamp function was also run on a throwaway clone: `v4_prereg` is null untagged, and the tag's commit once `v4-prereg` sits on an ancestor.
+
+  Full suite 680 passed.

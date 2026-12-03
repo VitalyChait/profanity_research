@@ -1,0 +1,104 @@
+"""Refuse a confirmatory v4 launch that the preregistration does not cover.
+
+    python -m minorsafe.prereg check [--repo-root DIR] [--data-dir DIR]
+
+``scripts/run_comparison.sh v4test`` runs this before generating any reply to a v4 test prompt. It passes only when:
+
+* the code was synced from a clean tree at or after the ``v4-prereg`` tag. ``scripts/remote.sh`` records both in
+  ``.minorsafe_source.json``, because the lab copies have no ``.git``. On a git checkout the tree is asked
+  directly;
+* the test set on disk (``data/v4_testset/build_meta.json``) has the digest written in the preregistration's §8.
+
+The tag is not created by any script: freezing is the step the roadmap names, after §8 is filled in.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+TAG = "v4-prereg"
+PREREG = Path("docs") / "PREREGISTRATION_V4.md"
+STAMP = ".minorsafe_source.json"
+TESTSET_META = Path("v4_testset") / "build_meta.json"
+DIGEST_ROW = re.compile(r"^\|\s*Test-set digest[^|]*\|(?P<value>[^|]*)\|", re.MULTILINE)
+
+
+def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False)
+
+
+def source_state(repo: Path) -> dict:
+    """``{"git_sha", "dirty", "v4_prereg"}`` from the sync stamp, else from git itself."""
+    stamp = repo / STAMP
+    if stamp.is_file():
+        data = json.loads(stamp.read_text(encoding="utf-8"))
+        return {k: data.get(k) for k in ("git_sha", "dirty", "v4_prereg")}
+    head = _git(repo, "rev-parse", "HEAD")
+    if head.returncode != 0:
+        return {"git_sha": None, "dirty": None, "v4_prereg": None}
+    tag = _git(repo, "rev-parse", "--verify", "--quiet", f"{TAG}^{{commit}}")
+    covered = (
+        tag.returncode == 0
+        and _git(repo, "merge-base", "--is-ancestor", tag.stdout.strip(), "HEAD").returncode == 0
+    )
+    status = _git(repo, "status", "--porcelain")
+    return {
+        "git_sha": head.stdout.strip(),
+        "dirty": bool(status.stdout.strip()) if status.returncode == 0 else None,
+        "v4_prereg": tag.stdout.strip() if covered else None,
+    }
+
+
+def preregistered_digest(prereg_text: str) -> str | None:
+    match = DIGEST_ROW.search(prereg_text)
+    if not match:
+        return None
+    found = re.search(r"[0-9a-f]{16,64}", match.group("value"))
+    return found.group(0) if found else None
+
+
+def problems(repo: Path, data_dir: Path) -> list[str]:
+    """Every reason the confirmatory grid may not start; empty when it may."""
+    out = []
+    state = source_state(repo)
+    if not state.get("v4_prereg"):
+        out.append(f"the code ({state.get('git_sha') or 'unknown commit'}) does not contain the {TAG} tag")
+    if state.get("dirty") is not False:
+        out.append("the code was synced with uncommitted changes (or their state is unknown)")
+    prereg = repo / PREREG
+    expected = preregistered_digest(prereg.read_text(encoding="utf-8")) if prereg.is_file() else None
+    if expected is None:
+        out.append(f"{PREREG} §8 has no test-set digest")
+    meta_path = data_dir / TESTSET_META
+    if not meta_path.is_file():
+        out.append(f"no v4 test set at {meta_path.parent}")
+    elif expected is not None:
+        actual = str(json.loads(meta_path.read_text(encoding="utf-8")).get("digest", ""))
+        if actual != expected:
+            out.append(f"the test set's digest {actual} is not the preregistered {expected}")
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("command", choices=["check"])
+    parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    parser.add_argument("--data-dir", type=Path)
+    args = parser.parse_args(argv)
+    found = problems(args.repo_root, args.data_dir or args.repo_root / "data")
+    if found:
+        print("Confirmatory v4 launch refused:\n" + "\n".join(f"  - {p}" for p in found), file=sys.stderr)
+        return 1
+    print(f"Confirmatory v4 launch covered by {TAG}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -294,6 +294,7 @@ def test_remote_sync_writes_a_source_stamp(tmp_path: Path):
         "git_sha": "unknown",
         "dirty": None,
         "dirty_paths": None,
+        "v4_prereg": None,
         "synced_at": None,
     }
     repo = tmp_path / "repo"
@@ -306,6 +307,9 @@ def test_remote_sync_writes_a_source_stamp(tmp_path: Path):
     subprocess.run([*git, "commit", "-qm", "init"], check=True)
     clean = _stamp(repo)
     assert clean["dirty"] is False and clean["dirty_paths"] == 0 and len(clean["git_sha"]) == 40
+    assert clean["v4_prereg"] is None  # no preregistration tag yet (minorsafe.prereg)
+    subprocess.run([*git, "tag", "v4-prereg"], check=True)
+    assert _stamp(repo)["v4_prereg"] == clean["git_sha"]
     (repo / "a.py").write_text("x = 2\n")
     assert _stamp(repo)["dirty"] is True
 

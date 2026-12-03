@@ -66,6 +66,17 @@ fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
+if [[ "${STAGE}" == "v4test" ]]; then
+    # No reply to a v4 test prompt before the preregistration is frozen and tagged, and only on its test set.
+    if ! PYTHONPATH="${REPO_ROOT}/src" "${PYTHON:-${REPO_ROOT}/.venv/bin/python}" -m minorsafe.prereg check \
+        --repo-root "${REPO_ROOT}"; then
+        if [[ "${DRY_RUN:-0}" == "1" ]]; then
+            echo "[run_comparison] DRY_RUN: a real v4test launch would stop here." >&2
+        else
+            exit 1
+        fi
+    fi
+fi
 DEFAULT_TAG=v1
 [[ -n "${COMPARISON_GPUS:-}" ]] && DEFAULT_TAG=v1_dual
 OUT="${REPO_ROOT}/results/method_comparison_${STAGE}_${COMPARISON_TAG:-${DEFAULT_TAG}}"

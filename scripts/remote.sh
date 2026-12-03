@@ -294,8 +294,14 @@ write_source_stamp() {
         dirty=null
     fi
     [[ "${sha}" == "unknown" ]] && { n=null; dirty=null; }
-    printf '{"git_sha": "%s", "dirty": %s, "dirty_paths": %s, "synced_at": "%s"}\n' \
-        "${sha}" "${dirty}" "${n}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"${REPO_ROOT}/.minorsafe_source.json"
+    # The confirmatory v4 grid starts only from code at or after the preregistration tag (minorsafe.prereg).
+    local prereg=null tag_sha
+    if tag_sha="$(git -C "${REPO_ROOT}" rev-parse --verify --quiet 'v4-prereg^{commit}' 2>/dev/null)" \
+        && git -C "${REPO_ROOT}" merge-base --is-ancestor "${tag_sha}" HEAD 2>/dev/null; then
+        prereg="\"${tag_sha}\""
+    fi
+    printf '{"git_sha": "%s", "dirty": %s, "dirty_paths": %s, "v4_prereg": %s, "synced_at": "%s"}\n' \
+        "${sha}" "${dirty}" "${n}" "${prereg}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"${REPO_ROOT}/.minorsafe_source.json"
     if [[ "${dirty}" != "false" ]]; then
         echo "[remote] Note: syncing ${sha:0:8} with ${n} uncommitted path(s); a build from it cannot be the frozen corpus." >&2
     fi

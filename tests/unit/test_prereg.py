@@ -1,0 +1,111 @@
+"""The confirmatory v4 grid starts only from tagged, clean code and the preregistered test set."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from minorsafe import prereg
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[2]
+DIGEST = "3415647eddf4924c"
+
+
+def _layout(
+    repo: Path, *, stamp: dict | None, prereg_digest: str = DIGEST, testset_digest: str | None = DIGEST
+):
+    (repo / "docs").mkdir(parents=True)
+    (repo / "docs" / "PREREGISTRATION_V4.md").write_text(
+        "## 8. Values fixed at freeze\n\n| Item | Value |\n|---|---|\n"
+        f"| Test-set digest (`data/v4_testset/build_meta.json`) | `{prereg_digest}` |\n"
+        "| Corpus v3 digest | `4cc883e0…` (frozen) |\n"
+    )
+    if testset_digest is not None:
+        meta = repo / "data" / "v4_testset" / "build_meta.json"
+        meta.parent.mkdir(parents=True)
+        meta.write_text(json.dumps({"digest": testset_digest, "n_examples": 400}))
+    if stamp is not None:
+        (repo / ".minorsafe_source.json").write_text(json.dumps(stamp))
+    return repo
+
+
+CLEAN = {"git_sha": "a" * 40, "dirty": False, "v4_prereg": "b" * 40}
+
+
+def test_a_tagged_clean_sync_of_the_preregistered_test_set_may_launch(tmp_path):
+    repo = _layout(tmp_path, stamp=CLEAN)
+    assert prereg.problems(repo, repo / "data") == []
+    assert prereg.main(["check", "--repo-root", str(repo)]) == 0
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"stamp": {**CLEAN, "v4_prereg": None}}, "does not contain the v4-prereg tag"),
+        ({"stamp": {**CLEAN, "dirty": True}}, "uncommitted changes"),
+        ({"stamp": {**CLEAN, "dirty": None}}, "uncommitted changes"),
+        ({"testset_digest": "ffffffffffffffff"}, "is not the preregistered 3415647eddf4924c"),
+        ({"testset_digest": None}, "no v4 test set"),
+        ({"prereg_digest": "to be filled"}, "has no test-set digest"),
+    ],
+)
+def test_each_gap_is_named(tmp_path, change, reason):
+    repo = _layout(tmp_path, **{"stamp": CLEAN, **change})
+    found = prereg.problems(repo, repo / "data")
+    assert len(found) == 1 and reason in found[0]
+    assert prereg.main(["check", "--repo-root", str(repo)]) == 1
+
+
+def test_the_real_preregistration_row_is_recognised():
+    text = (ROOT / prereg.PREREG).read_text(encoding="utf-8")
+    row = prereg.DIGEST_ROW.search(text)
+    assert row is not None  # the row the freeze fills in; until then it holds no digest
+    assert prereg.preregistered_digest(text.replace(row.group("value"), f" `{DIGEST}` ")) == DIGEST
+
+
+def test_a_git_checkout_is_asked_directly(tmp_path):
+    repo = _layout(tmp_path, stamp=None)
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "draft")
+    assert prereg.source_state(repo)["v4_prereg"] is None
+    git("tag", prereg.TAG)
+    state = prereg.source_state(repo)
+    assert state["v4_prereg"] and state["dirty"] is False
+    assert prereg.problems(repo, repo / "data") == []
+    (repo / "notes.txt").write_text("edit after the tag")
+    assert prereg.source_state(repo)["dirty"] is True
+
+
+def test_the_v4test_stage_stops_before_any_launch_when_the_check_fails():
+    env = {k: v for k, v in os.environ.items() if k != "DRY_RUN"}
+    # A stand-in interpreter that always fails: the check refuses, and nothing else could run.
+    res = subprocess.run(
+        ["bash", str(ROOT / "scripts" / "run_comparison.sh"), "v4test", "gpu_lab1", "qwen25_15b"],
+        capture_output=True,
+        text=True,
+        env={**env, "PYTHON": "/bin/false"},
+        cwd=ROOT,
+    )
+    assert res.returncode == 1 and "DRY_RUN" not in res.stdout and "[run_comparison]" not in res.stdout
+    dry = subprocess.run(
+        ["bash", str(ROOT / "scripts" / "run_comparison.sh"), "v4test", "gpu_lab1", "qwen25_15b"],
+        capture_output=True,
+        text=True,
+        env={**env, "DRY_RUN": "1"},
+        cwd=ROOT,
+        check=True,
+    )
+    # This checkout is not tagged, so the dry run shows the refusal and still prints the plan.
+    assert "Confirmatory v4 launch refused" in dry.stderr and "would stop here" in dry.stderr
+    assert "method_comparison_v4test_v1" in dry.stdout
