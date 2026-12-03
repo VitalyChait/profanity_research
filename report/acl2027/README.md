@@ -25,10 +25,11 @@ PYTHONPATH=src python -m minorsafe.analysis.v4 <test root>/runs/main_grid result
 PYTHONPATH=src python -m minorsafe.analysis.v4 <v4latency root>/runs/pilot results/acl2027/v4_latency_analysis
 .venv/bin/python report/acl2027/make_v4_tables.py --analysis results/acl2027/v4_analysis \
     --judge Mistral=results/acl2027/v4_analysis_mistral --judge Phi-4=results/acl2027/v4_analysis_phi4 \
-    --latency results/acl2027/v4_latency_analysis --phase2 results/acl2027/phase2_agreement.json
+    --latency results/acl2027/v4_latency_analysis --phase2 results/acl2027/phase2_agreement.json \
+    --testset data/v4_testset/build_meta.json
 ~~~
 
-It writes bare `tabular` files and `numbers_v4.tex` to `generated_v4/` (ignored, like `generated/`). The methodology and the step table are in the roadmap's "Methodology and steps (v4)".
+It writes bare `tabular` files and `numbers_v4.tex` to `generated_v4/` (ignored, like `generated/`). The v4 manuscript is [main_v4.tex](main_v4.tex). It reads only those files, and builds with "pending" results until they exist. Its development findings are written in by hand and labelled as development. `main.tex` remains the v3 draft. The methodology and the step table are in the roadmap's "Methodology and steps (v4)".
 
 ## Lab execution and author ratings
 

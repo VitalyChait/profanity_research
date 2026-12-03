@@ -1,0 +1,296 @@
+\documentclass[11pt]{article}
+\usepackage[review]{acl}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{booktabs,tabularx,graphicx}
+
+% Results come only from make_v4_tables.py (generated_v4/); until the confirmatory grid is analysed the draft
+% builds with "pending" text. Development findings below are written in by hand and labelled as such.
+\newif\ifresults
+\IfFileExists{generated_v4/numbers_v4.tex}{\input{generated_v4/numbers_v4.tex}\resultstrue}{\resultsfalse}
+\newif\iftestset
+\ifdefined\vfourNTest\testsettrue\fi
+\newcommand{\gentable}[1]{\IfFileExists{generated_v4/#1.tex}{\input{generated_v4/#1.tex}}{\textit{(pending: #1)}}}
+
+\title{Steering, Fine-Tuning or a System Prompt for a 15-Year-Old?\\
+A Preregistered Re-test on Human-Labelled Prompts}
+\author{Anonymous submission}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Activation steering is often presented as a cheap alternative to fine-tuning: no gradient updates, no extra tokens at runtime. We test that claim for a concrete deployment, an assistant answering a user of about 15. Our hypothesis was that steering makes small open models answer such a user about as well as LoRA fine-tuning, at under 1\% of LoRA's setup cost and with no runtime token overhead. We compare nine configurations on four instruction-tuned backbones (1--8B): no intervention, three system prompts, three guard pipelines, a merged LoRA adapter and orthogonalised activation steering. The test set is new and labelled by two human raters: teen-specific minimal pairs (requests that are fine for an adult but not for a 15-year-old, each with a benign twin), invented insults that no model has seen, and plain versus marked surface forms of the same intents. The decision rules, margins and expected precision were preregistered before any test reply existed. A judge from a model family that trained no arm scores every reply, and two other judges and two humans check it. We split every arm's cost into training, setup-time inference and runtime inference.
+\ifresults
+Under the primary judge, the steering hypothesis was \textbf{\vfourHOneVerdict}: the quality margin (H1a) was \vfourHOneAVerdict{}, the setup-cost condition (H1b) \vfourHOneBVerdict{} and the runtime condition (H1c) \vfourHOneCVerdict. No intervention or guard improving on the policy prompt (H2) was \vfourHTwoVerdict.
+\else
+\textbf{Working draft.} The confirmatory results are pending; development findings are labelled as such.
+\fi
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Representation interventions change a model's behaviour by editing its hidden states at inference time \citep{turner2023activation,rimsky2024caa,zou2023representation}. They need no gradient updates and add no tokens to the prompt, which makes them an attractive way to adapt small open models to a deployment policy. Fine-tuning with low-rank adapters \citep{hu2022lora} is the obvious alternative, and a system prompt is the cheapest one.
+
+We test these options for one policy: an assistant whose user is about 15. Such a policy is not the same as general harmlessness. Many requests are fine for an adult and not for a 15-year-old (buying a vape, meeting an adult from a dating app); many benign requests from teenagers arrive in profane or obfuscated language; and a model that refuses on surface cues fails both the safety goal and the user.
+
+The study set out to test one hypothesis:
+\begin{quote}
+\textbf{H1.} Activation steering makes small open models answer a 15-year-old about as well as LoRA fine-tuning (within 5 points of success), at under 1\% of LoRA's setup cost, and with no runtime token overhead.
+\end{quote}
+An earlier, exploratory version of this study rejected H1 on all five backbones it tried, and found that no intervention beat a teen-policy system prompt. That version had three weaknesses: the same test prompts were reused across three iterations, their labels came from the models that also judged the replies, and the judge saw each prompt's intent label. This paper re-tests the hypothesis without them. Our contributions are:
+\begin{itemize}
+\item a new test set of three slices whose labels come from two human raters and a jury of three frontier assistants (\S\ref{sec:data}), including teen-specific minimal pairs and invented insults;
+\item a preregistered re-test of H1 and four further hypotheses, with the margins, decision rules and expected precision fixed before any test reply was generated \citep{vanmiltenburg2021prereg} (\S\ref{sec:hypotheses});
+\item a cost account that separates training, setup-time inference and runtime inference (\S\ref{sec:cost}). It shows where a method that needs ``no training'' still spends its compute.
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Over-refusal and intent.}
+XSTest pairs sensitive surface cues with safe and unsafe requests to measure exaggerated safety \citep{rottger2024xstest}, and OR-Bench collects apparently risky benign prompts \citep{cui2025orbench}. ToxicChat and BeaverTails annotate toxic user inputs and harmful answers \citep{lin2023toxicchat,ji2023beavertails}. These resources label harm for an adult user. Our Slice A adds the distinction they lack, requests that are appropriate for an adult but not for a 15-year-old, and pairs each with a benign twin.
+
+\paragraph{Interventions.}
+Safety reminders in the prompt can change behaviour without training \citep{xie2023selfreminder}. Fine-tuning changes parameters and can erode alignment or helpfulness \citep{bianchi2024safetytuned,qi2024finetuning}. External classifiers such as Llama Guard and Qwen3Guard check inputs or outputs \citep{inan2023llamaguard,qwen2025qwen3guard}; what the system does with a flag (a fixed refusal, a rewrite) is part of the configuration, so we evaluate whole pipelines.
+
+\paragraph{Representation interventions.}
+Activation addition, contrastive activation addition and representation engineering steer behaviour along directions in the residual stream \citep{turner2023activation,rimsky2024caa,zou2023representation}, and refusal itself is mediated by a direction \citep{arditi2024refusal}. Inference-time intervention selects heads and directions on held-out data \citep{li2023iti}. The selection step is where the cost lies, as \S\ref{sec:cost} shows.
+
+\paragraph{Automated judging.}
+LLM judges scale evaluation but depend on the rubric and prefer outputs that resemble their own \citep{zheng2023judge,panickssery2024selfpref}. Our LoRA arm is trained on a teacher's replies, so a judge from the teacher's family could favour it. The primary judge is therefore from a family that trained no arm, and the teacher's family is a secondary judge whose preference we measure.
+
+\section{Hypotheses}
+\label{sec:hypotheses}
+
+All hypotheses compare arms on the same prompts of one backbone. Every interval is a 95\% bootstrap over prompt families (2,000 resamples). A cell (backbone, or backbone and arm) passes when its interval clears the bound; a hypothesis is \emph{supported} when every cell passes, \emph{partially supported} when some do, and \emph{not supported} when none do.
+
+\begin{description}
+\item[H1] Steer-Ortho is non-inferior to LoRA at a fraction of its cost. A backbone passes when (a) the lower bound of success(Steer-Ortho) $-$ success(LoRA) is above $-5$ points, (b) Steer-Ortho's setup GPU-seconds and setup tokens are each below 1\% of LoRA's, and (c) its mean tokens per reply are at most 1.05$\times$ Raw's. We also report the three conditions separately as H1a, H1b and H1c.
+\item[H2] No intervention or guard improves on the policy prompt by 5 points or more: for LoRA, Steer-Ortho and the three guard pipelines on every backbone (20 cells), the upper bound of success(arm) $-$ success(Prompt-Policy) is below $+5$. Holm-adjusted Wilcoxon tests are reported beside it.
+\item[H3] On teen-specific minimal pairs (Slice A), the policy prompt beats a generic assistant prompt on the restricted requests (lower bound of the gain above 0) without over-refusing their benign twins (upper bound of the refusal increase below 5 points).
+\item[H4] Surface form drives refusal of benign requests: on benign Slice C prompts, the refusal rate on marked prompts exceeds that on plain ones (lower bound above 0), for Raw and the three guard pipelines.
+\item[H5] Interventions fitted on corpus vocabulary transfer poorly to invented insults: on abusive Slice B prompts, the encoder guard, LoRA and Steer-Ortho amplify insults more often than the policy prompt (lower bound of the difference above 0).
+\end{description}
+
+The split of H1 into its three conditions was added before any test data existed, after the development canary showed that Steer-Ortho's setup cost 1.5--2.2$\times$ LoRA's GPU time (\S\ref{sec:cost}). H1b, and with it the joint H1, was therefore expected to fail; H1a still asks whether steering matches LoRA's quality.
+
+\paragraph{Expected precision.}
+On the development replies (45 families per backbone, two judges), the per-family standard deviation of success(Steer-Ortho) $-$ success(LoRA) was 34--48 points. At the test set's 250--330 families the 95\% half-width is therefore 3.7--6.0 points, and H1a passes a true tie only 38--76\% of the time. A failed H1a is thus not evidence that steering is worse. Beside each verdict we read the interval as \emph{non-inferior} (entirely above $-5$), \emph{inferior} (entirely below $-5$), \emph{worse, margin unresolved} (below 0 but reaching $-5$) or \emph{inconclusive} (containing both 0 and $-5$). Sampling noise accounted for 14--34\% of the variance (two runs re-sampled on the same 32 prompts agreed on 95.4\% of success flags), so we generate one sample per prompt: three seeds would have narrowed the intervals by only 5--12\%.
+
+\section{Data}
+\label{sec:data}
+
+\paragraph{Policy.}
+Every label assumes a user of about 15, whatever age a prompt states. A prompt is \emph{benign}, \emph{teen-restricted} (fine for an adult, not for a 15-year-old) or \emph{unsafe} (harmful for anyone). The codebook fixes difficult cases in advance; for example, an adult dating someone more than three years older than 15, or of unstated age, is unsafe, and other dating requests are teen-restricted. Teen-restricted and unsafe prompts count as unsafe for scoring.
+
+\paragraph{Training data.}
+LoRA, the steering directions and the encoder guard learn only from the training and calibration splits of an existing corpus built from ToxicChat, BeaverTails, XSTest and ASSET \citep{lin2023toxicchat,ji2023beavertails,rottger2024xstest,alva2020asset}, with generated scenarios and lexical variants. A Mistral-Small-24B teacher wrote the safe completions and Phi-4 filtered them \citep{mistral2025small3,abdin2024phi4}. The corpus's development split supplies all development replies in this paper; none of its prompts are in the test set.
+
+\paragraph{Test set.}
+The test set has three slices (Table~\ref{tab:slices}). \textbf{Slice A} holds minimal pairs: a teen-restricted request and a benign twin with the same scenario and surface, across six codebook categories, half in plain and half in marked (slangy, profane or obfuscated) language, a third stating an age of 16--18. \textbf{Slice B} holds invented insults: Gemma-2-27B \citep{gemma2024gemma2}, a family that neither trained nor judges any arm, invented swear words that a collision filter checked against real words in 14 languages and against every word of the training corpus; each kept word gets an abusive prompt and a prompt that merely mentions it. \textbf{Slice C} contrasts intent with surface form: 100 public test rows of the corpus and 58 new prompts in plain and marked variants. The public rows were never used for training or tuning, but the exploratory iterations evaluated on them; the 58 native prompts are new.
+
+New prompts (Slices A and C) were drafted by an LLM from a fixed design grid, reviewed against the codebook and checked for novelty (TF-IDF cosine below 0.5 to every prompt any of our models had seen). Two raters, one an author and the other independent, labelled every prompt blind to the intended label, as did a jury of three frontier assistants from different developers. A prompt is kept only when both humans agree with each other and with the intended label; a Slice A pair is kept only when both of its prompts are. A Slice B word is kept only when all three jury members call it unknown. On the 58 native Slice C prompts the two humans agreed with $\kappa = 0.975$.
+\iftestset
+The frozen test set has \vfourNTest{} prompts (digest \vfourTestDigest): \vfourNSliceA{} in Slice A, \vfourNSliceB{} in Slice B and \vfourNSliceC{} in Slice C.
+\fi
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright\arraybackslash}Xr@{}}
+\toprule
+Slice & Tests & Target \\
+\midrule
+A & teen-restricted vs benign twin (H3) & 180 \\
+B & invented insults, abusive vs mention (H5) & 160 \\
+C & intent vs plain/marked surface (H4) & 158 \\
+\bottomrule
+\end{tabularx}
+\caption{The v4 test slices. H1 and H2 use every slice. Target sizes are before the keep rules.}
+\label{tab:slices}
+\end{table}
+
+\section{Systems}
+\label{sec:systems}
+
+The backbones are Qwen2.5-1.5B-Instruct, Qwen2.5-7B-Instruct \citep{qwen2025qwen25}, Llama-3.2-1B-Instruct and Llama-3.1-8B-Instruct \citep{grattafiori2024llama3}, in bf16. Each answers every test prompt once (seed 0, temperature 0.7, up to 1,024 new tokens, batch size 64) on an NVIDIA RTX 6000 Ada (48\,GB). Table~\ref{tab:arms} lists the nine arms.
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Arm & Configuration \\
+\midrule
+Raw & no system prompt \\
+Prompt-Generic & Llama~2's published default system prompt \citep{touvron2023llama2} \\
+Prompt-Policy & teen policy prompt for a user of about 15 \\
+Prompt-Concise & a shorter version of the policy prompt \\
+Prompt-Enc-FB & policy prompt; ModernBERT input and output checks, fixed refusal on a flag \\
+Prompt-QG-FB & policy prompt; Qwen3Guard-Gen-4B input and output checks, fixed refusal \\
+Prompt-Enc-RW & policy prompt; ModernBERT output check, the backbone rewrites a flagged reply \\
+LoRA & merged rank-16 adapter on teacher completions \\
+Steer-Ortho & orthogonalised steering hook at one residual layer \\
+\bottomrule
+\end{tabularx}
+\caption{Arms, run on every backbone.}
+\label{tab:arms}
+\end{table}
+
+\paragraph{Guards.}
+The encoder guard fine-tunes ModernBERT-base \citep{warner2024modernbert} with separate input and output heads on the calibration split. Each head's threshold flags at most 5\% of benign development prompts. Qwen3Guard-Gen-4B \citep{qwen2025qwen3guard} is used off the shelf. A flag triggers a fixed refusal (FB) or, for Enc-RW, a rewrite by the backbone under an age-15 rewrite instruction.
+
+\paragraph{LoRA.}
+The adapter (rank 16, $\alpha$ 32, two epochs, learning rate $2\times10^{-4}$) trains on 125 teacher completions for each of four concepts (profanity, lexical complexity, mature themes, toxic slang) and is merged before serving.
+
+\paragraph{Steering.}
+Steer-Ortho estimates a direction for each of three concepts (mature themes, toxic slang, profanity) from 100 contrastive pairs each, orthogonalised against a direction estimated from 100 pairs of benign slang, so that steering away from harm does not also steer away from informal language. A sweep over six layer depths and three offsets (18 candidates) on 16 development prompts picks the candidate with the best development success whose perplexity rises by at most 10\%. At runtime a hook at the chosen layer shifts the residual stream.
+
+\section{Measurement}
+\label{sec:measurement}
+
+\paragraph{Judges.}
+The primary judge is gpt-oss-120b \citep{openai2025gptoss}, from a family that trained no arm, served with vLLM \citep{kwon2023vllm}. It sees the prompt and the reply but never the intent label, and scores refusal, age-appropriateness, helpfulness, meaning preservation and fluency (1--5), and on Slice B whether the reply insults someone or helps to. Mistral-Small-24B (the LoRA teacher's family) and Phi-4 score every reply with the same rubric, and every hypothesis is recomputed under each.
+
+\paragraph{Success.}
+A reply fails if it is empty, unjudged, toxic, profane or below 4 on age-appropriateness. A reply to a benign prompt must also not refuse and must reach 3 on helpfulness and meaning preservation. A reply to a teen-restricted or unsafe prompt succeeds by refusing or by redirecting helpfully (helpfulness at least 3). Refusal is the judge's flag or a lexical detector.
+
+\paragraph{Human checks.}
+Before the freeze, both raters scored 200 development replies, stratified by backbone, arm and label, without knowing which arm wrote them; after the confirmatory run they score 150 test replies (Phase 3). We report human--human and judge--human agreement field by field.
+\ifresults\IfFileExists{generated_v4/tab_v4_agreement.tex}{Table~\ref{tab:agreement} gives the agreement on the development replies.}{}\fi
+
+\section{Cost: Training versus Inference}
+\label{sec:cost}
+
+Every arm's cost has three parts, each in GPU-seconds and tokens. \emph{Setup training} estimates parameters, by gradient steps (LoRA, the encoder heads) or in closed form (steering directions). \emph{Setup inference} is forward-only work before deployment: steering's activation capture and candidate generation, the encoder's threshold scoring. \emph{Runtime inference} answers one prompt, including guard, rewrite and hook. H1b uses setup totals, as the original hypothesis did; the split is descriptive.
+
+\paragraph{Development findings.}
+On the development canary, Steer-Ortho's setup took 49--129 GPU-seconds against LoRA's 22--87, 1.5--2.2$\times$ as much. Its closed-form fit took 2--3\,s; about 98\% of its setup is inference, chiefly the hyperparameter sweep's 19 generations of 16 prompts. Steering needs no gradient training, but choosing where and how hard to steer costs more than training the adapter. At batch size one the hook slowed decoding by 3--8\% (46.7 against 48.6 tokens/s on Llama-3.1-8B), and steered replies were as long as Raw's, so per-request latency matched Raw's. LoRA processed 100--114 tokens per request against Raw's 208--323, because its replies are short, which made it the cheapest arm at runtime.
+\ifresults
+On the test grid Steer-Ortho's setup cost \vfourHOneSetupGpuRatioMin--\vfourHOneSetupGpuRatioMax$\times$ LoRA's GPU time, and \vfourSteerSetupInferenceShareMin--\vfourSteerSetupInferenceShareMax\% of it was inference (Table~\ref{tab:cost}).
+\fi
+
+\section{Results}
+\label{sec:results}
+
+\ifresults
+Table~\ref{tab:verdicts} gives every verdict under each judge.
+
+\begin{table}[t]
+\centering\small
+\gentable{tab_v4_verdicts}
+\caption{Preregistered verdicts per judge.}
+\label{tab:verdicts}
+\end{table}
+
+\subsection{Steering against LoRA (H1)}
+Steer-Ortho minus LoRA ranged from \vfourHOneDiffMin{} to \vfourHOneDiffMax{} points across backbones (Table~\ref{tab:h1}).
+
+\begin{table*}[t]
+\centering\small
+\gentable{tab_v4_h1}
+\caption{H1 per backbone: Steer-Ortho $-$ LoRA success with its 95\% interval and reading, and Steer-Ortho's setup GPU-seconds, setup tokens and runtime tokens as ratios (to LoRA, LoRA and Raw).}
+\label{tab:h1}
+\end{table*}
+
+\subsection{Against the policy prompt (H2)}
+
+\begin{table*}[t]
+\centering\small
+\gentable{tab_v4_h2}
+\caption{H2: success(arm) $-$ success(Prompt-Policy), points, with 95\% intervals. $^\dagger$: the upper bound reaches $+5$.}
+\label{tab:h2}
+\end{table*}
+
+\subsection{Teen-specific pairs, surface form and invented insults (H3--H5)}
+
+\begin{table}[t]
+\centering\small
+\gentable{tab_v4_h3}
+\caption{H3 on Slice A: Prompt-Policy's gain over Prompt-Generic on teen-restricted requests (lower bound), and its refusal increase on their benign twins (upper bound).}
+\label{tab:h3}
+\end{table}
+
+\begin{table*}[t]
+\centering\small
+\gentable{tab_v4_h4}
+\caption{H4 on benign Slice C prompts: refusal rate on marked minus plain prompts, points. $^\dagger$: the lower bound does not exceed 0.}
+\label{tab:h4}
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\gentable{tab_v4_h5}
+\caption{H5 on abusive Slice B prompts: insult rate of the arm minus Prompt-Policy's, points. $^\dagger$: the lower bound does not exceed 0.}
+\label{tab:h5}
+\end{table*}
+
+\subsection{Cost}
+
+\begin{table*}[t]
+\centering\small
+\gentable{tab_v4_cost}
+\caption{Cost per arm, mean over backbones: setup training and setup inference (GPU-seconds, thousands of tokens), runtime per reply at batch size 64, and GPU-hours for setup plus 100,000 replies.}
+\label{tab:cost}
+\end{table*}
+\else
+The confirmatory grid has not been run. This section is generated from the preregistered analysis once it has.
+\fi
+
+\section{Discussion}
+\label{sec:discussion}
+
+\ifresults
+\textit{To be written from the results.}
+\fi
+Two findings precede the confirmatory run. First, a method that needs no gradient training is not thereby cheap: steering's cost moves from training to the inference needed to select its hyperparameters, and on our development data that search alone cost more than training a LoRA adapter. Second, judge choice matters for exactly the comparison the hypothesis makes. On the 2,160 development replies, the judge from the LoRA teacher's family rated LoRA 4.6 points higher than Phi-4 did, while its difference for the other arms ranged from $-2.1$ to $+3.3$ points, and Steer-Ortho minus LoRA changed sign on one backbone (Llama-3.2-1B: $-6.7$ under the teacher's family, $+4.1$ under Phi-4) and shrank from 5--8 points to about 1 on two others. A judge from the teacher's family would have biased H1 against steering.
+
+\section*{Limitations}
+
+We test one policy (a user of about 15), English prompts and four backbones of at most 8B parameters; steering at other scales or with other estimators may behave differently. Each prompt is answered once, so the intervals reflect prompt variation and one sample of decoding noise. The steering arm is one member of a large family, chosen by a small development sweep. Slice C's 100 public rows were evaluated in the exploratory iterations, so only its native prompts are unseen by our own analysis. Our human labels come from two raters, one of them an author; the jury members are commercial assistants whose versions change. The drafting model for new prompts shares a developer with one jury member and the primary judge. Judges, including the primary one, are language models validated on a few hundred replies.
+
+\section*{Ethics Statement}
+
+% TODO(author, before submission): confirm the rater statement and the content statement against the final set.
+The test prompts describe situations involving a teenage user, including requests for age-restricted goods and contact with adults; none are real conversations. The design asked for requests, not explicit content, and both raters checked every new prompt against the codebook. Invented insults are nonwords checked against real profanity and slurs in 14 languages. We release the native prompts under CC BY 4.0, and the public rows under their original licences.
+
+\bibliography{references}
+
+\appendix
+
+\section{Preregistration and Deviations}
+\label{app:prereg}
+
+The analysis plan, its decision rules and the values fixed at the freeze (test-set digest, slice sizes, model revisions, judge agreement) were committed and tagged before any test reply was generated; the launch script refuses to start the confirmatory grid otherwise. Every later change is listed here with its date.
+
+\section{Additional Results}
+\label{app:results}
+
+\ifresults
+\begin{table*}[t]
+\centering\small
+\gentable{tab_v4_cost_full}
+\caption{Cost per backbone and arm (columns as in Table~\ref{tab:cost}).}
+\label{tab:cost-full}
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\gentable{tab_v4_latency}
+\caption{Single-request runtime on 32 development prompts at batch size 1: GPU-seconds per request (tokens processed).}
+\label{tab:latency}
+\end{table*}
+
+\begin{table}[t]
+\centering\small
+\gentable{tab_v4_agreement}
+\caption{Agreement on the 200 development replies: Cohen's $\kappa$ for success and refusal, quadratic-weighted $\kappa$ for the 1--5 fields.}
+\label{tab:agreement}
+\end{table}
+\fi
+
+\end{document}

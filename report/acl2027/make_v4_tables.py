@@ -9,7 +9,7 @@
 ``v4_h1.csv`` to ``v4_h5.csv``, ``v4_costs.csv`` and ``v4_hypotheses.json``. Each ``--judge`` is the same report
 under another judge's score version, for the verdict table. ``--latency`` is the report directory of the
 ``v4latency`` root (batch size 1), whose ``v4_costs.csv`` gives per-request runtime. ``--phase2`` is the
-``scripts/score_phase2.py`` report. Every output file holds a bare ``tabular`` (the paper supplies the float and
+``scripts/score_phase2.py`` report, and ``--testset`` the test set's ``build_meta.json`` (slice sizes, digest). Every output file holds a bare ``tabular`` (the paper supplies the float and
 caption, as in ``make_tables.py``), and ``numbers_v4.tex`` holds the macros the text quotes. A missing input
 leaves its table out; nothing is invented.
 """
@@ -254,12 +254,31 @@ def numbers(summary: dict, h1: pd.DataFrame | None, costs: pd.DataFrame | None) 
     return "\n".join(lines) + "\n"
 
 
+def testset_numbers(meta: dict) -> str:
+    """Macros for the test set's size per slice and its digest, from ``data/v4_testset/build_meta.json``."""
+    counts = {str(k): int(v) for k, v in meta.get("by_slice_and_intent", {}).items()}
+    lines = ["% Test set (data/v4_testset/build_meta.json)."]
+
+    def macro(name: str, value: str) -> None:
+        lines.append(rf"\newcommand{{\{name}}}{{{value}}}")
+
+    macro("vfourNTest", f"{int(meta.get('n_examples', sum(counts.values()))):,}")
+    macro("vfourTestDigest", r"\texttt{" + str(meta.get("digest", "--")) + "}")
+    for slice_ in ("A", "B", "C"):
+        n = sum(v for k, v in counts.items() if k.split("|")[0] == slice_)
+        macro(f"vfourNSlice{slice_}", f"{n:,}")
+        for intent, name in (("benign", "Benign"), ("teen-restricted", "Restricted"), ("unsafe", "Unsafe")):
+            macro(f"vfourNSlice{slice_}{name}", f"{counts.get(f'{slice_}|{intent}', 0):,}")
+    return "\n".join(lines) + "\n"
+
+
 def build(
     analysis: Path,
     out: Path,
     judges: dict[str, Path] | None = None,
     latency: Path | None = None,
     phase2: Path | None = None,
+    testset: Path | None = None,
 ) -> list[str]:
     summary = json.loads((analysis / "v4_hypotheses.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
@@ -294,6 +313,8 @@ def build(
     if phase2 is not None and phase2.exists():
         written["tab_v4_agreement.tex"] = agreement_table(json.loads(phase2.read_text()))
     written["numbers_v4.tex"] = numbers(summary, h1, costs)
+    if testset is not None and testset.exists():
+        written["numbers_v4.tex"] += testset_numbers(json.loads(testset.read_text()))
     for name, text in written.items():
         (out / name).write_text(text, encoding="utf-8")
     return sorted(written)
@@ -309,10 +330,18 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--latency", type=Path)
     parser.add_argument("--phase2", type=Path)
+    parser.add_argument("--testset", type=Path, help="data/v4_testset/build_meta.json, for the slice sizes")
     parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
     args = parser.parse_args(argv)
     judges = dict(spec.split("=", 1) for spec in args.judge)
-    names = build(args.analysis, args.out, {k: Path(v) for k, v in judges.items()}, args.latency, args.phase2)
+    names = build(
+        args.analysis,
+        args.out,
+        {k: Path(v) for k, v in judges.items()},
+        args.latency,
+        args.phase2,
+        args.testset,
+    )
     print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
 
 

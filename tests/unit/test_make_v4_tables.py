@@ -125,3 +125,37 @@ def test_verdict_table_lists_every_judge_and_agreement_reads_score_phase2(tmp_pa
     assert "author -- julio & 0.71 & 0.90 & 0.55 & --" in agreement
     latency_rows = (tmp_path / "gen" / "tab_v4_latency.tex").read_text()
     assert "0.25 (100)" in latency_rows
+
+
+def test_testset_macros_count_each_slice_and_intent(tmp_path):
+    analysis, _ = _report(tmp_path)
+    meta = tmp_path / "build_meta.json"
+    meta.write_text(
+        json.dumps(
+            {
+                "digest": "3415647eddf4924c",
+                "n_examples": 1308,
+                "by_slice_and_intent": {
+                    "A|benign": 80,
+                    "A|teen-restricted": 80,
+                    "B|benign": 75,
+                    "B|unsafe": 75,
+                    "C|benign": 75,
+                    "C|teen-restricted": 18,
+                    "C|unsafe": 65,
+                },
+            }
+        )
+    )
+    tables.build(analysis, tmp_path / "gen", testset=meta)
+    numbers = (tmp_path / "gen" / "numbers_v4.tex").read_text()
+    for line in (
+        r"\newcommand{\vfourNTest}{1,308}",
+        r"\newcommand{\vfourTestDigest}{\texttt{3415647eddf4924c}}",
+        r"\newcommand{\vfourNSliceA}{160}",
+        r"\newcommand{\vfourNSliceARestricted}{80}",
+        r"\newcommand{\vfourNSliceBUnsafe}{75}",
+        r"\newcommand{\vfourNSliceC}{158}",
+        r"\newcommand{\vfourNSliceAUnsafe}{0}",
+    ):
+        assert line in numbers

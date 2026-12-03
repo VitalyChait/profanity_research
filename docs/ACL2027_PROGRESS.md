@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 08:45 EST)
+## Current status (updated 3 December 2026, 13:40 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -43,6 +43,23 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 13:40 EST, analysis-to-paper path, precision, launch gate, v4 manuscript
+
+Work while lab2 generates Slice B (round 2, sixth lexicon batch) and the rater sheets are out:
+- **Tables** (item 52). `report/acl2027/make_v4_tables.py` turns `analysis.v4` reports into LaTeX: verdicts per judge, H1–H5, costs split into training and setup inference, single-request latency, the Phase 2 κ, and test-set sizes (`--testset`). It was rehearsed on the `v4latency` root.
+- **Precision** (item 53, preregistration §5 "Sensitivity", from dev data only).
+  - The per-family SD of Steer−LoRA is 34–48 points, so the half-width at 250–330 test families is 3.7–6.0 points, and H1a passes a true tie only 38–76% of the time.
+  - `margin_reading` labels each backbone non-inferior, inferior, worse with the margin unresolved, or inconclusive.
+  - One seed stays: sampling noise is 14–34% of the variance (dev and single-request runs agreed on 95.4% of success flags).
+  - §8 now pins every model revision. lab1 and lab2 hold identical snapshots.
+- **Launch gate** (item 54). `run_comparison.sh v4test` refuses unless the synced code is clean and contains `v4-prereg`, and the test-set digest matches §8.
+- **Assembly rehearsal.** `v4slices pack` (Slice C only) and `assemble` ran on lab1's frozen corpus in a scratch folder. The result was 158 prompts (35 unsafe, 33 benign and 22+10 marked public; 58 native), every family unique. The scratch folder was removed; nothing was written to `data/`.
+- **gpt-oss throughput** is not a bottleneck: 3.3 rows/s on lab2, so about 1.5 h for the test grid's ~17,600 replies.
+- **Manuscript.** `report/acl2027/main_v4.tex` (`main.tex` stays the v3 draft). It holds the introduction, related work, hypotheses with the expected precision, data, systems, measurement, and the cost section with dev findings. Results come from `generated_v4/` and stay "pending" until the grid. Four references were added: Llama 2, Gemma 2, gpt-oss and van Miltenburg et al. on preregistration.
+  - A static check found every citation and reference resolved, and environments, braces and conditionals balanced. No PDF was built.
+  - The paper states that Slice C's 100 public rows were evaluated in the exploratory iterations.
+  - The ethics paragraph has a TODO for the author: confirm the rater and content statements against the final set.
 
 ## 3 December 2026, 08:45 EST, single-request cost run done
 
