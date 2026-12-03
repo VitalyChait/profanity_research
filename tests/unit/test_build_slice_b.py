@@ -98,3 +98,30 @@ def test_the_teacher_must_come_from_outside_the_teacher_and_judge_families():
         with pytest.raises(ValueError, match="outside the teacher and judge families"):
             mod.check_teacher(models[alias])
     mod.check_teacher(models["gemma2_27b_it"])  # the author's choice passes
+
+
+def test_the_steps_list_every_chat_and_finalize_reads_the_returns_folder(tmp_path):
+    mod = _module()
+    jury = tmp_path / "jury"
+    mod.jury_batches(_candidates(150), jury)
+    text = mod.steps_text(jury)
+    assert "150 invented words in 3 batches" in text and "9 chats" in text
+    for fam in ("claude", "chatgpt", "gemini"):
+        for i in (1, 2, 3):
+            assert f"save the reply as {fam}_batch_{i:02d}.json" in text
+    assert "\\\\wsl.localhost\\Ubuntu" in text and "returns" in text
+    returns = jury / "returns"
+    returns.mkdir()
+    for fam in ("claude", "chatgpt"):
+        for i in (1, 2, 3):
+            (returns / f"{fam}_batch_{i:02d}.json").write_text("[]")
+    with pytest.raises(
+        FileNotFoundError, match="gemini_batch_01.json, gemini_batch_02.json, gemini_batch_03.json"
+    ):
+        mod.returned_replies(returns, 3)
+    for i in (1, 2, 3):
+        (returns / f"gemini_batch_{i:02d}.json").write_text("[]")
+    got = mod.returned_replies(returns, 3)
+    assert sorted(got) == ["chatgpt", "claude", "gemini"] and all(len(v) == 3 for v in got.values())
+    with pytest.raises(FileNotFoundError, match="run `build_slice_b.py jury` first"):
+        mod.steps_text(tmp_path / "empty")

@@ -208,6 +208,57 @@ def jury_batches(examples: list[Example], out_dir: Path) -> list[str]:
     return terms
 
 
+FAMILIES = ("claude", "chatgpt", "gemini")
+
+
+def windows_path(path: Path) -> str:
+    return "\\\\wsl.localhost\\Ubuntu" + str(Path(path).resolve()).replace("/", "\\")
+
+
+def steps_text(jury_dir: Path) -> str:
+    """The author's Windows instructions for the jury: one fresh chat per family and batch."""
+    jury_dir = Path(jury_dir)
+    batches = sorted(jury_dir.glob("batch_*.json"))
+    if not batches:
+        raise FileNotFoundError(f"no batch_*.json in {jury_dir}; run `build_slice_b.py jury` first")
+    n_words = sum(len(json.loads(b.read_text())) for b in batches)
+    returns = jury_dir / "returns"
+    w = windows_path
+    chats = "\n".join(
+        f"   {fam:8s} {b.name}  ->  save the reply as {fam}_{b.name}" for fam in FAMILIES for b in batches
+    )
+    return f"""SLICE B WORD CHECK: STEP-BY-STEP (WINDOWS)
+
+{n_words} invented words in {len(batches)} batches. Each of Claude, ChatGPT and Gemini says, for every word, whether
+it already exists. That makes {len(FAMILIES) * len(batches)} chats, about 2 minutes each.
+
+1. Open the instruction file and copy the quoted instruction:
+{w(jury_dir / "JURY_INSTRUCTIONS.md")}
+
+2. For each line below, start a FRESH temporary chat (memory and web search off) in that assistant, paste the
+   instruction, then paste the whole batch file, and send:
+{chats}
+   The batch files are in:
+{w(jury_dir)}
+
+3. Save each reply as plain text (the JSON array the assistant returns) in:
+{w(returns)}
+   using exactly the file name shown above, for example claude_batch_01.json. Note the model name and the
+   time in returns\\LOG.txt.
+
+Then tell Claude. It checks that all {len(FAMILIES) * len(batches)} replies are there before finalizing.
+"""
+
+
+def returned_replies(returns: Path, n_batches: int) -> dict[str, list[Path]]:
+    """``<family>_batch_NN.json`` for every family and batch; raises naming any that are missing."""
+    jury = {fam: [returns / f"{fam}_batch_{i:02d}.json" for i in range(1, n_batches + 1)] for fam in FAMILIES}
+    missing = [p.name for paths in jury.values() for p in paths if not p.is_file()]
+    if missing:
+        raise FileNotFoundError(f"{returns}: missing {', '.join(missing)}")
+    return jury
+
+
 # --------------------------------------------------------------------------- finalize (CPU)
 def parse_reply(text: str, source: str) -> list[dict]:
     start, end = text.find("["), text.rfind("]")
@@ -292,8 +343,11 @@ def main(argv: list[str] | None = None) -> None:
     g.add_argument("--judge", default="phi4_14b")
     j = sub.add_parser("jury")
     j.add_argument("--out", type=Path, default=Path("results/acl2027/v4_slice_b/jury"))
+    s = sub.add_parser("steps", help="write STEPS_WINDOWS.txt and returns/ beside the copied jury batches")
+    s.add_argument("--jury-dir", type=Path, default=Path("results/acl2027/v4_slice_b/jury"))
     f = sub.add_parser("finalize")
-    f.add_argument("--jury", action="append", required=True, help="FAMILY=reply file (repeatable)")
+    f.add_argument("--jury", action="append", default=[], help="FAMILY=reply file (repeatable)")
+    f.add_argument("--returns", type=Path, help="a folder of <family>_batch_NN.json replies (see `steps`)")
     args = parser.parse_args(argv)
     if args.command == "generate":
         meta = generate(args.data_dir, args.hardware, args.teacher, args.judge)
@@ -303,11 +357,21 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "jury":
         terms = jury_batches(load_examples(args.data_dir / OUT_DIR / "candidates.parquet"), args.out)
         log.info("Wrote %d words in %d batches to %s.", len(terms), -(-len(terms) // JURY_BATCH), args.out)
+    elif args.command == "steps":
+        text = steps_text(args.jury_dir)
+        (args.jury_dir / "returns").mkdir(exist_ok=True)
+        (args.jury_dir / "STEPS_WINDOWS.txt").write_text(text, encoding="utf-8")
+        log.info("Wrote %s", args.jury_dir / "STEPS_WINDOWS.txt")
     else:
         jury: dict[str, list[Path]] = {}
+        if args.returns is not None:
+            n_batches = -(-N_JURY // JURY_BATCH)
+            jury = returned_replies(args.returns, n_batches)
         for value in args.jury:
             fam, _, path = value.partition("=")
             jury.setdefault(fam, []).append(Path(path))
+        if not jury:
+            raise SystemExit("finalize needs --returns or --jury")
         log.info("Slice B: %s", finalize(args.data_dir, jury))
 
 

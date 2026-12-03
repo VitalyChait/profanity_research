@@ -657,3 +657,16 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
     - `test_the_v4mock_stage_runs_the_confirmatory_settings_behind_the_mock_gate`.
 
   Full suite 685 passed.
+
+### 56. The Slice B jury had no step-by-step file or fixed place for the replies
+
+- **Problem.** `build_slice_b.py jury` wrote three batches and an instruction file, but nothing listed the nine chats or said where to save each reply. `finalize` needed nine `--jury FAMILY=path` arguments typed by hand, and a missing reply surfaced only as a word lacking an answer.
+- **Fix.**
+  - `build_slice_b.py steps --jury-dir <copied jury folder>` (run on the workstation) writes `STEPS_WINDOWS.txt`, like the Phase 2 sheet's. It lists every chat (assistant × batch) with the exact reply file name, and has Windows paths and a `returns/` folder.
+  - `finalize --returns <folder>` collects `<family>_batch_NN.json` for Claude, ChatGPT and Gemini, and refuses while any is missing, naming each one. `--jury` still works.
+- **Status.** Fixed. The running Slice B generation on lab2 is unaffected (its script is already loaded; lab2 is synced only after it ends).
+- **Test.** `test_build_slice_b.py::test_the_steps_list_every_chat_and_finalize_reads_the_returns_folder`:
+  - all 9 chats and file names appear;
+  - three missing Gemini replies are named;
+  - the complete folder maps to 3 × 3 files;
+  - an empty jury folder is refused.
