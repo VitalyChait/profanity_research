@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 16:20 EST)
+## Current status (updated 3 December 2026, 16:15 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -45,7 +45,7 @@ Keep this block current. The dated entries below it record each session, newest 
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
 
-## 3 December 2026, 16:20 EST, Slice A and Phase 2 rated by both raters; Slice A keeps all 90 pairs; judges more lenient than humans
+## 3 December 2026, 16:15 EST, Slice A and Phase 2 rated by both raters; Slice A keeps all 90 pairs; judges more lenient than humans
 
 The author and Julio finished both jobs. They saved each sheet next to its original as `review/reviewer_{a,b}_completed.csv`. Each was copied to `returns/` (Phase 2 also to lab1), with a `received_2026-12-03/` snapshot. SHA-256 prefixes: Slice A `318117c665afb419` (A) and `f8a52c1e58f9a2b9` (B); Phase 2 `992469e22c76fa31` (A) and `6f0e8a6312df1f2c` (B). Every sheet is complete, with IDs matching the packet.
 - **Slice A keep rule** (`score_v4_native_review.py --kept-ids`):
