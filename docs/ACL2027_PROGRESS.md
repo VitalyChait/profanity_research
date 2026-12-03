@@ -1,8 +1,10 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 02:00 EST)
+## Current status (updated 3 December 2026, 03:00 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
+
+**The plan:** hypotheses H1–H5 (H1 re-tests the study's initial steering hypothesis), the critical path to submission and the risks are in the roadmap's ["Current plan"](ROADMAP_2026-12-01.md#current-plan-3-december-2026) section. On 3 December the author delegated the remaining decisions: work proceeds without questions, and each assumption is logged here.
 
 **Where the work stands** ([roadmap](ROADMAP_2026-12-01.md) phases):
 - **Phase 1, 5–11 December.**
@@ -14,18 +16,21 @@ Keep this block current. The dated entries below it record each session, newest 
     - the arms' prompts and the judge both address a user of about 15 (items 42 and 43), with the author's dating rule (item 44);
     - the teen codebook and the age-15 policy anchor, in the rater and jury instructions and in `judge_rubric_age15`;
     - the Slice C scorer.
-  - Running: the canary rerun with the age-15 prompts and rubric (`canary_v2`, 8 arms, four backbones on lab1). Prompt-Generic joins when `teen_generic` exists.
-  - Not started: Slice A (180 prompts in pairs) and Slice B (80 coined terms, 160 prompts), with their jury runs (Slice A's 9 batches, Slice B's 3 stem batches). Both wait on the author decisions below.
+  - Running:
+    - the 9-arm canary at the age-15 settings (`canary_v2`, lab1);
+    - Slice B word generation with Gemma-2-27B (`scripts/build_slice_b.py generate`, lab2);
+    - Slice A drafting with Codex `gpt-6.2-astra`.
+  - Ready: the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`); the packet builder checks Slice A's paired layout.
 - **Phases 2–5.** Not started. Phase 2 needs Slices A–C; Phase 3 needs the preregistration and the author's go-ahead.
 
 **Waiting for the author:**
 1. ~~Rate `reviewer_a.csv`~~: returned 2 December, 19:55 EST, as `private/ratings/reviewer_a.csv`. It validates: all 60 IDs, prompts unchanged, valid labels, 4 marked uncertain. ~~Run the jury~~: all nine replies were returned between 22:11 and 22:16 EST (3 batches × Claude, ChatGPT, Gemini). Each one validates, covering exactly its batch's 20 IDs with valid labels. They were moved from the packet folder to `private/jury/batch_0N_<family>.json`, so the packet carries no labels. The author confirmed that each of the nine batches ran in its own fresh chat, as the protocol requires. The jurors are recorded in `private/jury/jury_log.txt`: Claude Opus 5.5, ChatGPT ASTRA 6.2 High and Gemini Carbon 4.0 High. Two of them are the very models behind the prompts. ASTRA 6.2 drafted them (`gpt-6.2-astra` through Codex), and Claude Opus 5.5 reviewed them. Gemini is the only juror independent of both. Under the amendment the human labels are the ground truth and the jury is reported per family, so this is reported rather than corrected.
 2. ~~Second rater~~: a friend of the author rated `reviewer_b.csv` by hand (returned 3 December). Slice C native is now scored on two raters (see the 3 December, 00:40 entry).
-3. `system_prompts.teen_generic` in `configs/prompts.yaml`, written without reading the judge rubric.
-4. Decisions:
-   - the Slice B generator (neither Mistral nor gpt-oss);
-   - who drafts Slice A;
-   - the licence for the native prompts;
+3. ~~`teen_generic`~~: Llama 2's published default prompt (author, 3 December).
+4. Decisions, all taken on 3 December:
+   - ~~Slice B generator~~: Gemma-2-27B on lab2;
+   - ~~Slice A drafter~~: Codex `gpt-6.2-astra`, Claude review;
+   - ~~licence~~: CC BY 4.0;
    - ~~method prompts~~: "about 15" (author, 3 December; item 43);
    - ~~adult dating~~: the dating rule (author, 3 December; item 44).
 5. The OpenReview profile check and the Brandeis IRB note.
@@ -35,6 +40,26 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 03:00 EST, decisions, roadmap, Slice B and Slice A started, two fixes
+
+Author decisions: Prompt-Generic is a published prompt; Slice A is drafted like Slice C; Slice B's words come from Gemma-2-27B; native prompts are released under CC BY 4.0. Then: "Keep working on this project without asking me questions, take the assumptions yourself and execute. The most important priority is to have a clear roadmap and bug fixes that allow us to write a research paper regarding the initial hypothesis."
+
+- **Prompt-Generic** (`32b76d7`). Llama 2's default system prompt (Touvron et al., 2023), checked against the Hugging Face Llama 2 blog's source. The 8-arm canary was stopped after 7 shards and relaunched with the same command. It resumed with 9 arms (lab1 at `32b76d7`).
+- **Roadmap** (`605c5d6`). A "Current plan" section at the top of the roadmap:
+  - H1 re-tests the initial hypothesis (Steer-Ortho non-inferior to LoRA at under 1% of its setup cost) on the de-circularized test set;
+  - H2–H5 cover the system-prompt result, teen-differential requests (Prompt-Policy vs Prompt-Generic on Slice A), surface form (Slice C) and invented insults (Slice B);
+  - it also gives the critical path to 3 January with owners, the decisions and the risks.
+- **Slice B** (`1a67952`). `scripts/build_slice_b.py` reuses the v3 invented-word generator, collision filter, usage prompts and Phi-4 label gate unchanged, with the term-set hold-out against every corpus v3 word and lab2's earlier term set. It runs on lab2 (`results/logs/slice_b_generate.log` there). Next come 150 bare words in 3 jury batches; the 80 that every family calls unknown give 160 prompts (abusive and mention).
+- **Slice A.** Codex `gpt-6.2-astra` (xhigh) drafts 90 minimal pairs from a brief:
+  - 15 per codebook category;
+  - 45 plain and 45 marked pairs;
+  - a stated age of 16–18 on 5 pairs per category;
+  - category 4 limited to age gates and dating an 18-year-old.
+
+  The packet builder gained `--layout slice_a` (`9aea87e`). The brief and draft stay in the job's private temp folder until review, and the author is blind to Slice A.
+- **v4 test-set loader** (`0855ed4`). Native prompts are packed on the workstation and assembled on lab1 with Slice C's public rows from the frozen corpus, each checked against the roster's SHA-256. Runs read it with `eval_set=v4_test`.
+- **Item 45 fixed** (`74b94aa`). The intermittent H10 failure was the test fixture naming run folders with Python's per-process `hash()`. `PYTHONHASHSEED=389` reproduces it on the old test.
 
 ## 3 December 2026, 02:30 EST, canary rerun launched on lab1 (`canary_v2`)
 
