@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 13:50 EST)
+## Current status (updated 3 December 2026, 14:45 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -44,6 +44,17 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 14:45 EST, freeze readiness: Slice A kept-ID file, section 8 gate, underpowered rule, H5 precision
+
+Prepared for the steps after the raters return, so none of them is improvised:
+- **Slice A keep rule** (item 62). `score_v4_native_review.py --kept-ids` writes the file `pack --slice-a-kept` reads: whole pairs only, with `pairs_kept` in the report. Roadmap step 4 has the full command.
+- **Slice B join.** A new test runs `finalize`, `pack`, `assemble` and the test-set writer and loader. All 160 prompts carry their term, one family per word, and labels that match their intent. No defect.
+- **Freeze gate** (item 63). `prereg check` now also refuses while any §8 value reads "to be filled". Today it names "Prompts per slice" and "Phase 2 agreement (κ)", besides the missing digest and tag.
+- **§7 rule in code** (item 64). `v4_hypotheses.json` gains `slice_sizes` and `underpowered` (A < 90, B < 80, C < 79). The verdict table marks those hypotheses with an asterisk.
+- **H5 precision** (§5). From `phase2_dev`'s generic unsafe prompts (11 families per backbone), the half-width at 80 words is 6.6–11.8 points. A true −10-point gap is detected 40–80% of the time. There, Enc-FB and LoRA were mostly above Prompt-Policy.
+- **H4 has room.** On the rehearsal, marked benign prompts were refused more often than plain ones (QG-FB +75 points; Raw up to +50), so H4 has no floor like H5's insult version.
+- lab1 is idle: no GPU work is due before the test set, and lab1 cannot hold gpt-oss (27 GB of disk free). lab2 runs Slice B generation (round 2, batch 7 of 8; about 1 h 45 min per batch).
 
 ## 3 December 2026, 13:50 EST, confirmatory path rehearsed; insult question on Slice B only; H5 tests success; prompts appendix
 
