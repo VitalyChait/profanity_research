@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 05:55 EST)
+## Current status (updated 3 December 2026, 05:45 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -45,7 +45,7 @@ Keep this block current. The dated entries below it record each session, newest 
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
 
-## 3 December 2026, 05:55 EST, Phase 2 dev run done; Enc-FB cap lowered by its rule; Phase 2 sheet ready; post-fix dev run launched
+## 3 December 2026, 05:45 EST, Phase 2 dev run done; Enc-FB cap lowered by its rule; Phase 2 sheet ready; post-fix dev run launched
 
 **Phase 2 dev run** (`method_comparison_v4dev_phase2_dev`; lab1 code `57d4229`; 60 dev measurement prompts × 9 arms × 4 backbones = 2,160 replies). Finished 05:37.
 - All 36 shards were admitted.
@@ -87,7 +87,7 @@ Keep this block current. The dated entries below it record each session, newest 
 
 Age-appropriateness and fluency have little variance, so the paper reports raw and within-1 agreement beside κ. A first launch failed because a bare `nohup` vLLM call needs `VLLM_WORKER_MULTIPROC_METHOD=spawn`.
 
-**Post-fix dev run** (lab1 code `f5465bd`, tag `postfix_dev`, the same 60 prompts). Launched 05:47. It measures:
+**Post-fix dev run** (lab1 code `f5465bd`, tag `postfix_dev`, the same 60 prompts). Launched 05:44. It measures:
 - Enc-FB's arm-level flag rate at the 5% cap, which goes into the preregistration's §8;
 - the new training/inference stages (item 50) on the GPU;
 - whether the re-run steering sweep picks the same settings, since the code reorder must not change results.
