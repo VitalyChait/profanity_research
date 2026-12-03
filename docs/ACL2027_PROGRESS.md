@@ -44,6 +44,7 @@ Request: carry out all the recommendations, and classify for a user of about 15,
   - The 60 intended labels were rechecked privately and none changed (design digest `176f5d4f`).
   - v4 stages judge replies with `judge_rubric_age15` (item 42). The default rubric keeps earlier evaluator digests; on lab1 the new code recomputes the canary's recorded `e723f50813af`.
   - The method prompts still say 12–18; whether they should change is the author's call.
+- **Blinding slip (disclosure).** While explaining two additions to the codebook, a chat message to the author named the two activity types and said the private label re-check had prompted them. That partly unblinds the author's Slice C rating for those two topics: it hints that such prompts exist and how they are meant to be labelled. The second rater is unaffected. Report it as a limitation, and weigh the author-versus-intended agreement on those items with that in mind.
 - **Documents** (`493660c`).
   - `AGENTS.md` starts from the status block above and carries the full rule list.
   - The v3 handoff and the one-week feasibility note are in `docs/archive/`.
