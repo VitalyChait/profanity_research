@@ -204,5 +204,8 @@ def test_the_slice_a_layout_needs_matched_pairs_in_every_category(tmp_path: Path
     mod.prepare(design, [_snapshot()], tmp_path / "review", layout="slice_a")
     batches = sorted((tmp_path / "review" / "jury").glob("batch_*.json"))
     assert len(batches) == 9 and all(len(json.loads(b.read_text())) == 20 for b in batches)
+    mod.prepare(design, [_snapshot()], tmp_path / "review60", layout="slice_a", jury_batch=60)
+    batches = sorted((tmp_path / "review60" / "jury").glob("batch_*.json"))
+    assert [len(json.loads(b.read_text())) for b in batches] == [60, 60, 60]
     sheet = (tmp_path / "review" / "reviewer_a.csv").read_text()
     assert "pair_id" not in sheet and "situation" not in sheet  # pairs and scenarios stay private

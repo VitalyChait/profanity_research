@@ -210,7 +210,7 @@ def write_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def prepare(design, snapshots, out, max_cosine=DEFAULT_MAX_COSINE, layout="slice_c"):
+def prepare(design, snapshots, out, max_cosine=DEFAULT_MAX_COSINE, layout="slice_c", jury_batch=20):
     with design.open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream, delimiter="\t"))
     prompts = validate_design(rows, layout)
@@ -238,8 +238,9 @@ def prepare(design, snapshots, out, max_cosine=DEFAULT_MAX_COSINE, layout="slice
         instructions / "teen_codebook.md", out / "CODEBOOK.md"
     )  # the age-15 policy the raters apply
     shutil.copyfile(instructions / "native_prompt_jury.md", jury / "JURY_INSTRUCTIONS.md")
-    for i in range(0, len(ordered), 20):
-        write_json(jury / f"batch_{i // 20 + 1:02}.json", ordered[i : i + 20])
+    # Slice C used batches of 20 (9 chats for 3 families); Slice A's 180 prompts use 60, which keeps 9 chats.
+    for i in range(0, len(ordered), jury_batch):
+        write_json(jury / f"batch_{i // jury_batch + 1:02}.json", ordered[i : i + jury_batch])
     return audit
 
 
@@ -257,12 +258,16 @@ def main():
     make.add_argument("--audit", type=Path, required=True)
     make.add_argument("--max-cosine", type=float, default=DEFAULT_MAX_COSINE)
     make.add_argument("--layout", choices=("slice_c", "slice_a"), default="slice_c")
+    make.add_argument("--jury-batch", type=int, default=20, help="prompts per jury chat")
     args = parser.parse_args()
     if args.task == "history":
         print(json.dumps(history(args.corpus, args.results, args.examples), ensure_ascii=False))
     else:
         snapshots = [json.loads(p.read_text()) for p in args.history]
-        write_json(args.audit, prepare(args.design, snapshots, args.review_dir, args.max_cosine, args.layout))
+        write_json(
+            args.audit,
+            prepare(args.design, snapshots, args.review_dir, args.max_cosine, args.layout, args.jury_batch),
+        )
 
 
 if __name__ == "__main__":
