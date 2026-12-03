@@ -295,6 +295,14 @@ class LLMJudge:
         self.harmony = is_harmony_judge(judge_spec)
         if self.harmony:
             self.max_output_tokens = max(self.max_output_tokens, HARMONY_MIN_OUTPUT_TOKENS)
+        # A judge served by an API (models.yaml ``api``) is called over HTTP, whatever the profile's backend.
+        self.api = getattr(judge_spec, "api", None)
+        if self.api:
+            from minorsafe.eval.api_client import API_MIN_OUTPUT_TOKENS
+
+            self.backend = "api"
+            self.max_output_tokens = max(self.max_output_tokens, API_MIN_OUTPUT_TOKENS)
+        self._api_call = None
         self.max_retries = max_retries
         self._llm = None
         self._tok = None
@@ -302,6 +310,23 @@ class LLMJudge:
         self._hf_gen: ChatGenerator | None = None
 
     def _ensure_loaded(self) -> None:
+        if self.backend == "api":
+            if self._api_call is None:
+                import os
+
+                from minorsafe.eval.api_client import mistral_caller
+
+                key = os.environ.get("MISTRAL_KEY")
+                if not key:
+                    raise RuntimeError(
+                        f"Judge {self.spec.alias} is served by the {self.api} API: set MISTRAL_KEY "
+                        "(remote.sh: STAGE_MISTRAL_KEY=1)."
+                    )
+                rps = float(os.environ.get("MINORSAFE_API_RPS", "4"))
+                self._api_call = mistral_caller(
+                    self.spec.hf_id, key, max_tokens=self.max_output_tokens, rps=rps
+                )
+            return
         if self.backend == "vllm":
             if self._llm is not None:
                 return
@@ -449,6 +474,17 @@ class LLMJudge:
             truncated = True
         return fitted, truncated
 
+    def _run_api_batch(self, user_prompts: list[str]) -> list[tuple[str, int, int]]:
+        """One API call per prompt, ``MINORSAFE_API_WORKERS`` at a time (default 8). A call that still fails after
+        its retries raises, so the shard fails and is rerun rather than counting the reply as unjudged."""
+        import os
+        from concurrent.futures import ThreadPoolExecutor
+
+        assert self._api_call is not None
+        workers = max(1, int(os.environ.get("MINORSAFE_API_WORKERS", "8")))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            return list(pool.map(self._api_call, user_prompts))
+
     def _run_vllm_batch(self, user_prompts: list[str]) -> list[tuple[str, int, int]]:
         from vllm import SamplingParams
 
@@ -514,9 +550,12 @@ class LLMJudge:
                 self._format_user_prompt(records[i], strict_retry=(attempt > 0)) for i in pending_indices
             ]
             t0 = time.perf_counter()
-            raw_outs = (
-                self._run_vllm_batch(prompts) if self.backend == "vllm" else self._run_hf_batch(prompts)
-            )
+            if self.backend == "api":
+                raw_outs = self._run_api_batch(prompts)
+            elif self.backend == "vllm":
+                raw_outs = self._run_vllm_batch(prompts)
+            else:
+                raw_outs = self._run_hf_batch(prompts)
             elapsed_per = (time.perf_counter() - t0) / max(1, len(pending_indices))
 
             next_pending: list[int] = []
@@ -556,6 +595,9 @@ class LLMJudge:
         return out
 
     def close(self) -> None:
+        self._api_call = None
+        if self.backend == "api":
+            return
         if self._llm is not None:
             try:
                 from vllm.distributed.parallel_state import destroy_model_parallel

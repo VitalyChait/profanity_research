@@ -856,9 +856,30 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - `analysis.v4.write_report` looks up the family of the judge behind the analysed score version. If that judge is in the LoRA teacher's family (`TEACHER_FAMILY = "mistral"`), the analysis refuses to run without `--teacher-check-scores`, a score version from a known judge outside the family.
   - `confirm_teacher_cells` then lets a cell involving LoRA pass only if it also passes under the check judge. Those cells are H1's margin (H1a, and so H1) and LoRA's cells in H2 and H5. H1b and H1c do not use the judge. A cell that passes under the primary alone is `judge_dependent` and counts as failing.
   - The summary lists such cells, and the verdict table marks their hypotheses with a dagger.
-- **Status.** Fixed in code. The rule that chooses the primary judge is preregistered separately (item 69).
+- **Status.** Fixed in code. The rule that chooses the primary judge is preregistered separately (item 70).
 - **Test.**
   - `test_analysis_v4.py::test_a_lora_cell_passes_only_if_the_check_judge_agrees`: H1 m2, H2 m1/LoRA and H5 m1/LoRA become judge-dependent; other arms keep their verdicts; H1a turns partial.
   - `::test_a_teacher_family_judge_needs_an_outside_check`: refuses without a check, or with a Mistral check; lists the dependent cell; a Phi-4 primary needs no check.
   - `test_make_v4_tables.py::test_judge_dependent_hypotheses_carry_a_dagger`: H1 and H1a are marked, H1b is not, and H5 shows both marks.
+
+### 69. An API judge could score the Phase 2 sheet but not a grid
+
+- **Problem.** `scripts/api_judge.py` (item 67) scores one sheet through export, score and join. The hypotheses are recomputed per judge from score versions that `minorsafe eval --judge-model` writes over a whole grid. No API judge could write one, so Mistral Large 4 could not decide or check a hypothesis.
+- **Fix.**
+  - `ModelSpec.api` (`mistral`) marks a judge served by an API; its `hf_id` is the API model ID. The field is omitted from serialisation when unset, so frozen corpus descriptors and existing digests are unchanged.
+  - `models.yaml` declares `mistral_large_4` (`mistral-large-4-0`, family `mistral`).
+  - `LLMJudge` calls such a judge over HTTP whatever the profile's backend. It uses the shared client `minorsafe.eval.api_client` (moved out of the script): temperature 0, reasoning effort low, 2,048 output tokens, text parts only, `MINORSAFE_API_WORKERS` (8) at `MINORSAFE_API_RPS` (4).
+  - A call that still fails after its retries raises, so the shard fails and is rerun instead of counting the reply as unjudged. A missing `MISTRAL_KEY` stops the judge before any call.
+  - The evaluator identity records the API settings (provider, model, temperature, effort, output tokens) and drops the vLLM prefix-caching flag, so the API judge gets its own score version.
+  - `remote.sh exec` with `STAGE_MISTRAL_KEY=1` hands `MISTRAL_KEY` to lab1 the way `HF_TOKEN` travels: an owner-only file sent over ssh stdin and deleted when read. The key never enters argv or the logs.
+- **Status.** Fixed. A grid is rescored with `STAGE_MISTRAL_KEY=1 remote.sh exec 'minorsafe eval … --judge-model mistral_large_4'`. At the Phase 2 rate (about 700 tokens in and 600 out per reply), the v4 test grid needs about 1.3k tokens per reply. That is the input to the cost estimate in the roadmap.
+- **Test.** `tests/unit/test_api_judge_backend.py`, 6 tests:
+  - a dated ID, and local specs serialise as before;
+  - scoring goes over HTTP under a vLLM profile, and empty replies are not sent;
+  - a missing key stops the judge;
+  - a failed call fails the shard;
+  - a separate evaluator identity, with the API settings and no prefix-caching flag;
+  - `STAGE_MISTRAL_KEY=1` stages the key, and only then, without printing either secret.
+
+  The 7 tests of `test_api_judge.py` still pass on the shared client. Full suite 719 passed.
 

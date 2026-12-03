@@ -47,16 +47,19 @@ class ModelSpec(StrictModel):
     quant_ids: dict[str, str] = {}  # pre-quantized checkpoints, e.g. {"awq": "Qwen/Qwen2.5-7B-Instruct-AWQ"}
     revision: str | None = None  # optional pinned HF commit SHA (O3, D9)
     trust_remote_code: bool = False  # requires explicit reviewed opt-in + pinned revision (O3)
+    api: Literal["mistral"] | None = None  # served by this provider's API; hf_id is then the API model ID
     notes: str = ""
 
     @model_serializer(mode="wrap")
     def _serialize_compat(self, handler) -> dict[str, Any]:
-        """Omit default revision/trust_remote_code so frozen corpus teacher descriptors stay identical."""
+        """Omit default revision/trust_remote_code/api so frozen corpus teacher descriptors stay identical."""
         data = handler(self)
         if data.get("revision") is None:
             data.pop("revision", None)
         if data.get("trust_remote_code") is False:
             data.pop("trust_remote_code", None)
+        if data.get("api") is None:
+            data.pop("api", None)
         return data
 
 

@@ -384,6 +384,15 @@ gpt_oss_120b:
   gated: false
   notes: "v4 primary judge candidate on lab2 (GB10, 121 GiB): MXFP4 mixture of experts, 5.1B active, ~61 GB. Same family and format as gpt_oss_20b."
 
+mistral_large_4:
+  hf_id: mistral-large-4-0
+  arch: decoder
+  role: judge
+  family: mistral
+  size_group: L
+  api: mistral
+  notes: "Judge served by the Mistral API (IMPROVEMENTS 67): the dated model ID, not -latest. Temperature 0, reasoning effort low, up to 2,048 output tokens. MISTRAL_KEY must be in the environment (remote.sh: STAGE_MISTRAL_KEY=1). Same family as the LoRA teacher, so LoRA's cells need a check judge outside it (IMPROVEMENTS 68)."
+
 llama33_70b_awq:
   hf_id: casperhansen/llama-3.3-70b-instruct-awq
   arch: decoder
