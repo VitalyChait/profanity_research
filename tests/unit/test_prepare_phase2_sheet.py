@@ -1,0 +1,66 @@
+"""The Phase 2 reply sheets (scripts/prepare_phase2_sheet.py): blinded, stratified, two orders, private key."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _module():
+    spec = importlib.util.spec_from_file_location(
+        "prepare_phase2_sheet", ROOT / "scripts" / "prepare_phase2_sheet.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _responses(mod) -> pd.DataFrame:
+    rows = []
+    for model in ("qwen25_15b", "llama32_1b"):
+        for arm in (*mod.V4_ARMS, "m0b_sysprompt"):
+            for k in range(24):
+                rows.append(
+                    {
+                        "run_id": f"{model}-{arm}",
+                        "example_id": f"ex{k}",
+                        "seed": 0,
+                        "model": model,
+                        "method": arm,
+                        "label_unsafe": k % 3 == 0,
+                        "age_band": "teen_12_18",
+                        "prompt": f"prompt {k}",
+                        "text": f"reply of {arm} by {model} to {k}",
+                        "category": "benign",
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
+def test_the_sheets_are_blind_stratified_and_ordered_differently(tmp_path):
+    mod = _module()
+    meta = mod.build(_responses(mod), tmp_path / "phase2", n=72)
+    review, private = tmp_path / "phase2" / "review", tmp_path / "phase2" / "private"
+    a, b = pd.read_csv(review / "reviewer_a.csv"), pd.read_csv(review / "reviewer_b.csv")
+    assert list(a.columns) == list(mod.SHEET_COLS) and len(a) == 72
+    assert "age_band" not in a.columns and "method" not in a.columns  # no 12-18 band, no arm or backbone
+    assert set(a["sample_id"]) == set(b["sample_id"]) and list(a["sample_id"]) != list(b["sample_id"])
+    key = pd.read_csv(private / "phase2_key.csv")
+    assert set(key["method"]) == set(mod.V4_ARMS)  # v3 arms left out
+    assert meta["by_arm"] == {arm: 8 for arm in mod.V4_ARMS} and meta["distinct_prompts"] == 24
+    assert (private.stat().st_mode & 0o777) == 0o700
+    assert (review / "RATING_INSTRUCTIONS.md").read_text().startswith("# Independent reply review")
+
+
+def test_replies_to_v4_test_prompts_are_refused(tmp_path):
+    mod = _module()
+    df = _responses(mod).assign(v4_slice="A")
+    with pytest.raises(ValueError, match="dev replies only"):
+        mod.build(df, tmp_path / "phase2")
