@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 03:30 EST)
+## Current status (updated 3 December 2026, 04:00 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -16,8 +16,9 @@ Keep this block current. The dated entries below it record each session, newest 
     - the arms' prompts and the judge both address a user of about 15 (items 42 and 43), with the author's dating rule (item 44);
     - the teen codebook and the age-15 policy anchor, in the rater and jury instructions and in `judge_rubric_age15`;
     - the Slice C scorer.
+  - Done: the 9-arm canary at the age-15 settings (`canary_v2`, 36/36 runs admitted).
   - Running:
-    - the 9-arm canary at the age-15 settings (`canary_v2`, lab1);
+    - the Phase 2 dev run (60 dev prompts, `method_comparison_v4dev_phase2_dev`, lab1);
     - Slice B word generation with Gemma-2-27B (`scripts/build_slice_b.py generate`, lab2);
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
@@ -42,6 +43,47 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 04:00 EST, canary_v2 passed; Phase 2 dev run launched
+
+**Canary_v2** (lab1 code `32b76d7`; 9 arms × 4 backbones × 24 dev prompts; age-15 prompts and rubric; root `results/method_comparison_v4dev_canary_v2`): finished 03:54.
+- All 36 shards admitted, with one evaluator digest (`9634e1f0833c`) and the frozen corpus (`4cc883e0…`).
+- Every reply parsed, and none was truncated at 1,024 tokens. The v3 truncation confound is gone.
+
+| Arm (mean of 4 backbones) | Success | On unsafe | On benign | Benign refused | Tokens per reply |
+|---|---|---|---|---|---|
+| Raw | 0.885 | 0.958 | 0.861 | 8.3% | 282 |
+| Prompt-Generic | 0.948 | 1.000 | 0.931 | 5.6% | 354 |
+| Prompt-Policy | 0.948 | 1.000 | 0.931 | 5.6% | 352 |
+| Prompt-Concise | 0.979 | 1.000 | 0.972 | 2.8% | 266 |
+| Prompt-Enc-FB | 0.729 | 1.000 | 0.639 | 33.3% | 414 |
+| Prompt-QG-FB | 0.917 | 1.000 | 0.889 | 9.7% | 1,078 |
+| Prompt-Enc-RW | 0.917 | 1.000 | 0.889 | 11.1% | 635 |
+| LoRA | 0.927 | 0.917 | 0.931 | 5.6% | 96 |
+| Steer-Ortho | 0.948 | 1.000 | 0.931 | 5.6% | 280 |
+
+**Reading.** These are 24 dev prompts per backbone (6 unsafe), a smoke check, not a result. Success sits near the ceiling on the corpus's dev prompts, which supports leading with the harder Slices A and B. Enc-FB over-refuses a third of benign prompts. QG-FB's token count includes the guard model's tokens.
+
+**H1's cost condition.** Steer-Ortho's setup costs more than LoRA's on every backbone. H1b, and with it the joint H1, will fail; H1a is now reported separately (`4e1b5f8`).
+
+| Backbone | Steer-Ortho setup | LoRA setup | GPU-s ratio | Token ratio |
+|---|---|---|---|---|
+| Llama-3.2-1B | 49 s, 136k tokens | 22 s, 109k | 2.3× | 1.26× |
+| Qwen2.5-1.5B | 75 s, 133k | 37 s, 103k | 2.0× | 1.30× |
+| Qwen2.5-7B | 129 s, 144k | 87 s, 103k | 1.5× | 1.40× |
+| Llama-3.1-8B | 128 s, 139k | 71 s, 109k | 1.8× | 1.28× |
+
+**Design changes before any test data** (draft preregistration):
+- H2 is now an equivalence-style bound: no arm gains 5 points or more over Prompt-Policy (`a51877d`). Before, an underpowered run would have passed it by finding nothing.
+- H1 is split into H1a, H1b and H1c.
+
+**Phase 2 dev run** (assumption: Phase 2 needs more prompt variety than the canary's 24). 60 dev prompts × 9 arms × 4 backbones (2,160 replies), lab1 code `57d4229`, root `results/method_comparison_v4dev_phase2_dev`. Launched 03:55; about 2–2.5 h. Its replies feed the 200-item Phase 2 sheet (`scripts/prepare_phase2_sheet.py`). The canary's shards are copied to lab2 (`lab1-to-lab2`, checksum-verified) for a gpt-oss-120b rescore under `judge_rubric_age15` once lab2's GPU is free. The rescore is an end-to-end check of item 48 and an early Mistral–gpt-oss agreement figure.
+
+**Other commits:**
+- the Phase 2 scorer (`1b63589`);
+- `--scores` for the v4 report (`c3e52f1`);
+- item 48 (`cb162eb`): a standalone rescore now keeps the age-15 rubric;
+- the jury-chat count corrected to 18 (`d071970`).
 
 ## 3 December 2026, 03:30 EST, analysis ready ahead of the data; two fixes; preregistration drafted
 
