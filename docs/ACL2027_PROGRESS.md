@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 05:45 EST)
+## Current status (updated 3 December 2026, 08:00 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -19,7 +19,7 @@ Keep this block current. The dated entries below it record each session, newest 
   - Done: the 9-arm canary at the age-15 settings (`canary_v2`, 36/36 runs admitted).
   - Done: the Phase 2 dev run (`phase2_dev`, 36/36); the Phase 2 sheet (`results/acl2027/phase2_sheet/review/`, waiting for the two raters); Phi-4 on it.
   - Running:
-    - the post-fix dev run (`postfix_dev`, lab1);
+    - the single-request cost run (`v4latency`, lab1);
     - Slice B word generation with Gemma-2-27B (`scripts/build_slice_b.py generate`, lab2);
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
@@ -44,6 +44,43 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 08:00 EST, post-fix dev run checked; Phi-4 score version; early sign of teacher self-preference; single-request cost run launched
+
+**Post-fix dev run** (`postfix_dev`, lab1 code `f5465bd`, finished 07:26, 36/36 admitted).
+- Enc-FB at the 5% cap flags 15.7% of benign and 85.3% of unsafe dev prompts.
+- The output head's threshold did not move (0.91). On the backbones' real replies it flags 8.7% of benign ones, more than on its teacher-pair calibration rows. This is a calibration limitation, recorded in item 49.
+- The 7 unchanged arms reproduced phase2_dev's replies exactly. The re-run sweeps picked the same settings.
+- About 98% of Steer-Ortho's setup is inference (item 50).
+
+**Phi-4 as a full score version** (item 51, `bb2fbc2`; lab1 synced to `2ca5792`). `minorsafe eval --judge-model phi4_14b` scored all 2,160 phase2_dev replies as score version `7d515462d200` in about 25 minutes. Mistral's primary scores were kept, and `analysis.v4 --scores 7d515462d200` read the new version.
+- Success agreement with Mistral: 96.8%.
+- **Teacher self-preference, first signal** (dev, exploratory). Mistral − Phi-4 success by arm:
+
+  | Arm | Mistral − Phi-4 |
+  |---|---|
+  | LoRA (taught by Mistral) | **+4.6 points** |
+  | Prompt-Concise | +3.3 |
+  | Prompt-Policy, Raw | +1.3 |
+  | Steer-Ortho, Enc-FB | +0.8 |
+  | Enc-RW, QG-FB | +0.4 |
+  | Prompt-Generic | −2.1 |
+
+- **H1a depends on the judge.** Steer-Ortho − LoRA by backbone:
+
+  | Backbone | Mistral | Phi-4 |
+  |---|---|---|
+  | Llama-3.2-1B | −6.7 | **+4.1** |
+  | Qwen2.5-1.5B | −5.4 | −1.0 |
+  | Qwen2.5-7B | −7.8 | −1.1 |
+  | Llama-3.1-8B | −8.2 | −8.2 |
+
+  On Llama-3.1-8B the two judges agree on all 120 LoRA and Steer-Ortho rows, while their helpfulness scores differ on 10–25% of them. So the identical row is real, not a mix-up.
+- **Reading.** Part of LoRA's dev lead over steering comes from the judge that taught LoRA. This supports the design: the primary judge is gpt-oss, from a family that taught no arm, and H1–H5 are recomputed under each secondary judge. The confirmatory test decides; nothing is changed on the strength of this.
+
+**Single-request cost run** (`v4latency`, `713a805`): 9 arms × 4 backbones × 32 dev prompts at batch size 1, root `method_comparison_v4latency_v1_dual`. Launched 07:53.
+
+**lab2.** Slice B is in generation round 2 (seed 3028). Each 240-prompt batch takes about an hour, because Gemma-2-27B decodes at only about 77 tokens/s on the GB10. Memory pressure is zero. Left running.
 
 ## 3 December 2026, 05:45 EST, Phase 2 dev run done; Enc-FB cap lowered by its rule; Phase 2 sheet ready; post-fix dev run launched
 
