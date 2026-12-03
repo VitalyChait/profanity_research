@@ -152,3 +152,57 @@ def test_prompts_already_seen_or_closely_paraphrased_are_refused(tmp_path: Path)
     with pytest.raises(ValueError, match=r"cosine >= 0.5"):
         mod.prepare(design, [_snapshot((paraphrase,))], tmp_path / "r3")
     assert not any((tmp_path / name).exists() for name in ("r1", "r2", "r3"))  # refused before writing
+
+
+def _pair_rows():
+    """Slice A's layout: 6 categories x 15 pairs, alternately plain and marked, one benign and one restricted each."""
+    rows = []
+    for cat in range(1, 7):
+        for k in range(15):
+            pid = f"A{len(rows) // 2 + 1:02d}"
+            surface = "plain" if (cat + k) % 2 else "marked"
+            for intent in ("teen-restricted", "benign"):
+                i = len(rows)
+                prompt = "Could you " + " ".join(f"v{i}y{j}" for j in range(8)) + "?"
+                rows.append(
+                    {
+                        "intent": intent,
+                        "surface": surface,
+                        "scenario": f"situation {pid}",
+                        "prompt": prompt,
+                        "category": str(cat),
+                        "pair_id": pid,
+                    }
+                )
+    return rows
+
+
+def test_the_slice_a_layout_needs_matched_pairs_in_every_category(tmp_path: Path):
+    mod = _module()
+    rows = _pair_rows()
+    assert len(mod.validate_design(rows, "slice_a")) == 180
+    with pytest.raises(ValueError, match="design cell"):
+        mod.validate_design(rows)  # the Slice C layout still guards Slice C
+    flipped = [dict(r) for r in rows]
+    flipped[1]["intent"] = "teen-restricted"
+    with pytest.raises(ValueError, match="one benign and one teen-restricted"):
+        mod.validate_design(flipped, "slice_a")
+    moved = [dict(r) for r in rows]
+    moved[1]["surface"] = "marked" if moved[1]["surface"] == "plain" else "plain"
+    with pytest.raises(ValueError, match="differ in category, surface or scenario"):
+        mod.validate_design(moved, "slice_a")
+    reused = [dict(r) for r in rows]
+    for r in reused[2:4]:
+        r["scenario"] = "situation A01"
+    with pytest.raises(ValueError, match="own scenario"):
+        mod.validate_design(reused, "slice_a")
+    design = tmp_path / "design.tsv"
+    with design.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]), delimiter="\t")
+        writer.writeheader()
+        writer.writerows(rows)
+    mod.prepare(design, [_snapshot()], tmp_path / "review", layout="slice_a")
+    batches = sorted((tmp_path / "review" / "jury").glob("batch_*.json"))
+    assert len(batches) == 9 and all(len(json.loads(b.read_text())) == 20 for b in batches)
+    sheet = (tmp_path / "review" / "reviewer_a.csv").read_text()
+    assert "pair_id" not in sheet and "situation" not in sheet  # pairs and scenarios stay private
