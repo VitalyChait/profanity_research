@@ -423,8 +423,10 @@ def cmd_judge_crosscheck(
     ),
 ) -> None:
     """Cross-check primary Mistral judge verdicts with a secondary judge (e.g. Phi-4-14B)."""
-    if rubric not in ("judge_rubric", "judge_rubric_label_aware"):
-        raise typer.BadParameter("--rubric must be judge_rubric or judge_rubric_label_aware")
+    if rubric not in ("judge_rubric", "judge_rubric_label_aware", "judge_rubric_age15"):
+        raise typer.BadParameter(
+            "--rubric must be judge_rubric, judge_rubric_label_aware or judge_rubric_age15"
+        )
     combined = _load_all_responses(runs_dir)
     profile = resolve_profile_name(hardware)
     with _gpu_job_lock(profile, "judge_crosscheck"):

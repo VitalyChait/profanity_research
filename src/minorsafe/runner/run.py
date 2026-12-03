@@ -219,6 +219,11 @@ def run_experiment(
     profile = load_hardware(profile_name)
     exp = load_experiment(experiment_name, overrides=overrides)
     verify_split_guardrail(exp, final=final)
+    if exp.judge_rubric:
+        # Every later use of profile.eval (judge, evaluator identity, manifests) sees the experiment's rubric.
+        profile = profile.model_copy(
+            update={"eval": profile.eval.model_copy(update={"judge_rubric": exp.judge_rubric})}
+        )
 
     if profile.device == "cuda" and profile.cuda_visible_devices is not None:
         os.environ.setdefault("CUDA_VISIBLE_DEVICES", profile.cuda_visible_devices)

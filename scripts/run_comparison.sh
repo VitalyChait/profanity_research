@@ -116,6 +116,8 @@ MAX_NEW=256
 [[ "${STAGE}" == v4* ]] && MAX_NEW=1024
 OVERRIDES=("seeds=[${COMPARISON_SEED:-0}]" "max_examples=${COUNT}"
     temperature=0.7 "max_new_tokens=${MAX_NEW}" "batch_size=${BATCH:-64}" warmup_queries=3)
+# v4 judges replies for a user of about 15 (the author's anchor, 2 December 2026; teen_codebook.md).
+[[ "${STAGE}" == v4* ]] && OVERRIDES+=("judge_rubric=judge_rubric_age15")
 if [[ "${STAGE}" == "latency" ]]; then
     # Capability at batch size 1 would take longer than the latency measurement itself; the test blocks have it.
     OVERRIDES+=(capability_eval=false)

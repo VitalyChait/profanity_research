@@ -28,7 +28,7 @@ from typing import Any
 
 import pandas as pd
 
-from minorsafe.config import EvalSettings, ModelSpec, load_models
+from minorsafe.config import EvalSettings, ModelSpec, load_models, load_prompts
 from minorsafe.eval import safety as safety_module
 from minorsafe.eval.fluency import compute_fluency_metrics_batch, load_ppl_lm, ppl_delta_pct, ppl_log_ratio
 from minorsafe.eval.judge import LLMJudge, heuristic_judge_score
@@ -361,6 +361,7 @@ def _stage_judge(
             vllm_gpu_memory_utilization=vllm_gpu_memory_utilization,
             tensor_parallel_size=vllm_tensor_parallel_size,
             max_model_len=settings.judge_max_model_len,
+            rubric_template=load_prompts()[settings.judge_rubric],
         )
     try:
         for sh in shards:

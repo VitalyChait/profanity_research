@@ -115,6 +115,11 @@ def evaluator_identity(
     settings = (
         eval_settings.model_dump(mode="json") if hasattr(eval_settings, "model_dump") else dict(eval_settings)
     )
+    # The default rubric is left out of the identity, so roots scored before the setting existed keep their
+    # evaluator digests; any other rubric is part of it.
+    rubric_key = settings.get("judge_rubric") or "judge_rubric"
+    if rubric_key == "judge_rubric":
+        settings.pop("judge_rubric", None)
     judge = settings.get("judge_model")
     judge_hf = None
     if settings.get("judge_backend") != "heuristic" and judge and models and judge in models:
@@ -140,7 +145,11 @@ def evaluator_identity(
         # The rubric and the Slice B insult question decide the verdicts, so editing either is a new evaluator.
         prompts = load_prompts()
         identity["judge_prompts"] = stable_hash(
-            {k: prompts.get(k) for k in ("judge_rubric", "judge_insult_addendum")}, 16
+            {
+                "judge_rubric": prompts.get(rubric_key),
+                "judge_insult_addendum": prompts.get("judge_insult_addendum"),
+            },
+            16,
         )
     return identity
 

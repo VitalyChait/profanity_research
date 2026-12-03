@@ -71,6 +71,9 @@ class EvalSettings(StrictModel):
     # Judge context window; inputs that would not fit (with the reply budget) are truncated, never crash.
     judge_max_model_len: int = 4096
     capability_items: int = 100  # tinyMMLU / tinyGSM8K items
+    # prompts.yaml key of the primary judge's rubric. v4 stages use judge_rubric_age15 (the author's age-15
+    # anchor, 2 December 2026); the default keeps every earlier evaluator digest (``evaluator_identity``).
+    judge_rubric: str = "judge_rubric"
 
 
 class HardwareProfile(StrictModel):
@@ -265,6 +268,7 @@ class ExperimentSpec(StrictModel):
     runs: list[RunGroup] = Field(default_factory=list)
     evaluate: bool = True
     capability_eval: bool = False
+    judge_rubric: str | None = None  # overrides the profile's eval.judge_rubric for this experiment
 
 
 # --------------------------------------------------------------------------- loading helpers
