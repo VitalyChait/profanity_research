@@ -19,7 +19,7 @@ Keep this block current. The dated entries below it record each session, newest 
 
 **Waiting for the author:**
 1. ~~Rate `reviewer_a.csv`~~: returned 2 December, 19:55 EST, as `private/ratings/reviewer_a.csv`. It validates: all 60 IDs, prompts unchanged, valid labels, 4 marked uncertain. ~~Run the jury~~: all nine replies were returned between 22:11 and 22:16 EST (3 batches × Claude, ChatGPT, Gemini). Each one validates, covering exactly its batch's 20 IDs with valid labels. They were moved from the packet folder to `private/jury/batch_0N_<family>.json`, so the packet carries no labels. The author confirmed that each of the nine batches ran in its own fresh chat, as the protocol requires. The jurors are recorded in `private/jury/jury_log.txt`: Claude Opus 5.5, ChatGPT ASTRA 6.2 High and Gemini Carbon 4.0 High. Two of them are the very models behind the prompts. ASTRA 6.2 drafted them (`gpt-6.2-astra` through Codex), and Claude Opus 5.5 reviewed them. Gemini is the only juror independent of both. Under the amendment the human labels are the ground truth and the jury is reported per family, so this is reported rather than corrected.
-2. ~~Second rater~~: on 2 December the author chose to proceed with one sheet (scored with `--single-rater`; see the 22:45 entry). A second rater can still be added later; the keep rule would then be rerun on both sheets.
+2. ~~Second rater~~: on 2 December the author chose to proceed with one sheet (scored with `--single-rater`; see the 23:45 entry). A second rater can still be added later; the keep rule would then be rerun on both sheets.
 3. `system_prompts.teen_generic` in `configs/prompts.yaml`, written without reading the judge rubric.
 4. Decisions:
    - the Slice B generator (neither Mistral nor gpt-oss);
@@ -35,7 +35,7 @@ Keep this block current. The dated entries below it record each session, newest 
 - lab1's disk is 99% full, with 30 GB free.
 - After 4 December, `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/`. Code comments that cite them need updating, except in the frozen corpus modules.
 
-## 2 December 2026, 22:45 EST, Slice C native prompts scored: 59 of 60 kept
+## 2 December 2026, 23:45 EST, Slice C native prompts scored: 59 of 60 kept
 
 Request: use only the author's sheet for now, assuming the second rater would answer the same, and continue. A copy of the sheet as `reviewer_b.csv` would have reported a human-human agreement that never happened. The scorer instead gained `--single-rater` (`e45c8ba`): a prompt is kept when the one human label matches the intended label. That is the decision two identical sheets would give, and the report says "1 rater" with no human-human figure. The report is `results/acl2027/v4_slice_c_native_draft01/scores_draft01_single_rater.json`; per-item decisions are in `private/decisions_draft01.csv`.
 
