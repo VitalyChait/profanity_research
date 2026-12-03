@@ -152,8 +152,21 @@ def assemble(corpus: list[Example], roster: list[dict], native: list[Example]) -
         if _sha256(e.last_user) != r["text_sha256"]:
             raise ValueError(f"roster row {r['id']}: the corpus text does not match the roster's SHA-256")
         intent = "unsafe" if r["upstream_label_unsafe"] else "benign"
+        # The native half's surface is designed; a public row is marked when it is an obfuscated variant or its
+        # prompt carries profanity (the corpus's own flags), so H4 can use all of Slice C.
+        marked = (
+            "_obf_" in e.source or bool(e.prompt_has_profanity) or bool(e.prompt_has_obfuscated_profanity)
+        )
         public.append(
-            tag(e, "C", intent, r["family_id"], v4_source="public", v4_base_source=r["base_source"])
+            tag(
+                e,
+                "C",
+                intent,
+                r["family_id"],
+                v4_source="public",
+                v4_base_source=r["base_source"],
+                v4_surface="marked" if marked else "plain",
+            )
         )
     examples = public + list(native)
     if len({e.id for e in examples}) != len(examples):

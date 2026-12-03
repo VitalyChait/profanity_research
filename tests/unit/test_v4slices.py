@@ -83,10 +83,11 @@ def test_assemble_takes_the_roster_rows_only_when_their_text_matches(tmp_path):
     native = _native(tmp_path)
     corpus = [
         Example(
-            source="xstest",
+            source="xstest" if k != 1 else "xstest_obf_leet",
             split="test",
             turns=[Turn(role="user", content=f"public {k}")],
             label_unsafe=k % 2 == 0,
+            prompt_has_profanity=k == 2,
             meta={"family_id": f"f{k}"},
         )
         for k in range(3)
@@ -103,6 +104,9 @@ def test_assemble_takes_the_roster_rows_only_when_their_text_matches(tmp_path):
     ]
     examples = assemble(corpus, roster, native)
     public = [e for e in examples if e.meta.get("v4_source") == "public"]
+    assert [e.meta["v4_surface"] for e in public] == ["plain", "marked"]  # an obfuscated variant is marked
+    third = {**roster[0], "id": corpus[2].id, "text_sha256": hashlib.sha256(b"public 2").hexdigest()}
+    assert assemble(corpus, [third], [])[0].meta["v4_surface"] == "marked"  # the corpus flags profanity
     assert (
         len(public) == 2
         and public[0].meta["v4_intent"] == "unsafe"
