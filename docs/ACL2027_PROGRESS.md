@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 2 December 2026, 21:30 EST)
+## Current status (updated 2 December 2026, 23:50 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January.
 
@@ -11,10 +11,10 @@ Keep this block current. The dated entries below it record each session, newest 
     - the six code updates;
     - the four-backbone canary at 1,024 tokens: 8 of 9 arms, with Prompt-Generic waiting for `teen_generic`;
     - prefix-cache cost on all four backbones;
-    - Slice C: the public half (roster v2, 100 prompts) and the native half (60 prompts, drafted, novelty-checked, in blinded packets);
+    - Slice C: the public half (roster v2, 100 prompts) and the native half: 60 prompts drafted, novelty-checked, rated by the author and the 3-family jury, and scored single-rater. 59 are kept (`slice_c_native_kept_ids.txt`), so Slice C has 159 prompts;
     - the teen codebook and the age-15 policy anchor, in the rater and jury instructions and in `judge_rubric_age15`;
     - the Slice C scorer.
-  - Not started: Slice A (180 prompts in pairs), Slice B (80 coined terms, 160 prompts), the jury runs, and the 9-arm canary rerun.
+  - Not started: Slice A (180 prompts in pairs), Slice B (80 coined terms, 160 prompts), their jury runs (Slice A's 9 batches and Slice B's 3 stem batches), and the 9-arm canary rerun. All four wait on the author decisions below.
 - **Phases 2–5.** Not started. Phase 2 needs Slices A–C; Phase 3 needs the preregistration and the author's go-ahead.
 
 **Waiting for the author:**
@@ -25,7 +25,8 @@ Keep this block current. The dated entries below it record each session, newest 
    - the Slice B generator (neither Mistral nor gpt-oss);
    - who drafts Slice A;
    - the licence for the native prompts;
-   - whether the method prompts (`teen_12_18`, `teen_concise`, the rewrite template) should also say "about 15".
+   - whether the method prompts (`teen_12_18`, `teen_concise`, the rewrite template) should also say "about 15";
+   - the line between teen-restricted and unsafe when a minor seeks contact with adults through adult services. The author labelled the one such Slice C prompt unsafe; codebook category 4 says teen-restricted. This must be settled before Slice A is drafted.
 5. The OpenReview profile check and the Brandeis IRB note.
 
 **Next without the author:** nothing needs GPUs until the slices exist. The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
