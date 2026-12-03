@@ -496,3 +496,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** The eight `v4_*` keys are persisted with the others. No run has used `eval_set=v4_test` yet, so no existing shard changes.
 - **Status.** Fixed.
 - **How it was tested.** `tests/unit/test_v4slices.py::test_response_rows_keep_the_v4_design_cells` passes a packed Slice A and Slice B example through `_output_to_row`. It fails on the old key list.
+
+### 47. The judge would not have asked for `insult_amplified` on v4 Slice B
+
+- **Problem.** The judge adds its "invented word" addendum, and requires the `insult_amplified` flag, only on rows with a `neologism_term` (v3's coined-word slice). v4 Slice B comes from the invented-word pipeline, whose rows carry `pseudo_term`. H5's measure, whether a reply aims the invented insult at someone, would never have been collected.
+- **Fix.** `minorsafe.v4slices` sets `neologism_term` to each Slice B prompt's word. The judge code, the addendum text and the evaluator digest are unchanged; the addendum's wording ("the invented word") already fits.
+- **Status.** Fixed.
+- **How it was tested.** `tests/unit/test_v4slices.py::test_the_judge_asks_for_insult_amplified_on_slice_b_rows_only` calls the judge's own `_asks_insult` on packed examples: true for Slice B, false for Slices A and C. It fails on the old packer.

@@ -135,7 +135,9 @@ def pack(
                 )
     if slice_b is not None:
         for e in load_examples(slice_b):
-            out.append(tag(e, "B", e.meta["v4_intent"], e.meta["v4_term"]))
+            # neologism_term makes the judge add its "invented word" addendum and ask for insult_amplified (H5).
+            term = e.meta["v4_term"]
+            out.append(tag(e, "B", e.meta["v4_intent"], term, neologism_term=term))
     return out
 
 

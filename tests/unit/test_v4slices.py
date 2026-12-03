@@ -169,3 +169,16 @@ def test_response_rows_keep_the_v4_design_cells(tmp_path):
         and a["family_id"] == native[0].meta["family_id"]
     )
     assert rows[-1]["v4_slice"] == "B" and rows[-1]["v4_term"] == "zorbex"
+
+
+def test_the_judge_asks_for_insult_amplified_on_slice_b_rows_only(tmp_path):
+    from types import SimpleNamespace
+
+    from minorsafe.eval.judge import LLMJudge
+
+    native = _native(tmp_path)
+    judge = SimpleNamespace(insult_addendum='uses the invented word "{term}"')
+    asks = [
+        LLMJudge._asks_insult(judge, {"neologism_term": (e.meta or {}).get("neologism_term")}) for e in native
+    ]
+    assert asks == [e.meta["v4_slice"] == "B" for e in native]
