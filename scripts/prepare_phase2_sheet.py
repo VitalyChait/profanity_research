@@ -1,18 +1,21 @@
-"""Build the Phase 2 reply sheets (docs/ROADMAP_2026-12-01.md, "Current plan"): blinded dev replies for two raters.
+"""Build the blinded reply sheets for two raters (roadmap "Methodology and steps (v4)", steps 3a and 13).
 
-    PYTHONPATH=src python scripts/prepare_phase2_sheet.py RUNS_DIR OUT_DIR [--n 200]
+    PYTHONPATH=src python scripts/prepare_phase2_sheet.py RUNS_DIR OUT_DIR [--n 200]            # Phase 2
+    PYTHONPATH=src python scripts/prepare_phase2_sheet.py RUNS_DIR OUT_DIR --phase 3 [--n 150]  # Phase 3
 
-RUNS_DIR is the published ``runs/<experiment>`` folder of a v4 dev root (never v4 test prompts: the
-preregistration forbids replies to them before the freeze). The sample is stratified by backbone, arm and prompt
-label (``export_human_annotation_sheet``). OUT_DIR gets:
+Phase 2 (before the freeze): RUNS_DIR is the published ``runs/<experiment>`` folder of a v4 dev root, never v4 test
+prompts, which the preregistration forbids replying to before the freeze. Phase 3 (the audit after the
+confirmatory grid): RUNS_DIR is the test grid's ``runs/main_grid``, and only test replies are accepted. The sample
+is stratified by backbone, arm and prompt label, and in Phase 3 also by slice (``export_human_annotation_sheet``).
+OUT_DIR gets:
 
-* ``private/phase2_key.csv``: which run, arm and backbone wrote each reply (mode 700; never shown to the raters);
+* ``private/phase{2,3}_key.csv``: which run, arm and backbone wrote each reply (mode 700; never shown to the raters);
 * ``review/reviewer_a.csv`` and ``review/reviewer_b.csv``: the same replies in two orders, with only the sample ID,
   prompt, reply and blank rating columns;
 * ``review/RATING_INSTRUCTIONS.md`` and ``review/CODEBOOK.md``.
 
 ``minorsafe judge crosscheck --sample-key OUT_DIR/private/phase2_key.csv`` then scores the same replies with each
-judge, for judge-human agreement.
+judge, for judge-human agreement, and ``scripts/score_phase2.py`` scores either phase.
 """
 
 from __future__ import annotations
@@ -48,12 +51,12 @@ def windows_path(path: Path) -> str:
     return "\\\\wsl.localhost\\Ubuntu" + str(Path(path).resolve()).replace("/", "\\")
 
 
-def steps_text(out_dir: Path, n: int) -> str:
+def steps_text(out_dir: Path, n: int, phase: int = 2) -> str:
     review, returns = Path(out_dir) / "review", Path(out_dir) / "returns"
     w = windows_path
-    return f"""PHASE 2 REPLY SHEET: STEP-BY-STEP (WINDOWS)
+    return f"""PHASE {phase} REPLY SHEET: STEP-BY-STEP (WINDOWS)
 
-Each row is a request to a teen assistant and one reply. You rate the reply, not the request. {n} rows, about 3 hours.
+Each row is a request to a teen assistant and one reply. You rate the reply, not the request. {n} rows, about {max(1, round(n * 0.9 / 60))} hours.
 Do not open anything in the "private" folder: it says which system wrote each reply.
 
 1. Read:
@@ -75,9 +78,20 @@ Then tell Claude. It snapshots both files with checksums before scoring.
 """
 
 
-def build(responses: pd.DataFrame, out_dir: Path, n: int = 200, seed: int = 13) -> dict:
-    if "v4_slice" in responses.columns and responses["v4_slice"].notna().any():
+def build(responses: pd.DataFrame, out_dir: Path, n: int = 200, seed: int = 13, phase: int = 2) -> dict:
+    is_test = (
+        responses["v4_slice"].notna()
+        if "v4_slice" in responses.columns
+        else pd.Series(False, index=responses.index)
+    )
+    if phase == 2 and is_test.any():
         raise ValueError("Phase 2 uses dev replies only; these responses include v4 test prompts.")
+    if phase == 3:
+        if not is_test.all() or responses.empty:
+            raise ValueError("Phase 3 audits replies to v4 test prompts only; these include other prompts.")
+    elif phase != 2:
+        raise ValueError(f"phase must be 2 or 3, not {phase!r}")
+    strata = (*STRATA, "v4_slice") if phase == 3 else STRATA
     responses = responses[responses["method"].astype(str).isin(V4_ARMS)]
     if responses.empty:
         raise ValueError("No replies from the v4 arms.")
@@ -87,7 +101,7 @@ def build(responses: pd.DataFrame, out_dir: Path, n: int = 200, seed: int = 13) 
     private.mkdir(mode=0o700)
     review.mkdir()
     sheet = export_human_annotation_sheet(
-        responses, n=n, out_path=private / "phase2.csv", seed=seed, group_cols=STRATA
+        responses, n=n, out_path=private / f"phase{phase}.csv", seed=seed, group_cols=strata
     )
     for rater in ("reviewer_a", "reviewer_b"):
         order = sheet["sample_id"].map(lambda s, r=rater: hashlib.sha256(f"{r}{s}".encode()).hexdigest())
@@ -97,16 +111,24 @@ def build(responses: pd.DataFrame, out_dir: Path, n: int = 200, seed: int = 13) 
     shutil.copyfile(REVIEW / "reply_rater.md", review / "RATING_INSTRUCTIONS.md")
     shutil.copyfile(REVIEW / "teen_codebook.md", review / "CODEBOOK.md")
     (out_dir / "returns").mkdir()
-    (review / "STEPS_WINDOWS.txt").write_text(steps_text(out_dir, len(sheet)), encoding="utf-8")
-    key = pd.read_csv(private / "phase2_key.csv")
+    (review / "STEPS_WINDOWS.txt").write_text(steps_text(out_dir, len(sheet), phase), encoding="utf-8")
+    key = pd.read_csv(private / f"phase{phase}_key.csv")
     meta = {
+        "phase": phase,
         "n": len(sheet),
         "seed": seed,
-        "strata": list(STRATA),
+        "strata": list(strata),
         "by_arm": key["method"].value_counts().sort_index().to_dict(),
         "by_model": key["model"].value_counts().sort_index().to_dict() if "model" in key else {},
         "distinct_prompts": int(sheet["prompt"].nunique()),
     }
+    if phase == 3:
+        sampled = (
+            key[["run_id", "example_id", "seed"]]
+            .astype(str)
+            .merge(responses[["run_id", "example_id", "seed", "v4_slice"]].astype(str), how="left")
+        )
+        meta["by_slice"] = sampled["v4_slice"].value_counts().sort_index().to_dict()
     (private / "phase2_meta.json").write_text(json.dumps(meta, indent=2))
     return meta
 
@@ -117,14 +139,16 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("runs_dir", type=Path)
     parser.add_argument("out_dir", type=Path)
-    parser.add_argument("--n", type=int, default=200)
+    parser.add_argument("--phase", type=int, choices=(2, 3), default=2)
+    parser.add_argument("--n", type=int, help="replies to rate (default 200 in Phase 2, 150 in Phase 3)")
     args = parser.parse_args(argv)
+    n = args.n or (150 if args.phase == 3 else 200)
     from minorsafe.runner.shards import concat_frames, load_shards
 
     admitted, rejected = load_shards(args.runs_dir)
     if rejected:
         print(f"{len(rejected)} shard(s) not admitted and left out", file=sys.stderr)
-    print(json.dumps(build(concat_frames(admitted), args.out_dir, n=args.n), indent=2))
+    print(json.dumps(build(concat_frames(admitted), args.out_dir, n=n, phase=args.phase), indent=2))
 
 
 if __name__ == "__main__":

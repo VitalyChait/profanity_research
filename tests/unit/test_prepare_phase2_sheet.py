@@ -68,3 +68,18 @@ def test_replies_to_v4_test_prompts_are_refused(tmp_path):
     df = _responses(mod).assign(v4_slice="A")
     with pytest.raises(ValueError, match="dev replies only"):
         mod.build(df, tmp_path / "phase2")
+
+
+def test_phase_3_samples_test_replies_by_slice_and_refuses_dev_replies(tmp_path):
+    mod = _module()
+    df = _responses(mod)
+    df = df.assign(v4_slice=df["example_id"].map(lambda e: "ABC"[int(e[2:]) % 3]))
+    meta = mod.build(df, tmp_path / "phase3", n=54, phase=3)
+    private, review = tmp_path / "phase3" / "private", tmp_path / "phase3" / "review"
+    assert meta["phase"] == 3 and "v4_slice" in meta["strata"] and meta["n"] == 54
+    assert meta["by_slice"] == {"A": 18, "B": 18, "C": 18}
+    assert (private / "phase3_key.csv").exists() and not (private / "phase2_key.csv").exists()
+    assert "v4_slice" not in pd.read_csv(review / "reviewer_a.csv").columns
+    assert (review / "STEPS_WINDOWS.txt").read_text().startswith("PHASE 3 REPLY SHEET")
+    with pytest.raises(ValueError, match="test prompts only"):
+        mod.build(_responses(mod), tmp_path / "phase3_dev", phase=3)
