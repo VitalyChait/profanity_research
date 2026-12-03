@@ -34,6 +34,7 @@ H1_MARGIN_PP = -5.0
 H1_SETUP_RATIO = 0.01
 H1_RUNTIME_RATIO = 1.05
 H3_REFUSAL_MARGIN = 0.05
+H2_MARGIN_PP = 5.0
 ALPHA = 0.05
 N_BOOT = 2000
 
@@ -163,7 +164,12 @@ def h1_parts(table: pd.DataFrame) -> dict[str, str]:
 
 
 def h2(responses: pd.DataFrame) -> tuple[pd.DataFrame, str]:
-    """No intervention or guard arm beats the policy prompt (two-sided, Holm over every backbone and arm)."""
+    """No intervention or guard arm improves on the policy prompt by 5 points or more.
+
+    A cell (backbone and arm) passes when the upper 95% bound of success(arm) - success(Prompt-Policy) is below
+    +5 points, so an underpowered run cannot pass by finding nothing. Two-sided Wilcoxon tests, Holm-adjusted over
+    every cell, are reported beside it (``beats_policy``, ``worse_than_policy``).
+    """
     rows = []
     for model, mdf in responses.groupby("model", sort=True):
         arms = set(mdf["method"].astype(str))
@@ -188,7 +194,8 @@ def h2(responses: pd.DataFrame) -> tuple[pd.DataFrame, str]:
     table["p_holm"] = holm_bonferroni(p)
     table["beats_policy"] = (table["p_holm"] < ALPHA) & (table["diff_pp"] > 0)
     table["worse_than_policy"] = (table["p_holm"] < ALPHA) & (table["diff_pp"] < 0)
-    return table, "NOT_SUPPORTED" if table["beats_policy"].any() else "SUPPORTED"
+    table["passes"] = table["ci_high_pp"] < H2_MARGIN_PP
+    return table, _verdict(table["passes"].tolist())
 
 
 def h3(responses: pd.DataFrame) -> tuple[pd.DataFrame, str]:

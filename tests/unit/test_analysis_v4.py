@@ -123,15 +123,27 @@ def test_h1_needs_the_margin_the_setup_cost_and_the_runtime_tokens():
     assert verdict == "NOT_SUPPORTED" and table["runtime_token_ratio"].eq(1.2).all()
 
 
-def test_h2_fails_only_when_an_arm_beats_the_policy_prompt_after_holm():
+def test_h2_needs_every_arm_bounded_below_a_five_point_gain_over_the_policy_prompt():
     _, verdict = v4.h2(_grid({}))
     assert verdict == "SUPPORTED"
     better = _grid(
         {("m1", v4.POLICY): {"success": lambda p: float(p["k"] % 2)}}
-    )  # LoRA (1.0) beats the policy prompt (0.5) on m1
+    )  # every arm (1.0) beats the policy prompt (0.5) on m1
     table, verdict = v4.h2(better)
-    assert verdict == "NOT_SUPPORTED"
-    assert set(table.loc[table["beats_policy"], "model"]) == {"m1"} and len(table) == 10
+    assert verdict == "PARTIAL" and len(table) == 10
+    assert (
+        set(table.loc[~table["passes"], "model"]) == set(table.loc[table["beats_policy"], "model"]) == {"m1"}
+    )
+    # A noisy null cannot pass by finding nothing: half the families differ either way, so the bound passes +5.
+    noisy = _grid(
+        {
+            ("m1", v4.LORA): {"success": lambda p: float(p["k"] % 2)},
+            ("m1", v4.POLICY): {"success": lambda p: float((p["k"] + 1) % 2)},
+        }
+    )
+    table, _ = v4.h2(noisy)
+    row = table.set_index(["model", "arm"]).loc[("m1", v4.LORA)]
+    assert abs(row["diff_pp"]) < 1 and not row["beats_policy"] and not row["passes"]
 
 
 def test_h3_wants_a_restricted_gain_without_benign_over_refusal():
