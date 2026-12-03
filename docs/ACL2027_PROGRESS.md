@@ -36,6 +36,25 @@ Keep this block current. The dated entries below it record each session, newest 
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
 
+## 3 December 2026, 02:30 EST, canary rerun launched on lab1 (`canary_v2`)
+
+Request: keep the lab running at all times, and ask the author for missing parts.
+
+- **What runs.** The four-backbone canary at the age-15 settings, on lab1 code `c6ee011`:
+  - prompts `teen_15`, `teen_concise_15` and the age-15 rewrite;
+  - judge rubric `judge_rubric_age15`;
+  - 24 dev prompts per backbone, 1,024 tokens, 8 arms.
+- **How.** It runs as consecutive pairs on GPUs 0 and 1 (Qwen2.5-1.5B with Llama-3.2-1B, then Qwen2.5-7B with Llama-3.1-8B) into `results/method_comparison_v4dev_canary_v2`. The launch used one synced detached run, so it resumes if relaunched:
+
+  ```bash
+  export REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 COMPARISON_GPUS=0,1 COMPARISON_COUNT=24 COMPARISON_TAG=canary_v2
+  COMPARISON_MODELS=qwen25_15b,llama32_1b,qwen25_7b,llama31_8b bash scripts/remote.sh --host lab1 run comparison_v4dev gpu_lab1 --detach
+  ```
+
+  The preflight found the frozen corpus (`4cc883e0…`).
+- **First attempt failed harmlessly.** A hand-written chain with `HF_HUB_OFFLINE=1` stopped in preflight, because offline mode could not resolve the pinned model revisions. Nothing reached the GPUs, and the chain files were removed.
+- **Prompt-Generic** joins as a ninth arm when `teen_generic` exists. A rerun of the same command then adds only that arm.
+
 ## 3 December 2026, 02:00 EST, age-15 arms, the dating rule, Slice C native at 58, canary rerun
 
 Author decisions, 3 December:
