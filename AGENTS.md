@@ -10,7 +10,7 @@ Read these before acting, in this order:
 3. `docs/IMPROVEMENTS.md`. Each fix, with its status and the test that verified it. Add an entry for every fix.
 4. `docs/RUNBOOK.md`. How to run stages and analyses on lab1 and lab2.
 
-Older documents are historical. Each carries a banner, or sits in `docs/archive/`. `docs/ROADMAP.md` is untouched until 2026-12-04 under the course-paper isolation rule.
+Older documents are historical. Each carries a banner, or sits in `docs/archive/`. On 3 December 2026 the author dismissed the 4 December course-paper milestone: the ACL paper is the only target, and `V0` alone protects the course paper.
 
 ## Rules
 
@@ -41,5 +41,5 @@ Older documents are historical. Each carries a banner, or sits in `docs/archive/
 
   Never resume completed v3 roots with `minorsafe run`.
 - **Commits.** One logical change per commit, with a test. Run the CPU suite first: `PYTHONPATH=src .venv/bin/pytest -q -m "not gpu"`. Push to `origin master` and `origin pub/acl2027`.
-- **Tooling.** Don't install or download tectonic; the author compiles PDFs on Overleaf. Don't overwrite `report/paper.md` or `report/main.tex`. Don't modify `report/comparison/` before 2026-12-04.
+- **Tooling.** Don't install or download tectonic; the author compiles PDFs on Overleaf. Don't overwrite `report/paper.md` or `report/main.tex`. `report/comparison/` holds the course paper's sources; the ACL paper lives in `report/acl2027/`.
 - **Honest reporting.** Numbers in the paper come from generated files only. State failures and limitations as they are.
