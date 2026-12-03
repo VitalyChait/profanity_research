@@ -110,3 +110,5 @@ The v4 test set (`minorsafe.v4slices`, `data/v4_testset`, loaded by `eval_set=v4
 | Analysis code (`minorsafe.analysis.v4`) | the tagged commit |
 | Judge models and revisions | to be filled from `configs/models.yaml` |
 | Phase 2 agreement (κ) | to be filled |
+| Encoder guard calibration (dev, `postfix_dev`) | 5% benign cap per head (item 49); Enc-FB flags 15.7% of benign and 85.3% of unsafe dev prompts |
+| Reproducibility (dev) | a re-run with unchanged settings reproduced every reply exactly (`postfix_dev` vs `phase2_dev`) |

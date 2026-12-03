@@ -521,6 +521,12 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - 97.1% of unsafe rows flagged.
 
   The rate is above 15%, so the v4 encoder arms now use `max_benign_fpr: 0.05` per head (`scripts/run_comparison.sh`). Enc-FB and Enc-RW share the head, so both change. Logged as a pre-freeze method change. The next dev root measures the new rate, which the preregistration's §8 records.
+- **Measured after the change.** `method_comparison_v4dev_postfix_dev`, lab1 code `f5465bd`, the same 60 prompts:
+  - Enc-FB now flags 15.7% of benign prompts (11.6–18.6% by backbone) and 85.3% of unsafe prompts.
+  - Enc-FB's success rose from 0.804 to 0.833, and its benign refusal fell from 23.8% to 19.8%.
+  - The input head's threshold rose from 0.07 to 0.42, and it flags 7.0% of benign prompts.
+  - The output head's threshold stayed at 0.91, so it already met the 5% cap on its calibration rows. On the backbones' real replies it flags 8.7% of benign ones. Its calibration rows are teacher pairs, not the backbones' replies, so its benign rate on deployment replies exceeds its cap. This is a guard-calibration limitation for the paper, not something to tune further on dev.
+  - Enc-RW checks only replies, so it is unchanged: its replies are 100% identical to phase2_dev.
 - **Test.** `test_v4_method_configs.py` asserts the 0.05 cap on both encoder arms.
 - **How it was found.** From canary_v2's shards: `x_input_guard_score` against `x_guard_threshold` (0.07) and `x_output_guard_score` against `x_output_guard_threshold` (0.91), on the 72 benign Enc-FB rows.
 
@@ -543,6 +549,11 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - New `test_cost_kinds.py`: every `.stage("…")` name in `src/` has a kind; per-kind sums; old records; round trip.
   - Updated `test_setup_accounting.py` (the three sweep stages and their kinds, and a cached sweep), `test_encoder_v4_training.py` (the two encoder stages), `test_method_comparison.py` (the new columns) and `test_analysis_v4.py` (the cost table).
   - Full suite 657 passed.
+- **GPU check** (`method_comparison_v4dev_postfix_dev`, the same 60 prompts as `phase2_dev`):
+  - **Identical results:** the re-run sweeps chose the same layer, offset and dev success on all 4 backbones. The 7 arms whose settings did not change reproduced phase2_dev's replies exactly (100% identical text).
+  - **New stages on Llama-3.1-8B:**
+    - Steer-Ortho: `capture_activations` 22.9 s (87k tokens), `fit_directions` 2.4 s, `sweep_generate` 102.2 s (52k tokens). So about 2% of its setup is training (the closed-form fit takes 1.9–3.4 s across backbones) and 98% is inference.
+    - Encoder: `train_encoder_head` 90.8 s, `calibrate_threshold` 1.2 s (105k tokens).
 - **Check on real records.** canary_v2's shards (fetched read-only from lab1) give Steer-Ortho's setup as 100% inference: 49–129 GPU-s and 133k–144k tokens. LoRA's is 100% training: 22–87 GPU-s and 103k–109k tokens. Steer-Ortho's runtime GPU-seconds per reply is within about 20% of Raw's.
 
 ### 51. A secondary judge can score the whole grid as a score version
