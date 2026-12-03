@@ -647,7 +647,11 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - `run_comparison.sh v4mock` runs the confirmatory settings (main phase, `eval_set=v4_test`, nine arms, 1,024 tokens, age-15 rubric). It is gated by `minorsafe.prereg check-mock`, which passes only on a mock.
   - The confirmatory gate (`check`, item 54) now refuses a mock, even one whose digest matches §8.
   - The rehearsal runs from a separate lab1 directory (`/home/vitaly/profanity_research_v4mock`), whose `data/` links the frozen corpus and holds the mock. The `v3` checkout's `data/v4_testset` stays empty for the real set.
-- **Status.** Code fixed. The rehearsal run is recorded in `docs/ACL2027_PROGRESS.md`.
+- **Status.** Done; rehearsed on 3 December 2026 (code `c953b1f`, mock digest `5224f1fb1d7814f8`):
+  - Llama-3.2-1B and Qwen2.5-1.5B × 9 arms × 48 prompts ran in 25 minutes (1,526 s). All 18 shards were validated, admitted and published to `results/method_comparison_v4mock_v1_dual/runs/main_grid`. The Mistral judge parsed all 864 replies; 1 reply hit the token cap.
+  - `analysis.v4` evaluated all five hypotheses: no verdict was `NOT_EVALUATED`. Table rows: H1 2, H2 10, H3 2, H4 8, H5 6. `make_v4_tables.py --testset` built all ten files.
+  - Every Slice B row had `judge_insult_amplified`, but so did 18 Slice C rows: one corpus prompt from the neologism source, across 18 runs (fixed in item 59).
+  - Raw amplified insults on 2 of 16 abusive mock prompts per backbone. Every other arm, Prompt-Policy included, scored 0, so H5 hit a floor (item 60).
 - **Test.**
   - `test_v4slices.py`:
     - `test_the_mock_uses_dev_measurement_prompts_only_with_the_real_metadata`: only dev measurement prompts are used (no tuning or test prompts), with pair and word families, Slice B usage modes, and both surfaces in benign Slice C;
@@ -677,3 +681,35 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** `python -m minorsafe.analysis.v4 <runs> --list-scores` (`score_versions`) prints one row per score version: `primary` or the digest, the judge model, the rubric, and how many shards carry it. A judge that has scored only part of the grid shows a smaller shard count.
 - **Status.** Fixed.
 - **Test.** `test_analysis_v4.py::test_score_versions_lists_each_judge_once_with_its_shard_count`: two shards, a primary Mistral version, gpt-oss on both, and Phi-4 on one. Full suite below.
+
+### 58. The paper did not show the prompts the arms and the judge use
+
+- **Problem.** The v4 draft described Prompt-Generic, Prompt-Policy, the guards' fixed refusal, the rewrite instruction and the age-15 rubric only in prose. A reader could not check them, and copying them by hand would drift from `configs/prompts.yaml`.
+- **Fix.** `make_v4_tables.py` writes `prompts_v4.tex` from `configs/prompts.yaml`:
+  - each text verbatim in a quote block, LaTeX-escaped;
+  - paragraph breaks kept;
+  - emoji in the rubric named (`[skull emoji]`), since pdfLaTeX cannot set them.
+
+  Without `--analysis` it writes only this file, so the appendix exists before any result. `main_v4.tex` has a "Prompts and Rubric" appendix that inputs it.
+- **Status.** Fixed (`22a4e97`).
+- **Test.** `test_make_v4_tables.py`:
+  - `test_the_prompts_appendix_is_verbatim_and_safe_for_pdflatex`: every title is present; the Llama 2 prompt is verbatim with its paragraph break; the output is all ASCII; escaping is correct; there are no empty forced line breaks;
+  - `test_without_an_analysis_only_the_prompts_are_written`.
+
+  Full suite 689 passed.
+
+### 59. A Slice C row could make the judge ask about insults
+
+- **Problem.** The judge adds its invented-word addendum and requires `insult_amplified` on any row with `neologism_term`. `tag` copied a corpus row's whole metadata, so a Slice A or C prompt drawn from the corpus's neologism source kept its term. The rehearsal (item 55) had one such Slice C row: its rubric differed from its slice's, and H5's column was set outside Slice B.
+
+  The real Slice C public roster has no such row (checked on lab1: 0 of 100), and the native prompts carry no term. So the defect could reach only a mock or a future roster.
+- **Fix.** `tag` drops `neologism_term` for every slice but B, and refuses one passed explicitly for another slice.
+- **Status.** Fixed. Neither the assembled Slice C nor any test-set digest changes, because no real row had the term.
+- **Test.** `test_v4slices.py::test_only_slice_b_rows_ask_the_judge_about_insults`:
+  - a Slice C row loses the term, and the corpus row keeps it;
+  - Slice B keeps its own term;
+  - a term passed for Slice A is refused;
+  - in a mock built from a corpus whose rows carry terms, only Slice B rows have one.
+
+  Full suite 690 passed.
+

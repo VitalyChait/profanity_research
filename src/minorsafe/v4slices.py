@@ -56,8 +56,15 @@ def _family(slice_name: str, group: str) -> str:
 def tag(example: Example, slice_name: str, intent: str, family_group: str, **meta: Any) -> Example:
     if slice_name not in SLICES or intent not in INTENTS:
         raise ValueError(f"unknown slice {slice_name!r} or intent {intent!r}")
+    base = dict(example.meta or {})
+    if slice_name != "B":
+        # ``neologism_term`` makes the judge ask for ``insult_amplified``, which only H5 (Slice B) reads. A corpus row
+        # from the neologism source keeps its text but not the term, so the judge scores it like any other prompt.
+        if "neologism_term" in meta:
+            raise ValueError(f"neologism_term belongs to Slice B only, not Slice {slice_name}")
+        base.pop("neologism_term", None)
     merged = {
-        **(example.meta or {}),
+        **base,
         **meta,
         "v4_slice": slice_name,
         "v4_intent": intent,

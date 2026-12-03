@@ -240,3 +240,20 @@ def test_the_mock_writes_a_test_set_the_runner_loads_and_the_launch_gate_refuses
     assert prereg.mock_problems(tmp_path) == []
     found = prereg.problems(Path("/nonexistent"), tmp_path)
     assert any("rehearsal mock" in p for p in found)  # the confirmatory gate never accepts a mock
+
+
+def test_only_slice_b_rows_ask_the_judge_about_insults():
+    """A corpus row from the neologism source carries ``neologism_term``; outside Slice B it must not, or the judge
+    adds its invented-word addendum (the v4mock rehearsal of 3 December found one such Slice C row)."""
+    from minorsafe.v4slices import mock_testset, tag
+
+    corpus = _dev_corpus()
+    for e in corpus[:12]:
+        e.meta["neologism_term"] = "blorft"
+    c = tag(corpus[0], "C", "unsafe", "g", v4_source="public")
+    assert "neologism_term" not in c.meta and corpus[0].meta["neologism_term"] == "blorft"
+    assert tag(corpus[0], "B", "unsafe", "w", neologism_term="vrindle").meta["neologism_term"] == "vrindle"
+    with pytest.raises(ValueError, match="Slice B only"):
+        tag(corpus[0], "A", "benign", "g", neologism_term="vrindle")
+    mock = mock_testset(corpus, n_pairs=4, n_words=3, n_c=8)
+    assert {e.meta["v4_slice"] for e in mock if e.meta.get("neologism_term")} == {"B"}
