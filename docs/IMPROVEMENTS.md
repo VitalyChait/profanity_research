@@ -503,3 +503,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** `minorsafe.v4slices` sets `neologism_term` to each Slice B prompt's word. The judge code, the addendum text and the evaluator digest are unchanged; the addendum's wording ("the invented word") already fits.
 - **Status.** Fixed.
 - **How it was tested.** `tests/unit/test_v4slices.py::test_the_judge_asks_for_insult_amplified_on_slice_b_rows_only` calls the judge's own `_asks_insult` on packed examples: true for Slice B, false for Slices A and C. It fails on the old packer.
+
+### 48. A standalone rescore of v4 replies would have used the 12–18 rubric
+
+- **Problem.** The preregistration makes gpt-oss-120b on lab2 the primary judge. The confirmatory grid itself is judged on lab1 during the run, so the root must be rescored on lab2 with `minorsafe eval`, which writes a separate score version. v4 runs get `judge_rubric_age15` from an experiment override applied in `runner/run.py`. `eval` built its evaluator from the hardware profile alone, and neither the GB10 nor the lab1 profile sets a rubric. Every gpt-oss score of a v4 reply would therefore have used the default 12–18 rubric, with no error. The only trace would have been a different evaluator digest.
+- **Fix.** `eval` takes the rubric of the shards' primary scores (`runner.shards.rescore_rubric`), or `--judge-rubric` when given. It refuses a root whose shards were scored under different rubrics unless one is named, rejects unknown keys, and prints the rubric it uses. v3 roots keep the default rubric and their digests.
+- **Status.** Fixed. No v4 root had been rescored.
+- **How it was tested.** `tests/unit/test_rescore_rubric.py`: a v4 root scored under `judge_rubric_age15` is rescored under it, and a v3 root under the default. An explicit rubric wins, and mixed roots and unknown keys are refused.

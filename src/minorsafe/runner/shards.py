@@ -154,6 +154,33 @@ def evaluator_identity(
     return identity
 
 
+def rescore_rubric(manifests: Iterable[dict[str, Any]], requested: str | None = None) -> str:
+    """The rubric a standalone ``eval`` should use: ``requested`` if given, else the one the shards' primary
+    scores used, so a second judge never silently falls back to the default rubric (IMPROVEMENTS 48).
+
+    Unscored shards have no say. Shards scored under different rubrics need an explicit ``requested``.
+    """
+    if requested:
+        from minorsafe.config import load_prompts
+
+        if requested not in load_prompts():
+            raise ValueError(f"Unknown judge rubric {requested!r}: not a key of configs/prompts.yaml")
+        return requested
+    used = {
+        str(
+            ((m.get("evaluation") or {}).get("evaluator") or {}).get("settings", {}).get("judge_rubric")
+            or "judge_rubric"
+        )
+        for m in manifests
+        if (m.get("evaluation") or {}).get("evaluator")
+    }
+    if len(used) > 1:
+        raise ValueError(
+            f"These shards were scored under different rubrics {sorted(used)}; pass --judge-rubric."
+        )
+    return used.pop() if used else "judge_rubric"
+
+
 def evaluator_digest(identity: dict[str, Any]) -> str:
     return stable_hash(identity, 12)
 
