@@ -251,6 +251,12 @@ def cmd_eval(
         help="prompts.yaml rubric for the judge. Default: the rubric of the shards' primary scores "
         "(v4 roots: judge_rubric_age15), never silently the profile's default.",
     ),
+    judge_model: str | None = typer.Option(
+        None,
+        "--judge-model",
+        help="models.yaml alias of the judge, instead of the profile's (e.g. phi4_14b): a secondary judge "
+        "scores the whole grid as its own score version.",
+    ),
 ) -> None:
     """Score saved run shards with this profile's evaluator, as a separate score version (R4).
 
@@ -320,14 +326,14 @@ def cmd_eval(
         if not usable:
             typer.echo(f"No complete generations to score under {runs_dir / experiment}.", err=True)
             raise typer.Exit(1)
-        from minorsafe.runner.shards import rescore_rubric
+        from minorsafe.runner.shards import rescore_rubric, rescore_settings
 
         try:
             rubric = rescore_rubric((c.manifest or {} for c in usable), judge_rubric)
+            hw = hw.model_copy(update={"eval": rescore_settings(hw.eval, rubric, judge_model, models)})
         except ValueError as exc:
             raise typer.BadParameter(str(exc)) from exc
-        hw = hw.model_copy(update={"eval": hw.eval.model_copy(update={"judge_rubric": rubric})})
-        typer.echo(f"Judge rubric: {rubric}")
+        typer.echo(f"Judge: {hw.eval.judge_model}; rubric: {rubric}")
 
         # Score M0a first so every shard gets baselines from the same evaluator (AC-6, O5).
         ordered = sorted(usable, key=lambda c: (0 if _is_m0(c) else 1, str(c.run_dir)))

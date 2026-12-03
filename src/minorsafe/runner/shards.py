@@ -181,6 +181,21 @@ def rescore_rubric(manifests: Iterable[dict[str, Any]], requested: str | None = 
     return used.pop() if used else "judge_rubric"
 
 
+def rescore_settings(settings: Any, rubric: str, judge_model: str | None, models: dict[str, Any]) -> Any:
+    """The profile's eval settings for a standalone ``eval``, with the rubric and, if given, another judge.
+
+    ``judge_model`` (a models.yaml alias) lets a secondary judge score a whole grid as its own score version, so
+    the hypotheses can be recomputed under it (preregistration section 6). The judge is part of the evaluator
+    identity, so each judge gets its own digest and never overwrites another judge's scores.
+    """
+    update: dict[str, Any] = {"judge_rubric": rubric}
+    if judge_model:
+        if judge_model not in models:
+            raise ValueError(f"Unknown judge model {judge_model!r}: not an alias in configs/models.yaml")
+        update["judge_model"] = judge_model
+    return settings.model_copy(update=update)
+
+
 def evaluator_digest(identity: dict[str, Any]) -> str:
     return stable_hash(identity, 12)
 

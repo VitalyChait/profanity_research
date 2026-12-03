@@ -544,3 +544,20 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - Updated `test_setup_accounting.py` (the three sweep stages and their kinds, and a cached sweep), `test_encoder_v4_training.py` (the two encoder stages), `test_method_comparison.py` (the new columns) and `test_analysis_v4.py` (the cost table).
   - Full suite 657 passed.
 - **Check on real records.** canary_v2's shards (fetched read-only from lab1) give Steer-Ortho's setup as 100% inference: 49–129 GPU-s and 133k–144k tokens. LoRA's is 100% training: 22–87 GPU-s and 103k–109k tokens. Steer-Ortho's runtime GPU-seconds per reply is within about 20% of Raw's.
+
+### 51. A secondary judge can score the whole grid as a score version
+
+- **Problem.** The preregistration (§6) promises H1–H5 recomputed under each secondary judge. A standalone `minorsafe eval` always used the profile's judge, though: Mistral on lab1, gpt-oss on lab2. `judge crosscheck` writes only an agreement CSV, which `analysis.v4 --scores` cannot read. Phi-4 therefore had no way to produce scores the hypotheses could use.
+- **Fix.**
+  - `minorsafe eval --judge-model <alias>` replaces the profile's judge (`runner.shards.rescore_settings`) and refuses unknown aliases.
+  - The judge is part of the evaluator identity, so its scores go to their own score version (`scores/<digest>.parquet`) and never overwrite another judge's.
+  - Example: `minorsafe eval -e main_grid --runs <root>/runs --hardware gpu_lab1 --judge-model phi4_14b`, then `python -m minorsafe.analysis.v4 … --scores <Phi-4 digest>`.
+  - The command echoes the judge and rubric it uses.
+- **Status.** Fixed.
+- **Test.** `test_rescore_rubric.py::test_a_secondary_judge_scores_as_its_own_version`:
+  - the lab1 profile with `phi4_14b` keeps the age-15 rubric;
+  - the result has a different evaluator digest from Mistral's;
+  - the profile itself is unchanged;
+  - a typo is refused.
+
+  Full suite 658 passed.
