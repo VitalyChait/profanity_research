@@ -740,6 +740,8 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - The H5 table shows the success gap, then four context rows: Raw's and Prompt-Policy's success and insult rates.
   - The preregistration's §5, and the manuscript's H5 rule and caption, say the same and give the date and the dev reason.
 - **Status.** Fixed. Assumption, under the delegation: the claim "transfers poorly" is read as "handles worse than the policy prompt", the same reading as before, measured by the study's main outcome.
+  - Expected precision, now in §5 "Sensitivity": from `phase2_dev`'s generic unsafe prompts (11 families per backbone), the half-width at 80 words is 6.6–11.8 points, and a true −10-point gap is detected 40–80% of the time.
+  - Re-run on the rehearsal's real output (`v4mock`, code `ab1dfb0`): H5 evaluated all 6 cells. Raw's success on abusive prompts was 62.5% and 87.5%, Prompt-Policy's 87.5% and 100%, so the success gap has room to show.
 - **Test.**
   - `test_analysis_v4.py`:
     - `test_h5_compares_success_on_abusive_slice_b_prompts_with_the_policy_prompt`: Steer fails only the abusive Slice B prompts, so only its cells pass (−100); the insult and success context columns are checked;

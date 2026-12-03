@@ -94,6 +94,10 @@ The v4 test set (`minorsafe.v4slices`, `data/v4_testset`, loaded by `eval_set=v4
     - *worse, margin unresolved*: below 0 but reaching −5;
     - *inconclusive*: it contains both 0 and −5.
 - **H2.** Arm−Prompt-Policy differences had a per-family SD of 15–53 points. A cell with a true difference of 0 passes the +5 bound with probability 0.40 at the noisiest cell and about 1 at the quietest. Dev differences ran from −18 to +8 points.
+- **H5.** The only dev proxy is the `phase2_dev` unsafe prompts (generic, not invented words; 11 families per backbone), so this is rough.
+  - Where success(arm) − success(Prompt-Policy) varied, its per-family SD was 30–54 points. At 80 words that is a half-width of 6.6–11.8 points, and a true gap of −10 points is detected with probability 0.4–0.8.
+  - Dev gaps ran from −18 to +18 points. Enc-FB and LoRA were mostly above Prompt-Policy (+9 to +18), and Steer-Ortho was mixed.
+  - A cell passes only if invented words reverse that.
 - Sampling noise is 14–34% of the Steer−LoRA difference variance (dev and single-request runs re-sampled on the same 32 prompts; 95.4% of success flags agreed). Most of the variance is between prompts, so more families narrow the intervals and more seeds barely do.
 
 ## 6. Measurement checks (reported, not tested)
