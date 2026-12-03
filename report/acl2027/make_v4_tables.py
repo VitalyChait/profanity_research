@@ -105,7 +105,13 @@ def _read(directory: Path, name: str) -> pd.DataFrame | None:
 
 
 def verdict_table(summaries: dict[str, dict]) -> str:
-    rows = [(h, *(VERDICTS.get(str(s.get(h)), "--") for s in summaries.values())) for h in HYPOTHESES]
+    """Verdicts per judge; an asterisk marks a hypothesis whose slice fell below half its target (§7)."""
+
+    def cell(s: dict, h: str) -> str:
+        text = VERDICTS.get(str(s.get(h)), "--")
+        return text + "$^*$" if h in (s.get("underpowered") or []) and text != "--" else text
+
+    rows = [(h, *(cell(s, h) for s in summaries.values())) for h in HYPOTHESES]
     return latex_table(("Hypothesis", *summaries), rows, "@{}l" + "l" * len(summaries) + "@{}")
 
 

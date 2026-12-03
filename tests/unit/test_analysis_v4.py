@@ -324,3 +324,13 @@ def test_score_versions_lists_each_judge_once_with_its_shard_count(tmp_path, cap
     assert set(table["judge_rubric"]) == {"judge_rubric_age15"}
     v4.main([str(tmp_path / "main_grid"), "--list-scores"])
     assert "gpt_oss_120b" in capsys.readouterr().out
+
+
+def test_a_slice_below_half_its_target_marks_its_hypothesis_underpowered():
+    grid = _grid({})
+    sizes = v4.slice_sizes(grid)
+    assert sizes == {"A": 2 * N, "B": 2 * N, "C": 3 * N}  # N = 30: pairs, words, and three Slice C prompts each
+    assert v4.underpowered(sizes) == ["H3", "H5"]  # A 60 < 90, B 60 < 80; C 90 >= 79
+    assert v4.underpowered({"A": 90, "B": 80, "C": 79}) == []  # the minimum itself is enough
+    assert v4.underpowered({"A": 89, "B": 160, "C": 158}) == ["H3"]
+    assert v4.underpowered({}) == [] and v4.slice_sizes(grid.drop(columns="v4_slice")) == {}

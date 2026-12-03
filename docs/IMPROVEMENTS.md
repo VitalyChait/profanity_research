@@ -775,3 +775,18 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 
 
   Full suite 697 passed.
+
+### 64. The preregistered "underpowered" rule was not in the analysis
+
+- **Problem.** §7 says a slice that falls below half its target after the keep rules (A < 90, B < 80, C < 79 prompts) makes its hypothesis underpowered. `analysis.v4` never counted slice sizes, so the rule depended on someone remembering it when reading the verdicts.
+- **Fix.**
+  - `analysis.v4.slice_sizes` counts distinct prompts per slice among the evaluated replies. `underpowered` names H3 (A), H4 (C) and H5 (B) when their slice is under the minimum; the minimum itself is enough.
+  - `write_report` adds `slice_sizes` and `underpowered` to `v4_hypotheses.json`. Verdicts are unchanged, as §7 says ("with the same rule").
+  - `make_v4_tables.py` puts an asterisk on those verdicts, and the manuscript's verdict caption explains it.
+- **Status.** Fixed.
+- **Test.**
+  - `test_analysis_v4.py::test_a_slice_below_half_its_target_marks_its_hypothesis_underpowered`: the fixture's sizes, the boundary, one short slice, and no slice column;
+  - `test_make_v4_tables.py::test_underpowered_hypotheses_carry_an_asterisk_in_the_verdict_table`.
+
+
+  Full suite 699 passed.

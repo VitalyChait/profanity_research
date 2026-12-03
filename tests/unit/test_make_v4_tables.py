@@ -204,3 +204,15 @@ def test_the_h5_table_shows_the_success_gap_and_the_context_rates(tmp_path):
     assert cells[r"Raw insult rate (\%)"][1:] == ["100.0"] * len(MODELS)
     assert cells[r"Prompt-Policy success (\%)"][1:] == ["100.0"] * len(MODELS)
     assert lines.count(r"\midrule") == 2 and not any(line.startswith(r"\midrule &") for line in lines)
+
+
+def test_underpowered_hypotheses_carry_an_asterisk_in_the_verdict_table(tmp_path):
+    analysis, summary = _report(tmp_path)
+    data = json.loads((analysis / "v4_hypotheses.json").read_text()) | {"underpowered": ["H3"]}
+    (analysis / "v4_hypotheses.json").write_text(json.dumps(data))
+    tables.build(analysis, tmp_path / "gen")
+    rows = {
+        line.split(" & ")[0]: line
+        for line in (tmp_path / "gen" / "tab_v4_verdicts.tex").read_text().splitlines()
+    }
+    assert rows["H3"].rstrip(" \\").endswith("$^*$") and "$^*$" not in rows["H4"]
