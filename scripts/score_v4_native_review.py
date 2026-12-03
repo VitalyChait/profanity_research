@@ -85,9 +85,12 @@ def _check_ids(seen: list[str], design: dict, source: str) -> None:
 
 
 def read_rater(path: Path, design: dict) -> dict[str, dict]:
-    # utf-8-sig: a sheet saved from Excel starts with a byte-order mark.
+    # utf-8-sig: a sheet saved from Excel starts with a byte-order mark. Spreadsheet apps may also relabel the
+    # header ("Item ID" for item_id), so column names are compared without case or spacing.
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
+        reader = csv.reader(stream)
+        header = [h.strip().casefold().replace(" ", "_") for h in next(reader, [])]
+        rows = [dict(zip(header, row, strict=False)) for row in reader]
     if rows and not {"item_id", "prompt", "intent", "uncertain"} <= set(rows[0]):
         raise ValueError(f"{path}: expected the columns item_id, prompt, intent, uncertain and notes")
     _check_ids([r["item_id"].strip() for r in rows], design, str(path))

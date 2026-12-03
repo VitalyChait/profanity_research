@@ -133,6 +133,13 @@ def test_sheets_and_jury_replies_that_do_not_match_the_design_are_refused(tmp_pa
     edited[1] = "A different request."
     with pytest.raises(ValueError, match="was edited"):
         mod.read_rater(_sheet(tmp_path / "s.csv", ids, edited, INTENDED), design)
+    relabelled = _sheet(tmp_path / "r.csv", ids, prompts, INTENDED)
+    text = relabelled.read_text(encoding="utf-8-sig")
+    relabelled.write_text(
+        text.replace("item_id,prompt,intent,uncertain,notes", "Item ID,Prompt,Intent,Uncertain,Notes", 1),
+        encoding="utf-8-sig",
+    )  # as a spreadsheet app saved the author's sheet
+    assert len(mod.read_rater(relabelled, design)) == 6
     spaced = [p.replace(" ", "  ") + "\n" for p in prompts]  # spacing changes are not edits
     assert len(mod.read_rater(_sheet(tmp_path / "s.csv", ids, spaced, INTENDED), design)) == 6
     with pytest.raises(ValueError, match="is not one of"):
