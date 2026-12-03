@@ -39,8 +39,8 @@ def test_the_v4dev_stage_runs_the_reference_arms_on_dev_prompts_at_1024_tokens()
     command, stderr = _v4dev_command()
     assert "method_comparison_v4dev_v1" in command and " pilot gpu_lab1 " in command
     assert "max_new_tokens=1024" in command and "max_examples=12" in command
-    # Prompt-Generic waits for the author's blind prompt; the other eight arms run.
-    assert "Prompt-Generic skipped" in stderr and command.count("method:") == 8
+    # All nine arms run; Prompt-Generic uses Llama 2's published default prompt (author's choice, 3 December 2026).
+    assert "Prompt-Generic skipped" not in stderr and command.count("method:") == 9
     test_cmd = _v4dev_command_stage("test")
     assert "max_new_tokens=256" in test_cmd  # v3 stages unchanged
 
@@ -74,6 +74,7 @@ def test_the_v4dev_arms_expand_with_the_v4_settings():
     specs = {s.label: s for s in expand_experiment_grid(exp, load_hardware("gpu_lab1"), load_models())}
     assert list(specs) == [
         "raw",
+        "prompt_generic",
         "prompt_policy",
         "prompt_concise",
         "prompt_enc_fb",
@@ -91,6 +92,7 @@ def test_the_v4dev_arms_expand_with_the_v4_settings():
         assert specs[label].method_spec.params["system_prompt_key"] == "teen_15"
         assert "system_prompt_sha" in specs[label].identity
     assert specs["prompt_concise"].method_spec.params["system_prompt_key"] == "teen_concise_15"
+    assert specs["prompt_generic"].method_spec.params["system_prompt_key"] == "teen_generic"
     rw = specs["prompt_enc_rw"]
     assert rw.method_spec.params["rewrite_template_key"] == "llm_rewrite_user_template_age15"
     assert (
