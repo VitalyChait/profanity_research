@@ -487,16 +487,21 @@ def train_encoder_guard(
             del opt, scheduler, scaler, trainable  # fp32 Adam state is 2x the weights; free before eval
             model.eval()
             model = cast_for_deployment(model, quant, device)
+            st.extra["train_batches_per_epoch"] = n_batches
+
+        # Scoring the dev rows is forward-only, so it is billed as setup inference, not training.
+        n_calib_rows = sum(len(calib_rows.head(name)) for name in GUARD_HEADS)
+        with rep.stage("calibrate_threshold", examples=n_calib_rows) as cal:
             threshold_stats = {}
             for name in GUARD_HEADS:
                 thresholds[name], n_tok, threshold_stats[name] = _calibrate(
                     model, tok, calib_rows, name, device, max_benign_fpr
                 )
-                st.tokens += n_tok
-            st.extra["thresholds"] = dict(thresholds)
-            if max_benign_fpr is not None:
-                st.extra["threshold_dev_stats"] = threshold_stats
-            st.extra["train_batches_per_epoch"] = n_batches
+                cal.tokens += n_tok
+        # Kept on the training stage, where the existing readers look for them.
+        st.extra["thresholds"] = dict(thresholds)
+        if max_benign_fpr is not None:
+            st.extra["threshold_dev_stats"] = threshold_stats
 
         ckpt_dir.mkdir(parents=True, exist_ok=True)
         model.save_pretrained(ckpt_dir)

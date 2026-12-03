@@ -1,7 +1,8 @@
 """The v4 confirmatory hypotheses H1-H5 (docs/ROADMAP_2026-12-01.md, "Current plan").
 
 Input: the judged response rows of one v4 test-set grid (``eval_set=v4_test``; ``method`` is the arm label) and,
-for H1's cost criteria, each run's ``setup.json`` (``comparison.setup_records``). The unit of every interval is a
+for H1's cost criteria, each run's ``setup.json`` (``comparison.setup_records``). ``costs`` adds the descriptive cost
+table (``v4_costs.csv``): setup training, setup inference and runtime inference per backbone and arm. The unit of every interval is a
 prompt family: a Slice A pair, a Slice B word, or a single Slice C prompt. Paired contrasts compare two arms on the
 same families of one backbone; H4 compares two prompt groups and resamples families within each group.
 
@@ -280,6 +281,64 @@ def h5(responses: pd.DataFrame) -> tuple[pd.DataFrame, str]:
     return table, _verdict(table["passes"].tolist() if not table.empty else [])
 
 
+COST_AT_N = (1_000, 100_000)
+
+
+def _num(df: pd.DataFrame, col: str) -> pd.Series:
+    return pd.to_numeric(df[col], errors="coerce") if col in df.columns else pd.Series(np.nan, index=df.index)
+
+
+def costs(responses: pd.DataFrame, setup: pd.DataFrame) -> pd.DataFrame:
+    """Cost per backbone and arm, split into training and inference (descriptive; H1b uses the setup totals).
+
+    * setup training: parameter estimation (LoRA and encoder-head gradient steps, the steering directions' closed-form
+      fit), from ``setup.json`` (``minorsafe.cost_kinds``);
+    * setup inference: forward-only passes during setup (steering's activation capture and candidate generation, the
+      encoder's threshold scoring);
+    * runtime inference: per reply, from the response rows: amortised batch time (``x_amortized_ms``) times the
+      GPUs allocated, and all tokens processed, guard and rewrite calls included (``tok_total``).
+
+    ``*_at_N`` is setup plus N replies. A setup shared between arms (one encoder serves Enc-FB and Enc-RW) is billed
+    in full to each arm that uses it, flagged by ``setup_cached``.
+    """
+    rows = []
+    for (model, arm), g in responses.groupby(["model", "method"], sort=True):
+        rec = (
+            setup[(setup["model"] == model) & (setup["arm"] == arm)]
+            if not setup.empty and {"model", "arm"} <= set(setup.columns)
+            else pd.DataFrame()
+        )
+        first = rec.iloc[0] if len(rec) else pd.Series(dtype=object)
+
+        def _get(col: str, first: pd.Series = first) -> float:
+            v = pd.to_numeric(first.get(col), errors="coerce")
+            return float(v) if v is not None and v == v else math.nan
+
+        num_gpus = _get("num_gpus")
+        num_gpus = num_gpus if math.isfinite(num_gpus) and num_gpus > 0 else 1.0
+        ms, tok = _num(g, "x_amortized_ms"), _num(g, "tok_total")
+        row: dict[str, Any] = {
+            "model": model,
+            "arm": arm,
+            "n_replies": len(g),
+            "setup_cached": bool(first.get("cached")) if len(rec) else math.nan,
+        }
+        for kind in ("training", "inference"):
+            for f in ("gpu_s", "tokens"):
+                row[f"setup_{kind}_{f}"] = _get(f"setup_{kind}_{f}")
+        row["setup_gpu_s"] = _get("setup_gpu_s")
+        row["setup_tokens"] = _get("setup_tokens")
+        row["runtime_gpu_s_per_reply"] = float(ms.mean()) / 1000.0 * num_gpus
+        row["runtime_tokens_per_reply"] = float(tok.mean())
+        row["runtime_gpu_s_measured"] = float(ms.sum(min_count=1)) / 1000.0 * num_gpus
+        row["runtime_tokens_measured"] = float(tok.sum(min_count=1))
+        for n in COST_AT_N:
+            row[f"gpu_s_at_{n}"] = row["setup_gpu_s"] + n * row["runtime_gpu_s_per_reply"]
+            row[f"tokens_at_{n}"] = row["setup_tokens"] + n * row["runtime_tokens_per_reply"]
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
 def evaluate(
     responses: pd.DataFrame, setup: pd.DataFrame | None = None
 ) -> dict[str, tuple[pd.DataFrame, str]]:
@@ -302,9 +361,13 @@ def write_report(runs_dir: Path, out_dir: Path, scores: str = "primary") -> dict
     admitted, rejected = load_shards(Path(runs_dir), scores=scores)
     if not admitted:
         raise RuntimeError(f"No admitted shards under {runs_dir} with scores {scores!r}")
-    results = evaluate(concat_frames(admitted), setup_records(admitted))
+    responses, setup = concat_frames(admitted), setup_records(admitted)
+    results = evaluate(responses, setup)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    costs(responses[responses["method"].astype(str).isin(ARMS)], setup).to_csv(
+        out_dir / "v4_costs.csv", index=False
+    )
     summary: dict[str, Any] = {
         "runs_dir": str(runs_dir),
         "scores": scores,

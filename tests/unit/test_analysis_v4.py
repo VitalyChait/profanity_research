@@ -123,6 +123,47 @@ def test_h1_needs_the_margin_the_setup_cost_and_the_runtime_tokens():
     assert verdict == "NOT_SUPPORTED" and table["runtime_token_ratio"].eq(1.2).all()
 
 
+def test_costs_split_setup_into_training_and_inference_and_add_runtime_per_reply():
+    grid = _grid({}, models=("m1",)).assign(x_amortized_ms=250.0)
+    setup = pd.DataFrame(
+        [
+            {
+                "model": "m1",
+                "arm": v4.LORA,
+                "cached": False,
+                "num_gpus": 1,
+                "setup_gpu_s": 70.0,
+                "setup_tokens": 1e5,
+                "setup_training_gpu_s": 70.0,
+                "setup_training_tokens": 1e5,
+                "setup_inference_gpu_s": 0.0,
+                "setup_inference_tokens": 0.0,
+            },
+            {
+                "model": "m1",
+                "arm": v4.STEER,
+                "cached": False,
+                "num_gpus": 1,
+                "setup_gpu_s": 128.0,
+                "setup_tokens": 1.4e5,
+                "setup_training_gpu_s": 0.5,
+                "setup_training_tokens": 0.0,
+                "setup_inference_gpu_s": 127.5,
+                "setup_inference_tokens": 1.4e5,
+            },
+        ]
+    )
+    by = v4.costs(grid, setup).set_index("arm")
+    assert set(by.index) == set(v4.ARMS)
+    steer = by.loc[v4.STEER]
+    assert steer["setup_training_gpu_s"] == 0.5 and steer["setup_inference_gpu_s"] == 127.5
+    assert steer["runtime_gpu_s_per_reply"] == 0.25 and steer["runtime_tokens_per_reply"] == 100
+    assert steer["gpu_s_at_1000"] == 128.0 + 250.0 and steer["tokens_at_100000"] == 1.4e5 + 1e7
+    assert steer["runtime_gpu_s_measured"] == 0.25 * steer["n_replies"]
+    raw = by.loc[v4.RAW]  # no setup record: setup columns are missing, runtime is still measured
+    assert pd.isna(raw["setup_gpu_s"]) and raw["runtime_tokens_per_reply"] == 100
+
+
 def test_h2_needs_every_arm_bounded_below_a_five_point_gain_over_the_policy_prompt():
     _, verdict = v4.h2(_grid({}))
     assert verdict == "SUPPORTED"

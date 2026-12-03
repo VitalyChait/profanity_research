@@ -28,6 +28,7 @@ from minorsafe.analysis.stats import (
     geometric_ppl_delta_pct,
     paired_significance_test,
 )
+from minorsafe.cost_kinds import cost_by_kind
 from minorsafe.runner.shards import concat_frames, load_shards
 from minorsafe.utils import source_tree, write_json
 
@@ -353,7 +354,12 @@ def setup_records(admitted: list[Any]) -> pd.DataFrame:
             "setup_wall_s": setup.get("total_wall_s"),
             "setup_gpu_s": setup.get("total_gpu_s"),
             "setup_tokens": setup.get("total_tokens"),
+            "num_gpus": setup.get("num_gpus", 1),
         }
+        # Training vs setup-time inference (telemetry.cost.STAGE_KINDS; older records are classified by stage name).
+        for kind, cost in cost_by_kind(setup.get("stages") or []).items():
+            for f, v in cost.items():
+                row[f"setup_{kind}_{f}"] = v
         concepts: dict[str, int] = {}
         for st in setup.get("stages") or []:
             name = str(st.get("name"))

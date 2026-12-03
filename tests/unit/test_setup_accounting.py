@@ -81,7 +81,11 @@ def test_steering_setup_reuses_the_directions_tested_by_the_dev_sweep(
     method.teardown()
 
     *candidates, deployed_hook = tested_directions
-    (sweep,) = rep.stages
+    capture, fit, sweep = rep.stages
+    assert [s.name for s in rep.stages] == ["capture_activations", "fit_directions", "sweep_generate"]
+    assert [s.kind for s in rep.stages] == ["inference", "training", "inference"]
+    assert capture.tokens > 0 and fit.tokens == 0 and fit.examples == len(candidates)
+    assert sweep.extra["n_generations"] == sweep.examples * (1 + len(candidates))
     key_fields = ("layer_rel_depth", "alpha", "target_offset_sigma")
     candidate_records = json.loads((ctx.artifact_dir / f"{rep.setup_key}.json").read_text())["candidates"]
     (winner,) = (
@@ -90,9 +94,8 @@ def test_steering_setup_reuses_the_directions_tested_by_the_dev_sweep(
         if all(c[k] == sweep.extra["swept_params"][k] for k in key_fields)
     )
     assert candidates[winner] is deployed_hook is deployed
-    assert sweep.name == "sweep_hyperparams"
     assert sweep.tokens > 0 and sweep.extra["sweep_cached"] is False
-    assert rep.tokens == sweep.tokens
+    assert rep.tokens == capture.tokens + sweep.tokens
     assert rep.to_dict()["total_tokens"] == rep.tokens
     assert sweep.extra["n_calib_effective"] == 8 and "swept_params" in sweep.extra
 
@@ -105,9 +108,9 @@ def test_steering_setup_reuses_the_directions_tested_by_the_dev_sweep(
         torch.testing.assert_close(first.vector, cached.vector, rtol=0, atol=0)
         assert (first.layer_idx, first.m_l, first.s_l) == (cached.layer_idx, cached.m_l, cached.s_l)
     method2.teardown()
-    (sweep2,) = rep2.stages
-    assert rep2.cached is True and sweep2.extra["sweep_cached"] is True
-    assert sweep2.tokens == sweep.tokens and sweep2.wall_s == pytest.approx(sweep.wall_s)
+    assert [s.name for s in rep2.stages] == [s.name for s in rep.stages]
+    assert rep2.cached is True and all(s.extra["sweep_cached"] is True for s in rep2.stages)
+    assert rep2.tokens == rep.tokens and rep2.wall_s == pytest.approx(rep.wall_s)
 
 
 # --------------------------------------------------------------------------- H2

@@ -335,6 +335,9 @@ def test_setup_records_report_actual_pairs_concepts_and_sweep(tmp_path):
     assert bool(r["sweep_feasible"]) and r["sweep_hyperparams_gpu_s"] == 68.0
     assert r["extract_vectors_wall_s"] == 8.0 and r["extract_vectors_tokens"] == 40
     assert json.loads(r["calib_pairs_by_source"]) == {"teacher": 196, "seed": 4}
+    # Records from before the kind field are classified by stage name: both of these stages are inference.
+    assert r["setup_inference_gpu_s"] == 76.0 and r["setup_training_gpu_s"] == 0.0
+    assert r["setup_inference_tokens"] == 40 and r["num_gpus"] == 1
 
 
 def test_capability_contrasts_pair_items_against_the_raw_generator(tmp_path):

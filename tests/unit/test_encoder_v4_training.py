@@ -165,6 +165,12 @@ def test_v4_training_options_reach_the_trained_guard_and_its_cache_key(tmp_path:
     )
 
     extra = rep.stages[0].extra if hasattr(rep, "stages") else rep.to_dict()["stages"][0]["extra"]
+    # Training and the forward-only threshold scoring are billed separately.
+    assert [(s.name, s.kind) for s in rep.stages] == [
+        ("train_encoder_head", "training"),
+        ("calibrate_threshold", "inference"),
+    ]
+    assert rep.stages[1].tokens > 0 and rep.stages[1].examples > 0
     assert ckpt_v4 != ckpt_v3  # different options never share a cached checkpoint
     assert extra["calib_scope"] == "full" and extra["balance_heads"] and extra["max_benign_fpr"] == 0.1
     assert extra["response_rows"] == "two_class"

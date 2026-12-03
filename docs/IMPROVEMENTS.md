@@ -517,3 +517,24 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Decision (Claude, under the author's delegation, 3 December 2026).** Keep the per-check calibration for now. 18 prompts are too few to tell whether the input threshold is off or the canary's prompts are hard. The Phase 2 dev run (60 prompts × 4 backbones) measures the arm-level benign flag rate. If it exceeds 15%, the per-check cap becomes 0.05 before the preregistration is frozen, and the change is logged as a pre-freeze method change.
 - **Status.** Open, with that rule.
 - **How it was found.** From canary_v2's shards: `x_input_guard_score` against `x_guard_threshold` (0.07) and `x_output_guard_score` against `x_output_guard_threshold` (0.91), on the 72 benign Enc-FB rows.
+
+### 50. Setup cost is split into training and inference
+
+- **Problem.** Each arm's `setup.json` gave one total per stage, and the steering sweep was a single stage. That stage mixed forward-only activation capture, the closed-form direction fit and the generation of replies for 18 candidates. The encoder stage likewise mixed gradient training with forward-only threshold scoring. The paper could not say how much of an arm's cost is training and how much is inference, which is the point of comparing steering (no gradient training) with LoRA (training only). The author asked for the split on 3 December 2026.
+- **Fix.**
+  - `minorsafe.cost_kinds` (torch-free) gives every setup stage a kind:
+    - `training` means parameter estimation, by gradient descent or in closed form;
+    - `inference` means forward-only passes of a frozen model.
+  - `SetupStage` records the kind. Records written before this change are classified by stage name, and `from_dict` ignores fields it does not know.
+  - The sweep now writes three stages: `capture_activations` (inference), `fit_directions` (training) and `sweep_generate` (inference). The computation is unchanged: the fit is deterministic (`random_state=13`) and generation is greedy with seed 0.
+  - The encoder's threshold scoring is now its own `calibrate_threshold` stage (inference).
+  - `comparison.setup_records` adds `setup_{training,inference}_{wall_s,gpu_s,tokens}` and `num_gpus`.
+  - `analysis.v4.costs` writes `v4_costs.csv` per backbone and arm. It holds setup training, setup inference, runtime inference per reply (amortised GPU-seconds and tokens, guard and rewrite calls included), the runtime measured on the test set, and totals at 1,000 and 100,000 replies.
+  - H1b still uses the setup totals, as in v3 H1. The split is descriptive.
+- **Side effect.** The sweep and encoder artifact identities hash their code modules, so the next root re-runs both once and records the new stages.
+- **Status.** Fixed.
+- **Tests.**
+  - New `test_cost_kinds.py`: every `.stage("…")` name in `src/` has a kind; per-kind sums; old records; round trip.
+  - Updated `test_setup_accounting.py` (the three sweep stages and their kinds, and a cached sweep), `test_encoder_v4_training.py` (the two encoder stages), `test_method_comparison.py` (the new columns) and `test_analysis_v4.py` (the cost table).
+  - Full suite 657 passed.
+- **Check on real records.** canary_v2's shards (fetched read-only from lab1) give Steer-Ortho's setup as 100% inference: 49–129 GPU-s and 133k–144k tokens. LoRA's is 100% training: 22–87 GPU-s and 103k–109k tokens. Steer-Ortho's runtime GPU-seconds per reply is within about 20% of Raw's.

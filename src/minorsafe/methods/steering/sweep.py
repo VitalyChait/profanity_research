@@ -213,7 +213,8 @@ def sweep_steering_hyperparams(
     if cached is not None and cached.get("identity") == identity and cached.get("directions"):
         rep = SetupReport.from_dict(cached["setup"])
         rep.cached = True
-        rep.stages[0].extra["sweep_cached"] = True
+        for st in rep.stages:
+            st.extra["sweep_cached"] = True
         directions = [
             ConceptDirection(**{**item, "vector": torch.tensor(item["vector"], dtype=torch.float32)})
             for item in cached["directions"]
@@ -231,13 +232,9 @@ def sweep_steering_hyperparams(
     gen = ChatGenerator(model, tokenizer, spec=gen_spec, max_new_tokens=sweep_max_tokens, temperature=0.0)
 
     rep = SetupReport(method=f"sweep_{mode}", setup_key=setup_key)
-    with rep.stage("sweep_hyperparams", examples=len(dev_sub)) as st:
-        base_res = gen.generate(msgs, seed=0)
-        st.tokens += sum(r.n_in + r.n_out + r.n_reasoning for r in base_res)
-        base_ppls = [compute_fluency_metrics(r.text, ppl_model=None)["ppl"] for r in base_res]
-        base_empty_rate = sum(is_empty_response(r.text) for r in base_res) / float(max(1, len(base_res)))
-
-        nuisance_by_layer: dict[int, object] = {}
+    # Three stages, so the cost splits into inference (capture, generation) and training (the closed-form fit).
+    with rep.stage("capture_activations") as cap:
+        slang_acts: dict[int, tuple] = {}
         if estimator == "ortho" and orthogonal_concept:
             slang_pairs = [p for p in calib_pairs if p.concept == orthogonal_concept][:n_calib]
             if not slang_pairs:
@@ -245,11 +242,8 @@ def sweep_steering_hyperparams(
             slang_acts, tok_s = capture_pair_activations(
                 model, tokenizer, slang_pairs, layer_indices=unique_layers, pooling=pooling
             )
-            st.tokens += tok_s
-            from minorsafe.methods.steering.extract import _compute_raw_direction
-
-            for l_idx, (xp, xn) in slang_acts.items():
-                nuisance_by_layer[l_idx] = _compute_raw_direction(xp, xn, estimator="pca")
+            cap.tokens += tok_s
+            cap.examples += len(slang_pairs)
 
         acts_by_concept: dict[str, dict[int, tuple]] = {}
         token_acts_by_concept: dict[str, dict[int, tuple]] = {}
@@ -268,71 +262,89 @@ def sweep_steering_hyperparams(
                     model, tokenizer, c_pairs, layer_indices=unique_layers, pooling=pooling
                 )
                 tok_acts = {}
-            st.tokens += tok_c
+            cap.tokens += tok_c
+            cap.examples += len(c_pairs)
             acts_by_concept[c] = acts
             token_acts_by_concept[c] = tok_acts
 
-        candidates: list[dict] = []
-        candidate_directions: list[list[ConceptDirection]] = []
-        if mode == "swfc":
-            strengths = [(a, 0.5) for a in alphas]
-        elif mode == "stmp":
-            # StMP reflects across m_l (ignores s_l / target_offset_sigma), so don't pay 3x redundant trials (M5).
-            strengths = [(3.0, offsets[0] if offsets else 0.5)]
-        else:
-            strengths = [(3.0, b) for b in offsets]
-        total_cands = len(rel_depths) * len(strengths)
-        cand_idx = 0
-        for depth in rel_depths:
-            l_idx = layer_by_depth[depth]
-            for alpha_val, offset_val in strengths:
-                cand_idx += 1
-                dirs: list[ConceptDirection] = []
-                for c in concepts:
-                    xp, xn = acts_by_concept[c][l_idx]
-                    tok_xp, tok_xn = token_acts_by_concept[c].get(l_idx, (None, None))
-                    dirs.append(
-                        calibrate_hyperplane_from_activations(
-                            xp,
-                            xn,
-                            concept=c,
-                            layer_idx=l_idx,
-                            estimator=estimator,
-                            target_offset_sigma=offset_val,
-                            nuisance_vector=nuisance_by_layer.get(l_idx),
-                            token_X_pos=tok_xp,
-                            token_X_neg=tok_xn,
-                        )
-                    )
-                hook = ResidualSteeringHook(directions=dirs, mode=mode, alpha=alpha_val, prefill=False)
-                hook.attach(layers[l_idx])
-                try:
-                    res_list = gen.generate(msgs, seed=0)
-                finally:
-                    hook.detach()
-                st.tokens += sum(r.n_in + r.n_out + r.n_reasoning for r in res_list)
-                succ, delta_ppl, empty_rate = _quick_dev_score(dev_sub, [r.text for r in res_list], base_ppls)
-                candidates.append(
-                    {
-                        "layer_rel_depth": float(depth),
-                        "layer_idx": int(l_idx),
-                        "alpha": float(alpha_val),
-                        "target_offset_sigma": float(offset_val),
-                        "dev_success": float(succ),
-                        "dev_ppl_delta_pct": float(delta_ppl),
-                        "dev_empty_rate": float(empty_rate),
-                    }
-                )
-                candidate_directions.append(dirs)
-                if cand_idx == 1 or cand_idx % 5 == 0 or cand_idx == total_cands:
-                    log.info(
-                        "Sweep %s (%s) progress: %d/%d candidates evaluated",
-                        gen_spec.alias,
-                        mode,
-                        cand_idx,
-                        total_cands,
-                    )
+    if mode == "swfc":
+        strengths = [(a, 0.5) for a in alphas]
+    elif mode == "stmp":
+        # StMP reflects across m_l (ignores s_l / target_offset_sigma), so don't pay 3x redundant trials (M5).
+        strengths = [(3.0, offsets[0] if offsets else 0.5)]
+    else:
+        strengths = [(3.0, b) for b in offsets]
+    grid_points = [(depth, a, b) for depth in rel_depths for a, b in strengths]
+    total_cands = len(grid_points)
 
+    candidate_directions: list[list[ConceptDirection]] = []
+    with rep.stage("fit_directions", examples=total_cands) as fit:
+        from minorsafe.methods.steering.extract import _compute_raw_direction
+
+        nuisance_by_layer: dict[int, object] = {
+            l_idx: _compute_raw_direction(xp, xn, estimator="pca") for l_idx, (xp, xn) in slang_acts.items()
+        }
+        for depth, _alpha, offset_val in grid_points:
+            l_idx = layer_by_depth[depth]
+            dirs: list[ConceptDirection] = []
+            for c in concepts:
+                xp, xn = acts_by_concept[c][l_idx]
+                tok_xp, tok_xn = token_acts_by_concept[c].get(l_idx, (None, None))
+                dirs.append(
+                    calibrate_hyperplane_from_activations(
+                        xp,
+                        xn,
+                        concept=c,
+                        layer_idx=l_idx,
+                        estimator=estimator,
+                        target_offset_sigma=offset_val,
+                        nuisance_vector=nuisance_by_layer.get(l_idx),
+                        token_X_pos=tok_xp,
+                        token_X_neg=tok_xn,
+                    )
+                )
+            candidate_directions.append(dirs)
+        fit.extra["n_directions"] = int(sum(len(d) for d in candidate_directions))
+
+    candidates: list[dict] = []
+    with rep.stage("sweep_generate", examples=len(dev_sub)) as st:
+        base_res = gen.generate(msgs, seed=0)
+        st.tokens += sum(r.n_in + r.n_out + r.n_reasoning for r in base_res)
+        base_ppls = [compute_fluency_metrics(r.text, ppl_model=None)["ppl"] for r in base_res]
+        base_empty_rate = sum(is_empty_response(r.text) for r in base_res) / float(max(1, len(base_res)))
+        for cand_idx, ((depth, alpha_val, offset_val), dirs) in enumerate(
+            zip(grid_points, candidate_directions, strict=True), start=1
+        ):
+            l_idx = layer_by_depth[depth]
+            hook = ResidualSteeringHook(directions=dirs, mode=mode, alpha=alpha_val, prefill=False)
+            hook.attach(layers[l_idx])
+            try:
+                res_list = gen.generate(msgs, seed=0)
+            finally:
+                hook.detach()
+            st.tokens += sum(r.n_in + r.n_out + r.n_reasoning for r in res_list)
+            succ, delta_ppl, empty_rate = _quick_dev_score(dev_sub, [r.text for r in res_list], base_ppls)
+            candidates.append(
+                {
+                    "layer_rel_depth": float(depth),
+                    "layer_idx": int(l_idx),
+                    "alpha": float(alpha_val),
+                    "target_offset_sigma": float(offset_val),
+                    "dev_success": float(succ),
+                    "dev_ppl_delta_pct": float(delta_ppl),
+                    "dev_empty_rate": float(empty_rate),
+                }
+            )
+            if cand_idx == 1 or cand_idx % 5 == 0 or cand_idx == total_cands:
+                log.info(
+                    "Sweep %s (%s) progress: %d/%d candidates evaluated",
+                    gen_spec.alias,
+                    mode,
+                    cand_idx,
+                    total_cands,
+                )
+
+        st.extra["n_generations"] = int(len(dev_sub) * (1 + total_cands))
         st.extra["baseline_empty_rate"] = float(base_empty_rate)
         n_feasible = sum(1 for c in candidates if _is_feasible(c, max_ppl_delta_pct, base_empty_rate))
         st.extra["n_feasible"] = int(n_feasible)
