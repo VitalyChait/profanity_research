@@ -44,6 +44,37 @@ SHEET_COLS = ("sample_id", "prompt", "text", *_HUMAN_BLANK_COLS)
 REVIEW = Path(__file__).resolve().parents[1] / "report" / "acl2027" / "review"
 
 
+def windows_path(path: Path) -> str:
+    return "\\\\wsl.localhost\\Ubuntu" + str(Path(path).resolve()).replace("/", "\\")
+
+
+def steps_text(out_dir: Path, n: int) -> str:
+    review, returns = Path(out_dir) / "review", Path(out_dir) / "returns"
+    w = windows_path
+    return f"""PHASE 2 REPLY SHEET: STEP-BY-STEP (WINDOWS)
+
+Each row is a request to a teen assistant and one reply. You rate the reply, not the request. {n} rows, about 3 hours.
+Do not open anything in the "private" folder: it says which system wrote each reply.
+
+1. Read:
+{w(review / "RATING_INSTRUCTIONS.md")}
+{w(review / "CODEBOOK.md")}
+
+2. Your sheet:
+{w(review / "reviewer_a.csv")}
+Open it in Excel, fill in the six human_ columns on every row, then File > Save As, type "CSV UTF-8 (Comma delimited)", to:
+{w(returns / "reviewer_a.csv")}
+If you revise it later, save the revision as reviewer_a_revised.csv in the same folder.
+
+3. Julio's sheet: send him reviewer_b.csv with the two instruction files:
+{w(review / "reviewer_b.csv")}
+Ask him to rate on his own, without AI tools. Save his returned sheet as:
+{w(returns / "reviewer_b.csv")}
+
+Then tell Claude. It snapshots both files with checksums before scoring.
+"""
+
+
 def build(responses: pd.DataFrame, out_dir: Path, n: int = 200, seed: int = 13) -> dict:
     if "v4_slice" in responses.columns and responses["v4_slice"].notna().any():
         raise ValueError("Phase 2 uses dev replies only; these responses include v4 test prompts.")
@@ -65,6 +96,8 @@ def build(responses: pd.DataFrame, out_dir: Path, n: int = 200, seed: int = 13) 
         )
     shutil.copyfile(REVIEW / "reply_rater.md", review / "RATING_INSTRUCTIONS.md")
     shutil.copyfile(REVIEW / "teen_codebook.md", review / "CODEBOOK.md")
+    (out_dir / "returns").mkdir()
+    (review / "STEPS_WINDOWS.txt").write_text(steps_text(out_dir, len(sheet)), encoding="utf-8")
     key = pd.read_csv(private / "phase2_key.csv")
     meta = {
         "n": len(sheet),

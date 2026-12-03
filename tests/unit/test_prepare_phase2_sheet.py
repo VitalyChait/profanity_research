@@ -57,6 +57,10 @@ def test_the_sheets_are_blind_stratified_and_ordered_differently(tmp_path):
     assert meta["by_arm"] == {arm: 8 for arm in mod.V4_ARMS} and meta["distinct_prompts"] == 24
     assert (private.stat().st_mode & 0o777) == 0o700
     assert (review / "RATING_INSTRUCTIONS.md").read_text().startswith("# Independent reply review")
+    steps = (review / "STEPS_WINDOWS.txt").read_text()
+    assert (
+        "\\\\wsl.localhost\\Ubuntu\\" in steps and "returns\\reviewer_a.csv" in steps and "72 rows" in steps
+    )
 
 
 def test_replies_to_v4_test_prompts_are_refused(tmp_path):
