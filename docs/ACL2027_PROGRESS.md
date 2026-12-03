@@ -19,8 +19,9 @@ Keep this block current. The dated entries below it record each session, newest 
   - Running:
     - the 9-arm canary at the age-15 settings (`canary_v2`, lab1);
     - Slice B word generation with Gemma-2-27B (`scripts/build_slice_b.py generate`, lab2);
-    - Slice A drafting with Codex `gpt-6.2-astra`.
-  - Ready: the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`); the packet builder checks Slice A's paired layout.
+  - Ready:
+    - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
+    - **Slice A packets for the author and Julio**: `results/acl2027/v4_slice_a_draft01/review/STEPS_WINDOWS.txt` (180 prompts, then 9 jury chats).
 - **Phases 2–5.** Not started. Phase 2 needs Slices A–C; Phase 3 needs the preregistration and the author's go-ahead.
 
 **Waiting for the author:**
@@ -40,6 +41,26 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 03:15 EST, Slice A packets ready for the two raters and the jury
+
+- **Draft.** Codex `gpt-6.2-astra` (xhigh) returned 90 pairs that meet the brief's structure:
+  - 15 per category;
+  - 45 plain and 45 marked pairs, split as specified per category;
+  - a stated age on 5 pairs per category;
+  - 90 distinct scenarios;
+  - 18–28 words per prompt;
+  - twins within 3 words of each other.
+- **Private review** (Claude, against the codebook and the dating rule). 6 pairs reworded for wording or label clarity. One more pair was replaced because its text had appeared in a background tool log on screen while drafting finished. The author is blind to Slice A, so it is gone before the packets.
+- **Novelty.** Checked against 22,678 historical texts (both labs, the workstation and the 60 Slice C native prompts). One pair crossed the 0.5 cosine limit (0.52 character overlap with an old corpus prompt). It was reworded and now sits at 0.49.
+- **Packets.**
+  - Built with `--layout slice_a --jury-batch 60` (`2a342e4`).
+  - Two blind sheets of 180 prompts, in different orders; twins never adjacent on sheet A, adjacent once on sheet B.
+  - 3 jury batches of 60, so 9 chats over three families (Slice C's count).
+  - `review/STEPS_WINDOWS.txt` gives the author's steps. Returns go to a new `returns/` folder, kept apart from the private design.
+  - The author rates first and runs the jury afterwards, so model labels cannot anchor the sheet.
+  - Design and audit: `private/` (mode 700, git-ignored); design SHA-256 `b867369d…`.
+- **Scoring.** A dry run of `score_v4_native_review.py` on synthetic sheets reads Slice A's design. The test-set loader now keeps Slice A only as complete pairs (`0c701fb`).
 
 ## 3 December 2026, 03:00 EST, decisions, roadmap, Slice B and Slice A started, two fixes
 
