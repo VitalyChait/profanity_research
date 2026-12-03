@@ -100,18 +100,20 @@ def verdict_table(summaries: dict[str, dict]) -> str:
 
 
 def h1_table(h1: pd.DataFrame) -> str:
+    """One row per backbone: the margin interval, its reading (``analysis.v4.margin_reading``) and the cost ratios."""
     rows = [
         (
             MODELS[r.model],
             interval(r.diff_pp, r.ci_low_pp, r.ci_high_pp),
+            str(getattr(r, "margin_reading", "--")),
             fmt(r.setup_gpu_ratio, 2),
             fmt(r.setup_token_ratio, 2),
             fmt(r.runtime_token_ratio, 2),
         )
         for r in _ordered(h1, "model", MODELS).itertuples()
     ]
-    headers = ("Backbone", "Steer $-$ LoRA (pp)", "Setup GPU-s", "Setup tokens", "Runtime tokens")
-    return latex_table(headers, rows, "@{}lrrrr@{}")
+    headers = ("Backbone", "Steer $-$ LoRA (pp)", "Reading", "Setup GPU-s", "Setup tokens", "Runtime tokens")
+    return latex_table(headers, rows, "@{}lrlrrr@{}")
 
 
 def _arm_by_model(df: pd.DataFrame, center: str, low: str, high: str, fails: str | None = None) -> str:

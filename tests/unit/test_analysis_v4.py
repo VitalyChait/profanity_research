@@ -123,6 +123,27 @@ def test_h1_needs_the_margin_the_setup_cost_and_the_runtime_tokens():
     assert verdict == "NOT_SUPPORTED" and table["runtime_token_ratio"].eq(1.2).all()
 
 
+@pytest.mark.parametrize(
+    ("low", "high", "reading"),
+    [
+        (-4.9, 6.0, "non-inferior"),
+        (-12.0, -5.1, "inferior"),
+        (-9.0, -0.5, "worse, margin unresolved"),
+        (-9.0, 3.0, "inconclusive"),
+        (-5.0, 3.0, "inconclusive"),  # the bound itself does not clear the margin
+        (float("nan"), 1.0, "not evaluated"),
+    ],
+)
+def test_h1a_reading_separates_an_inconclusive_interval_from_inferiority(low, high, reading):
+    assert v4.margin_reading(low, high) == reading
+
+
+def test_h1_reports_the_margin_reading_beside_the_verdict():
+    table, _ = v4.h1(_grid({("m2", v4.STEER): {"success": 0.0}}), _setup())
+    by = table.set_index("model")["margin_reading"]
+    assert by["m1"] == "non-inferior" and by["m2"] == "inferior"
+
+
 def test_costs_split_setup_into_training_and_inference_and_add_runtime_per_reply():
     grid = _grid({}, models=("m1",)).assign(x_amortized_ms=250.0)
     setup = pd.DataFrame(

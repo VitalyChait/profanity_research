@@ -590,3 +590,17 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - the multi-judge verdict table, the latency table and the κ table.
 
   Full suite 663 passed. Smoke run on real output: `analysis.v4` on `method_comparison_v4latency_v1_dual` (lab1), then the generator locally, wrote all seven files. Steer-Ortho's setup is 97–98% inference, and its setup GPU ratio to LoRA is 1.49–2.42 on dev (26 families per backbone).
+
+### 53. H1a's interval was read only as pass or fail
+
+- **Problem.** I measured the expected precision on dev data (preregistration §5, "Sensitivity"). The per-family SD of Steer−LoRA is 34–48 points, so at 250–330 test families the 95% half-width is 3.7–6.0 points, and H1a passes a true tie only 38–76% of the time. A failed H1a could therefore mean "steering is worse" or "not enough data", and the analysis did not say which.
+- **Fix.**
+  - `analysis.v4.margin_reading` labels each backbone's interval: *non-inferior*, *inferior* (whole interval below −5), *worse, margin unresolved* (below 0 but reaching −5), or *inconclusive* (contains 0 and −5). `h1()` writes it to `v4_h1.csv` as `margin_reading`, and `make_v4_tables.py` prints it in the H1 table. It is descriptive: H1a's verdict is still `margin_met`.
+  - Preregistration §3 now explains the single seed. Sampling noise is 14–34% of the Steer−LoRA variance: the dev and single-request runs re-sampled the same 32 prompts, and 95.4% of success flags agreed. Three seeds would narrow the intervals by only 5–12%.
+  - §8 pins the judge, backbone and guard revisions. lab1 and lab2 hold identical Hugging Face snapshots of every shared model.
+- **Status.** Fixed (before the freeze; no test data exists).
+- **Test.** `test_analysis_v4.py`:
+  - `test_h1a_reading_separates_an_inconclusive_interval_from_inferiority` (six intervals, including one ending exactly at −5 and one that is NaN);
+  - `test_h1_reports_the_margin_reading_beside_the_verdict`.
+
+  `test_make_v4_tables.py` checks the H1 table's reading column. Full suite 670 passed.

@@ -68,7 +68,8 @@ def test_tables_and_macros_follow_the_analysis_outputs(tmp_path):
     assert r"\newcommand{\vfourSteerSetupInferenceShareMin}{98}" in numbers
     h1 = (gen / "tab_v4_h1.tex").read_text()
     assert h1.index("Llama-3.2-1B") < h1.index("Llama-3.1-8B")  # backbones in size order
-    assert "$-$100.0 [$-$100.0, $-$100.0]" in h1  # Llama-8B's steering fails every prompt
+    assert "$-$100.0 [$-$100.0, $-$100.0] & inferior" in h1  # Llama-8B's steering fails every prompt
+    assert "+0.0 [+0.0, +0.0] & non-inferior" in h1
     cost = (gen / "tab_v4_cost.tex").read_text().splitlines()
     steer = next(line for line in cost if line.startswith("Steer-Ortho"))
     assert steer.split(" & ")[:3] == ["Steer-Ortho", "2", "126"]  # training vs setup inference GPU-s

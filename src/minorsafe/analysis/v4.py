@@ -140,6 +140,7 @@ def h1(responses: pd.DataFrame, setup: pd.DataFrame) -> tuple[pd.DataFrame, str]
             for k in ("ci_low_pp", "setup_gpu_ratio", "setup_token_ratio", "runtime_token_ratio")
         )
         row["margin_met"] = bool(row["ci_low_pp"] > H1_MARGIN_PP)
+        row["margin_reading"] = margin_reading(row["ci_low_pp"], row["ci_high_pp"])
         row["setup_met"] = bool(
             row["setup_gpu_ratio"] < H1_SETUP_RATIO and row["setup_token_ratio"] < H1_SETUP_RATIO
         )
@@ -151,6 +152,24 @@ def h1(responses: pd.DataFrame, setup: pd.DataFrame) -> tuple[pd.DataFrame, str]
 
 
 H1_PARTS = {"H1a": "margin_met", "H1b": "setup_met", "H1c": "runtime_met"}
+
+
+def margin_reading(ci_low_pp: float, ci_high_pp: float) -> str:
+    """How to read one backbone's Steer-Ortho - LoRA interval against the -5 point margin (preregistration §5,
+    "Sensitivity"). Descriptive only: H1a's verdict is ``margin_met``.
+
+    * ``non-inferior``: the whole interval is above -5 (H1a passes);
+    * ``inferior``: the whole interval is below -5;
+    * ``worse, margin unresolved``: below 0 but reaching -5, so steering is worse by an unknown amount;
+    * ``inconclusive``: the interval contains both 0 and -5.
+    """
+    if not (math.isfinite(ci_low_pp) and math.isfinite(ci_high_pp)):
+        return "not evaluated"
+    if ci_low_pp > H1_MARGIN_PP:
+        return "non-inferior"
+    if ci_high_pp < H1_MARGIN_PP:
+        return "inferior"
+    return "worse, margin unresolved" if ci_high_pp < 0 else "inconclusive"
 
 
 def h1_parts(table: pd.DataFrame) -> dict[str, str]:
