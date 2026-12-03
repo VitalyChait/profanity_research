@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 14:45 EST)
+## Current status (updated 3 December 2026, 14:05 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -45,7 +45,7 @@ Keep this block current. The dated entries below it record each session, newest 
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
 
-## 3 December 2026, 14:45 EST, freeze readiness: Slice A kept-ID file, section 8 gate, underpowered rule, H5 precision
+## 3 December 2026, 14:05 EST, freeze readiness: Slice A kept-ID file, section 8 gate, underpowered rule, H5 precision
 
 Prepared for the steps after the raters return, so none of them is improvised:
 - **Slice A keep rule** (item 62). `score_v4_native_review.py --kept-ids` writes the file `pack --slice-a-kept` reads: whole pairs only, with `pairs_kept` in the report. Roadmap step 4 has the full command.
