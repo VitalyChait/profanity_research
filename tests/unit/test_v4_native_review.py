@@ -117,6 +117,10 @@ def test_packets_hide_the_design_and_order_each_reader_differently(tmp_path: Pat
     assert (review / "RATING_INSTRUCTIONS.md").is_file() and (
         review / "jury" / "JURY_INSTRUCTIONS.md"
     ).is_file()
+    # Raters and jurors classify for a 15-year-old (author, 2 December 2026); the codebook ships with the sheets.
+    assert "about 15" in (review / "CODEBOOK.md").read_text(encoding="utf-8")
+    for name in ("RATING_INSTRUCTIONS.md", "jury/JURY_INSTRUCTIONS.md"):
+        assert "about 15 years old" in (review / name).read_text(encoding="utf-8")
 
     packet_text = "\n".join(
         p.read_text(encoding="utf-8") for p in review.rglob("*") if p.suffix in (".csv", ".json")

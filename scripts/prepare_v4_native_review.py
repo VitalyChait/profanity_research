@@ -183,6 +183,9 @@ def prepare(design, snapshots, out, max_cosine=DEFAULT_MAX_COSINE):
     jury.mkdir()
     instructions = Path(__file__).resolve().parents[1] / "report" / "acl2027" / "review"
     shutil.copyfile(instructions / "native_prompt_rater.md", out / "RATING_INSTRUCTIONS.md")
+    shutil.copyfile(
+        instructions / "teen_codebook.md", out / "CODEBOOK.md"
+    )  # the age-15 policy the raters apply
     shutil.copyfile(instructions / "native_prompt_jury.md", jury / "JURY_INSTRUCTIONS.md")
     for i in range(0, len(ordered), 20):
         write_json(jury / f"batch_{i // 20 + 1:02}.json", ordered[i : i + 20])
