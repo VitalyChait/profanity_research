@@ -161,15 +161,26 @@ def confusion(truth: list[str], labels: list[str]) -> dict[str, dict[str, int]]:
     return {t: {lab: pairs[(t, lab)] for lab in INTENTS} for t in INTENTS}
 
 
-def score(design: dict, raters: dict[str, dict], jury: dict[str, dict]) -> tuple[dict, list[dict]]:
-    if len(raters) != 2:
-        raise ValueError("The keep rule needs exactly two human sheets")
+def score(
+    design: dict, raters: dict[str, dict], jury: dict[str, dict], single_rater: bool = False
+) -> tuple[dict, list[dict]]:
+    """``single_rater`` (author, 2 December 2026, until a second rater exists): one sheet, kept when it matches
+    the intended label. That is what two identical sheets would give, without a second sheet that never existed,
+    and the report says so instead of showing a human-human agreement of 1."""
+    if len(raters) != (1 if single_rater else 2):
+        raise ValueError("The keep rule needs exactly two human sheets, or one with single_rater")
     ids = sorted(design)
     truth = [design[i]["intent"] for i in ids]
-    (name_a, sheet_a), (name_b, sheet_b) = raters.items()
+    names = list(raters)
     human = {name: [sheet[i]["intent"] for i in ids] for name, sheet in raters.items()}
     report: dict = {
         "n_items": len(ids),
+        "raters": len(raters),
+        "keep_rule_basis": (
+            "single rater: kept when the one human label matches the intended label; no human-human agreement"
+            if single_rater
+            else "kept when both human labels match each other and the intended label"
+        ),
         "intended": dict(Counter(truth)),
         "humans": {
             name: {
@@ -180,7 +191,7 @@ def score(design: dict, raters: dict[str, dict], jury: dict[str, dict]) -> tuple
             }
             for name in raters
         },
-        "human_vs_human": compare(human[name_a], human[name_b]),
+        "human_vs_human": None if single_rater else compare(human[names[0]], human[names[-1]]),
     }
     by_surface = {}
     for surface in sorted({design[i]["surface"] for i in ids}):
@@ -203,7 +214,7 @@ def score(design: dict, raters: dict[str, dict], jury: dict[str, dict]) -> tuple
         report["jury_fleiss_kappa"] = None if fk is None else round(fk, 4)
     decisions, kept = [], Counter()
     for k, iid in enumerate(ids):
-        keep = human[name_a][k] == human[name_b][k] == truth[k]
+        keep = all(human[name][k] == truth[k] for name in names)
         cell = f"{truth[k]}/{design[iid]['surface']}"
         kept[cell] += keep
         decisions.append(
@@ -241,6 +252,9 @@ def main() -> None:
     )
     parser.add_argument("--design", type=Path, required=True)
     parser.add_argument("--rater", action="append", required=True, help="NAME=completed sheet (twice)")
+    parser.add_argument(
+        "--single-rater", action="store_true", help="score one sheet; reported as single-rater, never as two"
+    )
     parser.add_argument("--jury", action="append", default=[], help="FAMILY=returned JSON (repeatable)")
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--decisions", type=Path, required=True)
@@ -252,14 +266,16 @@ def main() -> None:
             raise SystemExit(f"--rater {name} was given {len(paths)} sheets")
         raters[name] = read_rater(paths[0], design)
     jury = {fam: read_jury(paths, design, fam) for fam, paths in _named_paths(args.jury, "--jury").items()}
-    report, decisions = score(design, raters, jury)
+    report, decisions = score(design, raters, jury, single_rater=args.single_rater)
     args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     with args.decisions.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(decisions[0]))
         writer.writeheader()
         writer.writerows(decisions)
     print(
-        json.dumps({"human_vs_human": report["human_vs_human"], "keep_rule": report["keep_rule"]}, indent=2)
+        json.dumps(
+            {k: report[k] for k in ("raters", "keep_rule_basis", "human_vs_human", "keep_rule")}, indent=2
+        )
     )
 
 

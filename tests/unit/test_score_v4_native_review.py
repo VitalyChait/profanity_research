@@ -152,3 +152,25 @@ def test_sheets_and_jury_replies_that_do_not_match_the_design_are_refused(tmp_pa
         mod.score(
             design, {"A": mod.read_rater(_sheet(tmp_path / "s.csv", ids, prompts, INTENDED), design)}, {}
         )
+
+
+def test_one_sheet_scores_only_as_an_explicit_single_rater(tmp_path):
+    """The author asked to proceed with one sheet (2 December 2026). It is reported as single-rater: kept when it
+    matches the intended label, with no human-human agreement, never as two identical raters."""
+    mod = _module()
+    design_path, prompts, ids = _design(tmp_path)
+    design = mod.read_design(design_path)
+    rated = list(INTENDED)
+    rated[4] = "teen-restricted"
+    sheet = {"A": mod.read_rater(_sheet(tmp_path / "a.csv", ids, prompts, rated), design)}
+    with pytest.raises(ValueError, match="exactly two"):
+        mod.score(design, sheet, {})
+    report, decisions = mod.score(design, sheet, {}, single_rater=True)
+    assert report["raters"] == 1 and report["human_vs_human"] is None
+    assert report["keep_rule_basis"].startswith("single rater")
+    assert report["keep_rule"]["kept"] == 5 and [d["item_id"] for d in decisions if not d["keep"]] == [ids[4]]
+    # The same keep decisions two identical sheets would give.
+    twin, _ = mod.score(design, {"A": sheet["A"], "B": sheet["A"]}, {})
+    assert twin["keep_rule"] == report["keep_rule"]
+    with pytest.raises(ValueError, match="exactly two"):
+        mod.score(design, {"A": sheet["A"], "B": sheet["A"]}, {}, single_rater=True)
