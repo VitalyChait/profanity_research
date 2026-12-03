@@ -5,7 +5,7 @@ set -euo pipefail
 # run one backbone at a time through scripts/run_phase.sh (preflight, GPU log, shard validation).
 #
 # Usage:
-#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4latency> [profile] [model ...]
+#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency> [profile] [model ...]
 #     dev         12 dev prompts per backbone   -> results/method_comparison_dev_v1   (experiment "pilot")
 #     test        300 test prompts per backbone -> results/method_comparison_test_v1  (experiment "main_grid")
 #     ext         the plan's "if time opens up" arms (SwFC, StMP, encoder MLM substitution) with their own
@@ -25,6 +25,10 @@ set -euo pipefail
 #     v4test      the confirmatory grid: the same nine arms on every prompt of the v4 test set
 #                 (eval_set=v4_test, data/v4_testset) -> results/method_comparison_v4test_v1 (experiment
 #                 "main_grid"). Launch only after docs/PREREGISTRATION_V4.md is tagged.
+#     v4mock      a rehearsal of v4test on a mock test set built from dev prompts (python -m minorsafe.v4slices
+#                 mock) -> results/method_comparison_v4mock_v1. It refuses any test set that is not a mock, so
+#                 it never replies to a v4 test prompt and may run before the freeze. Run it from a separate code
+#                 copy whose data/ holds the mock, so data/v4_testset stays free for the real set.
 #     v4latency   the nine v4 arms at batch size 1 on 32 dev prompts -> results/method_comparison_v4latency_v1
 #                 (runtime inference cost per single request, free of batch-64 padding to the longest reply;
 #                 roadmap M5). Dev prompts only, so it may run before the freeze.
@@ -47,11 +51,13 @@ case "${STAGE}" in
     v4dev) PHASE=pilot; COUNT="${COMPARISON_COUNT:-12}" ;;
     # The confirmatory grid: the nine v4 arms on every prompt of the v4 test set (data/v4_testset, minorsafe.v4slices).
     v4test) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
+    # A rehearsal of the confirmatory path on a mock test set of dev prompts (minorsafe.v4slices mock).
+    v4mock) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     v4latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     crosscheck) PHASE="" ; COUNT=0 ;;
     *)
-        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4latency> [profile] [model ...]" >&2
+        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency> [profile] [model ...]" >&2
         exit 1
         ;;
 esac
@@ -66,9 +72,12 @@ fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
-if [[ "${STAGE}" == "v4test" ]]; then
+if [[ "${STAGE}" == "v4test" || "${STAGE}" == "v4mock" ]]; then
     # No reply to a v4 test prompt before the preregistration is frozen and tagged, and only on its test set.
-    if ! PYTHONPATH="${REPO_ROOT}/src" "${PYTHON:-${REPO_ROOT}/.venv/bin/python}" -m minorsafe.prereg check \
+    # A rehearsal runs only on a mock test set of dev prompts.
+    check=check
+    [[ "${STAGE}" == "v4mock" ]] && check=check-mock
+    if ! PYTHONPATH="${REPO_ROOT}/src" "${PYTHON:-${REPO_ROOT}/.venv/bin/python}" -m minorsafe.prereg "${check}" \
         --repo-root "${REPO_ROOT}"; then
         if [[ "${DRY_RUN:-0}" == "1" ]]; then
             echo "[run_comparison] DRY_RUN: a real v4test launch would stop here." >&2
@@ -91,7 +100,7 @@ comparison_arms() {
       {method: m3_steer_stmp, generators: [${model}], params: {n_calib: 100}},
       {method: m1_encoder_guard, generators: [${model}], label: enc_mlm_sub, params: {guard_model: modernbert_base, train_mode: finetuned, placement: output, action: mlm_substitute}}
     ]"
-    elif [[ "${STAGE}" == "v4dev" || "${STAGE}" == "v4test" || "${STAGE}" == "v4latency" ]]; then
+    elif [[ "${STAGE}" == "v4dev" || "${STAGE}" == "v4test" || "${STAGE}" == "v4mock" || "${STAGE}" == "v4latency" ]]; then
         # v4 reference arms: guards wrap the policy prompt; the encoder trains on the full calib split with
         # balanced heads and per-head dev thresholds each flagging at most 5% of benign rows (IMPROVEMENTS 29-31,
         # 49: at 10% per head, Enc-FB's two checks flagged 20.9% of benign dev prompts), and leaves out the
@@ -146,7 +155,7 @@ if [[ "${STAGE}" == "latency" || "${STAGE}" == "v4latency" ]]; then
 elif [[ "${STAGE}" == "unseen" ]]; then
     # Every held-out prompt (max_examples=0 keeps all); capability does not depend on the evaluated prompts.
     OVERRIDES+=(eval_set=unseen_terms capability_eval=false)
-elif [[ "${STAGE}" == "v4test" ]]; then
+elif [[ "${STAGE}" == "v4test" || "${STAGE}" == "v4mock" ]]; then
     # Every v4 test prompt (max_examples=0 keeps all); main_grid's split is already test.
     OVERRIDES+=(eval_set=v4_test)
 fi

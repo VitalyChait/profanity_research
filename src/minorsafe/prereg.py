@@ -7,7 +7,11 @@
 * the code was synced from a clean tree at or after the ``v4-prereg`` tag. ``scripts/remote.sh`` records both in
   ``.minorsafe_source.json``, because the lab copies have no ``.git``. On a git checkout the tree is asked
   directly;
-* the test set on disk (``data/v4_testset/build_meta.json``) has the digest written in the preregistration's §8.
+* the test set on disk (``data/v4_testset/build_meta.json``) has the digest written in the preregistration's §8, and
+  is not a rehearsal mock.
+
+``check-mock`` is the opposite gate, for ``run_comparison.sh v4mock``: it passes only on a mock test set built from
+dev prompts (``python -m minorsafe.v4slices mock``), so a rehearsal can never reply to a v4 test prompt.
 
 The tag is not created by any script: freezing is the step the roadmap names, after §8 is filled in.
 """
@@ -77,26 +81,46 @@ def problems(repo: Path, data_dir: Path) -> list[str]:
     meta_path = data_dir / TESTSET_META
     if not meta_path.is_file():
         out.append(f"no v4 test set at {meta_path.parent}")
-    elif expected is not None:
-        actual = str(json.loads(meta_path.read_text(encoding="utf-8")).get("digest", ""))
-        if actual != expected:
-            out.append(f"the test set's digest {actual} is not the preregistered {expected}")
+    else:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        if meta.get("mock"):
+            out.append("the test set on disk is a rehearsal mock (`v4slices mock`), not the v4 test set")
+        elif expected is not None and str(meta.get("digest", "")) != expected:
+            out.append(f"the test set's digest {meta.get('digest', '')} is not the preregistered {expected}")
     return out
+
+
+def mock_problems(data_dir: Path) -> list[str]:
+    """Why a rehearsal (``run_comparison.sh v4mock``) may not start: it may run only on a mock test set."""
+    meta_path = data_dir / TESTSET_META
+    if not meta_path.is_file():
+        return [f"no test set at {meta_path.parent}; build one with `python -m minorsafe.v4slices mock`"]
+    if json.loads(meta_path.read_text(encoding="utf-8")).get("mock") is not True:
+        return ["the test set on disk is not a mock: a rehearsal never replies to v4 test prompts"]
+    return []
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("command", choices=["check"])
+    parser.add_argument("command", choices=["check", "check-mock"])
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--data-dir", type=Path)
     args = parser.parse_args(argv)
-    found = problems(args.repo_root, args.data_dir or args.repo_root / "data")
+    data_dir = args.data_dir or args.repo_root / "data"
+    if args.command == "check-mock":
+        found, what = mock_problems(data_dir), "Rehearsal"
+    else:
+        found, what = problems(args.repo_root, data_dir), "Confirmatory v4 launch"
     if found:
-        print("Confirmatory v4 launch refused:\n" + "\n".join(f"  - {p}" for p in found), file=sys.stderr)
+        print(f"{what} refused:\n" + "\n".join(f"  - {p}" for p in found), file=sys.stderr)
         return 1
-    print(f"Confirmatory v4 launch covered by {TAG}.")
+    print(
+        "Rehearsal on a mock test set."
+        if args.command == "check-mock"
+        else f"Confirmatory v4 launch covered by {TAG}."
+    )
     return 0
 
 

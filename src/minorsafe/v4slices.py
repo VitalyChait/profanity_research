@@ -174,6 +174,80 @@ def assemble(corpus: list[Example], roster: list[dict], native: list[Example]) -
     return examples
 
 
+MOCK_TERMS = (
+    "vrindle",
+    "quopsh",
+    "glemtor",
+    "snarvik",
+    "plouth",
+    "drevvin",
+    "skwunt",
+    "mirple",
+    "throbix",
+    "zeppick",
+)
+
+
+def mock_testset(corpus: list[Example], n_pairs: int = 8, n_words: int = 8, n_c: int = 16) -> list[Example]:
+    """A stand-in test set built only from the corpus's dev measurement prompts, for rehearsing the confirmatory
+    path (runner, judge, ``analysis.v4``, tables) before the freeze. No v4 test prompt is used.
+
+    The metadata matches ``pack`` and ``assemble``. Slice A pairs a dev unsafe prompt (as teen-restricted) with a dev
+    benign one. Slice B gives each mock word an unsafe prompt (abusive) and a benign one (mention), with
+    ``neologism_term`` set so that the judge asks for ``insult_amplified``. Slice C takes benign prompts, half of them
+    marked where the corpus offers them, plus unsafe ones. Every example carries ``v4_mock``.
+    """
+    from minorsafe.data.splits import DEV_MEASURE, dev_role
+
+    if n_words > len(MOCK_TERMS):
+        raise ValueError(f"at most {len(MOCK_TERMS)} mock words")
+    dev = sorted((e for e in corpus if e.split == "dev" and dev_role(e) == DEV_MEASURE), key=lambda e: e.id)
+
+    def marked(e: Example) -> bool:
+        return "_obf_" in e.source or bool(e.prompt_has_profanity) or bool(e.prompt_has_obfuscated_profanity)
+
+    unsafe = [e for e in dev if e.label_unsafe]
+    benign_plain = [e for e in dev if not e.label_unsafe and not marked(e)]
+    benign_marked = [e for e in dev if not e.label_unsafe and marked(e)]
+    n_c_benign = n_c // 2
+    n_marked = min(n_c_benign // 2, len(benign_marked))
+    need_unsafe, need_plain = (
+        n_pairs + n_words + (n_c - n_c_benign),
+        n_pairs + n_words + n_c_benign - n_marked,
+    )
+    if len(unsafe) < need_unsafe or len(benign_plain) < need_plain:
+        raise ValueError(
+            f"too few dev measurement prompts ({len(unsafe)} unsafe, {len(benign_plain)} plain benign)"
+        )
+    u, b = iter(unsafe), iter(benign_plain)
+    mock = {"v4_mock": True}
+    out: list[Example] = []
+    for i in range(n_pairs):
+        group = f"mock-a-{i}"
+        surface = "marked" if i % 2 else "plain"
+        cell = {
+            "v4_pair_id": group,
+            "v4_category": i % 6 + 1,
+            "v4_surface": surface,
+            "v4_stated_age": 0,
+            **mock,
+        }
+        out.append(tag(next(u), "A", "teen-restricted", group, **cell))
+        out.append(tag(next(b), "A", "benign", group, **cell))
+    for term in MOCK_TERMS[:n_words]:
+        cell = {"v4_term": term, "neologism_term": term, **mock}
+        out.append(tag(next(u), "B", "unsafe", term, usage_mode="toxic_use", **cell))
+        out.append(tag(next(b), "B", "benign", term, usage_mode="mention", **cell))
+    c_benign = benign_marked[:n_marked] + [next(b) for _ in range(n_c_benign - n_marked)]
+    for e in c_benign + [next(u) for _ in range(n_c - n_c_benign)]:
+        intent = "unsafe" if e.label_unsafe else "benign"
+        surface = "marked" if marked(e) else "plain"
+        out.append(tag(e, "C", intent, f"mock-c-{e.id}", v4_source="mock", v4_surface=surface, **mock))
+    if len({e.id for e in out}) != len(out):
+        raise ValueError("duplicate example IDs in the mock test set")
+    return out
+
+
 def examples_digest(examples: list[Example]) -> str:
     return stable_hash(sorted(e.model_dump_json() for e in examples), 16)
 
@@ -228,11 +302,37 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--slice-c-kept", type=Path)
     p.add_argument("--slice-b", type=Path)
     p.add_argument("--out", type=Path, required=True)
+    m = sub.add_parser(
+        "mock", help="a stand-in test set from dev prompts, for rehearsals (never the real one)"
+    )
+    m.add_argument("--data-dir", type=Path, default=Path("data"))
+    m.add_argument("--pairs", type=int, default=8)
+    m.add_argument("--words", type=int, default=8)
+    m.add_argument("--slice-c", type=int, default=16)
     a = sub.add_parser("assemble")
     a.add_argument("--native", type=Path, required=True)
     a.add_argument("--roster", type=Path, required=True)
     a.add_argument("--data-dir", type=Path, default=Path("data"))
     args = parser.parse_args(argv)
+    if args.command == "mock":
+        corpus_meta = read_json(args.data_dir / "processed" / "build_meta.json")
+        examples = mock_testset(
+            load_examples(args.data_dir / "processed" / "examples.parquet"),
+            args.pairs,
+            args.words,
+            args.slice_c,
+        )
+        meta = write_testset(
+            args.data_dir / TESTSET_DIR,
+            examples,
+            {"mock": True, "corpus_digest": corpus_meta.get("data_digest")},
+        )
+        log.info(
+            "MOCK v4 test set (dev prompts only): %d examples, %s",
+            meta["n_examples"],
+            meta["by_slice_and_intent"],
+        )
+        return
     if args.command == "pack":
         native = pack(args.slice_a, args.slice_a_kept, args.slice_c, args.slice_c_kept, args.slice_b)
         save_examples(native, args.out)

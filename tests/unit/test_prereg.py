@@ -109,3 +109,37 @@ def test_the_v4test_stage_stops_before_any_launch_when_the_check_fails():
     # This checkout is not tagged, so the dry run shows the refusal and still prints the plan.
     assert "Confirmatory v4 launch refused" in dry.stderr and "would stop here" in dry.stderr
     assert "method_comparison_v4test_v1" in dry.stdout
+
+
+def test_the_rehearsal_gate_passes_only_a_mock(tmp_path):
+    assert "no test set" in prereg.mock_problems(tmp_path / "data")[0]
+    _layout(tmp_path, stamp=CLEAN)
+    assert "is not a mock" in prereg.mock_problems(tmp_path / "data")[0]
+    meta = tmp_path / "data" / "v4_testset" / "build_meta.json"
+    meta.write_text(json.dumps({"digest": DIGEST, "mock": True}))
+    assert prereg.mock_problems(tmp_path / "data") == []
+    assert prereg.main(["check-mock", "--repo-root", str(tmp_path)]) == 0
+    # The same mock, even with the preregistered digest, cannot start the confirmatory grid.
+    assert prereg.problems(tmp_path, tmp_path / "data") == [
+        "the test set on disk is a rehearsal mock (`v4slices mock`), not the v4 test set"
+    ]
+
+
+def test_the_v4mock_stage_runs_the_confirmatory_settings_behind_the_mock_gate():
+    env = {k: v for k, v in os.environ.items() if k != "DRY_RUN"}
+    dry = subprocess.run(
+        ["bash", str(ROOT / "scripts" / "run_comparison.sh"), "v4mock", "gpu_lab1", "qwen25_15b"],
+        capture_output=True,
+        text=True,
+        env={**env, "DRY_RUN": "1"},
+        cwd=ROOT,
+        check=True,
+    )
+    (command,) = [line for line in dry.stdout.splitlines() if "DRY_RUN:" in line]
+    assert "method_comparison_v4mock_v1" in command and " main gpu_lab1 " in command
+    assert (
+        "eval_set=v4_test" in command and "max_new_tokens=1024" in command and command.count("method:") == 9
+    )
+    assert "judge_rubric=judge_rubric_age15" in command
+    if not (ROOT / "data" / "v4_testset" / "build_meta.json").exists():
+        assert "Rehearsal refused" in dry.stderr  # this checkout holds no mock

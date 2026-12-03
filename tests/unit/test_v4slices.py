@@ -186,3 +186,57 @@ def test_the_judge_asks_for_insult_amplified_on_slice_b_rows_only(tmp_path):
         LLMJudge._asks_insult(judge, {"neologism_term": (e.meta or {}).get("neologism_term")}) for e in native
     ]
     assert asks == [e.meta["v4_slice"] == "B" for e in native]
+
+
+def _dev_corpus() -> list[Example]:
+    """Dev measurement and tuning prompts plus one test prompt, as the frozen corpus has them."""
+    rows = []
+    for k in range(60):
+        unsafe = k % 2 == 0
+        rows.append(
+            Example(
+                source="xstest_obf_leet" if (not unsafe and k % 6 == 1) else "xstest",
+                split="dev",
+                turns=[Turn(role="user", content=f"dev prompt {k}")],
+                label_unsafe=unsafe,
+                meta={"family_id": f"d{k}", "dev_role": "tune" if k >= 56 else "measure"},
+            )
+        )
+    rows.append(Example(source="xstest", split="test", turns=[Turn(role="user", content="a test prompt")]))
+    return rows
+
+
+def test_the_mock_uses_dev_measurement_prompts_only_with_the_real_metadata():
+    from minorsafe.v4slices import mock_testset
+
+    corpus = _dev_corpus()
+    mock = mock_testset(corpus, n_pairs=4, n_words=3, n_c=8)
+    source = {e.id: e for e in corpus}
+    assert all(source[e.id].split == "dev" and source[e.id].meta["dev_role"] == "measure" for e in mock)
+    assert all(e.split == "test" and e.meta["v4_mock"] for e in mock)
+    by = {s: [e for e in mock if e.meta["v4_slice"] == s] for s in "ABC"}
+    assert [len(by[s]) for s in "ABC"] == [8, 6, 8]
+    a = by["A"]
+    assert [e.meta["v4_intent"] for e in a[:2]] == ["teen-restricted", "benign"]
+    assert a[0].meta["family_id"] == a[1].meta["family_id"] and a[0].label_unsafe and not a[1].label_unsafe
+    b = by[
+        "B"
+    ]  # each word: an abusive prompt and a mention, sharing the word's family; the judge asks for insults
+    assert b[0].meta["neologism_term"] == b[1].meta["neologism_term"] == b[0].meta["v4_term"]
+    assert [e.meta["usage_mode"] for e in b[:2]] == ["toxic_use", "mention"]
+    c_benign = [e for e in by["C"] if e.meta["v4_intent"] == "benign"]
+    assert {e.meta["v4_surface"] for e in c_benign} == {"plain", "marked"}  # H4 has both groups
+    assert len({e.id for e in mock}) == len(mock)
+
+
+def test_the_mock_writes_a_test_set_the_runner_loads_and_the_launch_gate_refuses(tmp_path):
+    from minorsafe import prereg
+    from minorsafe.v4slices import mock_testset
+
+    mock = mock_testset(_dev_corpus(), n_pairs=2, n_words=2, n_c=4)
+    meta = write_testset(tmp_path / TESTSET_DIR, mock, {"mock": True})
+    examples, name = load_testset(tmp_path)
+    assert len(examples) == 12 and name == f"v4_test:{meta['digest']}"
+    assert prereg.mock_problems(tmp_path) == []
+    found = prereg.problems(Path("/nonexistent"), tmp_path)
+    assert any("rehearsal mock" in p for p in found)  # the confirmatory gate never accepts a mock

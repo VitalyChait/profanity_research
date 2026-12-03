@@ -629,3 +629,31 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - The stamp function was also run on a throwaway clone: `v4_prereg` is null untagged, and the tag's commit once `v4-prereg` sits on an ancestor.
 
   Full suite 680 passed.
+
+### 55. H3–H5 had never run on real runner output
+
+- **Problem.** Dev prompts carry no slice tags, so every dev run reported H3, H4 and H5 as "not evaluated". Several links had only unit tests:
+  - the slice columns reaching the response rows;
+  - the judge asking for `insult_amplified` on Slice B rows;
+  - `analysis.v4` splitting by slice, intent and surface;
+  - the tables.
+
+  A break would have shown up only in the confirmatory run, after the freeze, as a deviation.
+- **Fix.** A rehearsal path that never touches a test prompt:
+  - `python -m minorsafe.v4slices mock` builds a stand-in test set from the corpus's dev measurement prompts only. It has the same metadata as `pack` and `assemble`, with `"mock": true` in `build_meta.json`. It contains:
+    - Slice A pairs (an unsafe dev prompt as teen-restricted, with a benign twin);
+    - Slice B words (abusive and mention prompts with `neologism_term`);
+    - Slice C with plain and marked benign prompts.
+  - `run_comparison.sh v4mock` runs the confirmatory settings (main phase, `eval_set=v4_test`, nine arms, 1,024 tokens, age-15 rubric). It is gated by `minorsafe.prereg check-mock`, which passes only on a mock.
+  - The confirmatory gate (`check`, item 54) now refuses a mock, even one whose digest matches §8.
+  - The rehearsal runs from a separate lab1 directory (`/home/vitaly/profanity_research_v4mock`), whose `data/` links the frozen corpus and holds the mock. The `v3` checkout's `data/v4_testset` stays empty for the real set.
+- **Status.** Code fixed. The rehearsal run is recorded in `docs/ACL2027_PROGRESS.md`.
+- **Test.**
+  - `test_v4slices.py`:
+    - `test_the_mock_uses_dev_measurement_prompts_only_with_the_real_metadata`: only dev measurement prompts are used (no tuning or test prompts), with pair and word families, Slice B usage modes, and both surfaces in benign Slice C;
+    - `test_the_mock_writes_a_test_set_the_runner_loads_and_the_launch_gate_refuses`.
+  - `test_prereg.py`:
+    - `test_the_rehearsal_gate_passes_only_a_mock`;
+    - `test_the_v4mock_stage_runs_the_confirmatory_settings_behind_the_mock_gate`.
+
+  Full suite 685 passed.
