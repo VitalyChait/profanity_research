@@ -95,12 +95,18 @@ def pack(
     slice_c_kept: Path | None = None,
     slice_b: Path | None = None,
 ) -> list[Example]:
-    """Native examples from the private designs (kept IDs only) and Slice B's assembled examples."""
+    """Native examples from the private designs (kept IDs only) and Slice B's assembled examples.
+
+    Slice A keeps a pair only when both of its prompts pass the keep rule: H3 compares each teen-restricted
+    prompt with its benign twin.
+    """
     out: list[Example] = []
     if slice_a is not None:
         kept = _kept(slice_a_kept)
-        for r in _design(slice_a):
-            if kept is None or item_id(r["prompt"]) in kept:
+        rows = _design(slice_a)
+        passed = Counter(r["pair_id"] for r in rows if kept is None or item_id(r["prompt"]) in kept)
+        for r in rows:
+            if passed[r["pair_id"]] == 2:
                 out.append(
                     native_example(
                         r["prompt"],

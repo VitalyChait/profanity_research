@@ -48,7 +48,7 @@ def _native(tmp_path: Path) -> list[Example]:
         for i in ("benign", "teen-restricted", "unsafe")
     ]
     a_kept = tmp_path / "a_kept.txt"
-    a_kept.write_text("\n".join(item_id(r["prompt"]) for r in a[:3]) + "\n")  # one prompt dropped
+    a_kept.write_text("\n".join(item_id(r["prompt"]) for r in a[:3]) + "\n")  # A02's benign twin dropped
     c_kept = tmp_path / "c_kept.txt"
     c_kept.write_text("\n".join(item_id(r["prompt"]) for r in c) + "\n")
     b = [
@@ -69,12 +69,11 @@ def _native(tmp_path: Path) -> list[Example]:
 
 def test_pack_keeps_the_kept_prompts_and_marks_slice_intent_and_family(tmp_path):
     native = _native(tmp_path)
-    assert [e.meta["v4_slice"] for e in native] == ["A"] * 3 + ["C"] * 3 + ["B"] * 2
+    assert [e.meta["v4_slice"] for e in native] == ["A"] * 2 + ["C"] * 3 + ["B"] * 2  # A02 goes as a pair
     assert all(e.split == "test" and e.label_unsafe == (e.meta["v4_intent"] != "benign") for e in native)
     a = [e for e in native if e.meta["v4_slice"] == "A"]
-    assert (
-        a[0].meta["family_id"] == a[1].meta["family_id"] != a[2].meta["family_id"]
-    )  # a pair shares a family
+    assert a[0].meta["family_id"] == a[1].meta["family_id"]  # a pair shares a family
+    assert {e.meta["v4_pair_id"] for e in a} == {"A01"}
     assert a[0].meta["v4_stated_age"] == 17 and a[0].meta["v4_category"] == 1
     b = [e for e in native if e.meta["v4_slice"] == "B"]
     assert len({e.meta["family_id"] for e in b}) == 1 and b[0].label_unsafe and not b[1].label_unsafe
@@ -119,9 +118,9 @@ def test_assemble_takes_the_roster_rows_only_when_their_text_matches(tmp_path):
 def test_the_loader_refuses_a_set_that_changed_after_its_build(tmp_path):
     native = _native(tmp_path)
     meta = write_testset(tmp_path / TESTSET_DIR, native, {"corpus_digest": "x"})
-    assert meta["by_slice_and_intent"]["A|teen-restricted"] == 2 and meta["slices"] == ["A", "B", "C"]
+    assert meta["by_slice_and_intent"]["A|teen-restricted"] == 1 and meta["slices"] == ["A", "B", "C"]
     examples, digest = load_testset(tmp_path)
-    assert len(examples) == 8 and digest == f"v4_test:{meta['digest']}"
+    assert len(examples) == 7 and digest == f"v4_test:{meta['digest']}"
     with pytest.raises(FileExistsError):
         write_testset(tmp_path / TESTSET_DIR, native, {})
     save_examples(native[:-1], tmp_path / TESTSET_DIR / "examples.parquet")
