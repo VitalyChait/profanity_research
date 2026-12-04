@@ -154,7 +154,10 @@ Keep this block current. The dated entries below it record each session, newest 
   - 14 of 36 shards were scored and saved as score version `c5b0edccb218`: 6,650 replies, every one parsed (`judge_parse_ok` 1.0).
   - The 15th shard was being scored and was lost.
   - The code is fine; the account needs credit.
-- **Tokens.** The score files do not record judge tokens. At the supplement's rate (about 1.4k tokens per reply), about 9.3M were used, plus up to 0.7M on the lost shard; the remaining 22 shards (10,450 replies) need about 15M.
+- **Tokens.** At the supplement's rate (about 1.4k tokens per reply), about 9.3M were used, plus up to 0.7M on the lost shard; the remaining 22 shards (10,450 replies) need about 15M.
+  - *Correction, 13:45:* the score files do record judge tokens (`judge_tok_in`, `judge_tok_out`); the first check searched for the wrong column name.
+  - The 14 saved shards used 5.04M input and 4.42M output tokens (9.47M, 1.42k per reply).
+  - For comparison, scoring all 17,100 replies took gpt-oss 13.8M input and 2.7M output tokens (2 h 03 min on lab2), and Phi-4 12.9M and 1.9M (2 h 46 min).
 - **Resume** (after the author adds credit or raises the limit in the Mistral console): rerun the same detached chain on lab1 with `STAGE_MISTRAL_KEY=1` (`results/logs/v4test_mlarge_chain.sh`). `eval` skips the 14 saved shards ("already scored") and scores the other 22.
 - **Meanwhile.** gpt-oss on lab2 is unaffected (23/36 at 07:59), and Phi-4 follows it. The preregistered confirmatory analysis needs the complete Mistral Large 4 version, so it waits. The secondary-judge analyses (§4 measurement checks) can run once the lab2 scores are restored.
 
