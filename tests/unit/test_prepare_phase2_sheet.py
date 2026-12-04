@@ -81,6 +81,8 @@ def test_phase_3_samples_test_replies_by_slice_and_refuses_dev_replies(tmp_path)
     assert (private / "phase3_key.csv").exists() and not (private / "phase2_key.csv").exists()
     assert "v4_slice" not in pd.read_csv(review / "reviewer_a.csv").columns
     assert (review / "STEPS_WINDOWS.txt").read_text().startswith("PHASE 3 REPLY SHEET")
+    # The instructions are shared by both phases, so they must not name one (IMPROVEMENTS 79).
+    assert "Phase 2" not in (review / "RATING_INSTRUCTIONS.md").read_text()
     with pytest.raises(ValueError, match="test prompts only"):
         mod.build(_responses(mod), tmp_path / "phase3_dev", phase=3)
 

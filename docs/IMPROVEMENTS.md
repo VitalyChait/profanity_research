@@ -1035,3 +1035,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** Docstring only: H2 follows the interval rule, and its Holm tests do not decide the verdict. No code or result changes. This is a dated change after the tag (§7).
 - **Status.** Fixed.
 - **Test.** The analysis tests pass unchanged (`test_analysis_v4.py`); the full suite passed.
+
+### 79. The Phase 3 sheet's rating instructions were headed "Phase 2"
+
+- **Problem.** `prepare_phase2_sheet.py` copies `report/acl2027/review/reply_rater.md` into every sheet's `review/RATING_INSTRUCTIONS.md`. The template's first line was "# Independent reply review (Phase 2)", so the Phase 3 audit sheet (built 4 December, 08:46) told the raters it was Phase 2.
+- **Fix.** The template header is now phase-neutral ("# Independent reply review"); the sheet's `STEPS_WINDOWS.txt` already names the phase. The Phase 3 `review/RATING_INSTRUCTIONS.md` was replaced with the corrected file on lab1 and the workstation, before any rater saw it. The sample and the key are unchanged.
+- **Status.** Fixed.
+- **Test.** `test_prepare_phase2_sheet.py::test_phase_3_samples_test_replies_by_slice_and_refuses_dev_replies` now asserts that the Phase 3 instructions do not say "Phase 2". It fails on the old template and passes on the fix; the full suite passed.
