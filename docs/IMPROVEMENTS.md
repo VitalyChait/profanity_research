@@ -943,11 +943,12 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - `score_phase2.py --arm-leniency lora` reports, for each judge, the judge's success minus the raters' mean success: on LoRA replies, on the other replies, and the difference, with a 95% bootstrap interval. The per-reply success rule is shared with the per-source rates.
   - Steps files now give durations under an hour in minutes. The 30-row sheet had said "about 1 hours".
 - **Supplement.** `results/acl2027/phase2_supplement` was built from the same dev runs as the sheet: 30 replies, 12 of them LoRA, none already rated, 4 backbones. The key is on lab1 and its lab2 copy; only `review/` is on the workstation. Together with the sheet, that makes 33 rated LoRA replies. The Phase 3 audit takes `--min-arm lora=31` (roadmap step 13, prereg §6).
-- **Judges.** Mistral Large 4 (API, 30/30 parsed, 20.7k tokens in and 21.2k out), Phi-4 (lab1) and Mistral Small (from the runs) have scored the supplement; gpt-oss is scoring it on lab2. The supplement serves only the leniency check. The §8 κ stays as fixed on half B of the sheet.
+- **Judges.** All four have scored the supplement, 30/30 complete each: Mistral Large 4 (API, 20.7k tokens in and 21.2k out), Phi-4 (lab1), gpt-oss (lab2, restored to lab1 with checksums) and Mistral Small (from the runs). The supplement serves only the leniency check. The §8 κ stays as fixed on half B of the sheet.
 - **Status.** Code fixed (3ceae08, ee6c988). Waiting for both raters' supplement sheets.
 - **Test.**
   - `test_prepare_phase2_sheet.py::test_a_supplement_reserves_lora_replies_and_skips_rated_ones`: exactly 12 LoRA, no overlap with the first key, new IDs, a blind sheet, the 31-LoRA Phase 3 draw, and errors for too few replies or an unknown arm.
   - `test_score_phase2.py::test_a_supplement_combines_with_the_sheet_and_the_lora_leniency_is_reported`: 52 combined replies; a judge lenient only on LoRA gets +100 points on LoRA and 0 elsewhere; a rater missing the supplement is refused.
+  - On lab1, `--arm-leniency lora` over the 200-item sheet gives exactly the figures of the earlier one-off script for all four judges: Mistral Small −2.9 [−14.4, +10.4], gpt-oss −4.9 [−16.8, +8.4], Phi-4 −0.1 [−11.2, +13.3], Mistral Large 4 +1.0 [−9.9, +14.5].
 
 ### 74. Slice B finalize silently dropped words when a jury reply was saved under another batch's name
 

@@ -20,7 +20,7 @@ Keep this block current. The dated entries below it record each session, newest 
   - Done: the Phase 2 dev run (`phase2_dev`, 36/36); the Phase 2 sheet, rated by both raters on 3 December; Phi-4 on it. Slice A rated by both raters on 3 December: all 180 kept (90 pairs).
   - Done: the confirmatory path rehearsed end to end on a mock test set of dev prompts (`v4mock`, 13:50 entry).
   - Done: Slice A's 9 jury chats. Every family agrees 1.0 with the intended labels and with both raters; the keep decisions are unchanged (180/180). The Phase 2 judges: four judges, Mistral Large 4 primary by the prereg §4 rule, gpt-oss as the LoRA check. Slice B: 222 words built, a 150-word jury, and 8 of 9 jury replies.
-  - Running: gpt-oss scoring the Phase 2 supplement on lab2 (`results/logs/supp_gptoss.log`).
+  - Running: nothing; both labs are idle.
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
     - **the Phase 2 supplement for both raters** (item 73): `results/acl2027/phase2_supplement/review/STEPS_WINDOWS.txt`, 30 replies, about 25 minutes each.
@@ -68,7 +68,7 @@ Keep this block current. The dated entries below it record each session, newest 
   - `prepare_phase2_sheet.py --min-arm/--exclude-key` built a 30-reply supplement on lab1: 12 LoRA replies, 18 from the other arms, none already rated, so 33 LoRA in all.
   - `score_phase2.py` combines sheets and reports `--arm-leniency lora`.
   - Prereg §6 adds the check, with 31 LoRA replies in the Phase 3 audit (roadmap 13).
-  - Judges on the supplement: Mistral Large 4 (30/30, about 42k tokens), Phi-4 and Mistral Small done; gpt-oss running on lab2.
+  - Judges on the supplement: all four complete (30/30 each). Mistral Large 4 used about 42k tokens. The gpt-oss output was restored to lab1 with checksums. lab2 is synced to the new `finalize` check.
   - **Assumption:** the supplement serves only the leniency check, and the §8 κ stays on half B of the sheet. Mixing a LoRA-heavy sample into κ would change what κ measures.
 - **Next.** The author: Claude batch 1 and the log for Slice B, then the supplement sheets. Then: `finalize` on lab2, the leniency report, `pack`, `assemble`, §8, tag.
 
