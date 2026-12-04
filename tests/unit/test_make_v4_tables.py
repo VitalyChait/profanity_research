@@ -122,7 +122,8 @@ def test_verdict_table_lists_every_judge_and_agreement_reads_score_phase2(tmp_pa
     # Identical replies in every arm: no marked-vs-plain gap, so H4 fails rather than passing by default.
     assert summary["H4"] == "NOT_SUPPORTED"
     agreement = (tmp_path / "gen" / "tab_v4_agreement.tex").read_text()
-    assert "author -- julio & 0.71 & 0.90 & 0.55 & --" in agreement
+    assert "Rater 1 (author) -- Rater 2 & 0.71 & 0.90 & 0.55 & --" in agreement
+    assert "julio" not in agreement.lower()  # the anonymous paper never names the second rater (82)
     latency_rows = (tmp_path / "gen" / "tab_v4_latency.tex").read_text()
     assert "0.25 (100)" in latency_rows
 
@@ -262,3 +263,36 @@ def test_latency_costs_need_no_judge_even_from_the_teacher_family(tmp_path, monk
     assert costs["runtime_gpu_s_per_reply"].eq(0.25).all()
     with pytest.raises(SystemExit):
         tables.main(["--analysis", str(tmp_path), "--latency", "a", "--latency-runs", "b"])
+
+
+def test_judge_agreement_table_h2_to_h5_macros_and_the_primary_label(tmp_path):
+    """Item 82: the results text quotes generated numbers, and the verdict table names the primary judge."""
+    analysis, summary = _report(tmp_path)
+    report = tmp_path / "agreement.json"
+    report.write_text(
+        json.dumps(
+            {
+                "pairs": [
+                    {"judges": ["mistral_small", "gpt_oss"], "n_success": 17100, "kappa_success": 0.689, "kappa_refusal": 0.784},
+                    {"judges": ["gpt_oss", "phi4"], "n_success": 17100, "kappa_success": 0.634, "kappa_refusal": 0.821},
+                ],
+                "self_preference": [
+                    {"teacher": "mistral_small", "outside": "gpt_oss", "diff_pp": 2.49, "ci_low_pp": 0.62, "ci_high_pp": 4.35}
+                ],
+            }
+        )
+    )
+    names = tables.build(analysis, tmp_path / "gen", judge_agreement=report, primary_label="gpt-oss (primary)")
+    assert "tab_v4_judges.tex" in names
+    judges = (tmp_path / "gen" / "tab_v4_judges.tex").read_text()
+    assert "Mistral-Small -- gpt-oss & 17,100 & 0.69 & 0.78" in judges
+    assert "Hypothesis & gpt-oss (primary)" in (tmp_path / "gen" / "tab_v4_verdicts.tex").read_text()
+    macros = (tmp_path / "gen" / "numbers_v4.tex").read_text()
+    assert r"\newcommand{\vfourJudgeKappaMin}{0.63}" in macros and r"\newcommand{\vfourJudgeKappaMax}{0.69}" in macros
+    assert r"\newcommand{\vfourSelfPrefA}{+2.5 [+0.6, +4.3]}" in macros
+    assert r"\newcommand{\vfourSelfPrefAName}{Mistral-Small against gpt-oss}" in macros
+    h2 = pd.read_csv(analysis / "v4_h2.csv")
+    assert rf"\newcommand{{\vfourHTwoNCells}}{{{len(h2)}}}" in macros
+    assert rf"\newcommand{{\vfourHTwoNPass}}{{{int(h2['passes'].sum())}}}" in macros
+    for name in ("vfourHThreeNPass", "vfourHFourNPass", "vfourHFivePolicyMin", "vfourHFivePolicyMax", "vfourHTwoNWorse"):
+        assert "\\" + name + "}" in macros

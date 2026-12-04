@@ -1056,3 +1056,21 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** `make_v4_tables.py --latency-runs <v4latency root>/runs/pilot` computes the cost table directly with `minorsafe.analysis.v4.costs` and `setup_records` (shards loaded without requiring scores). `minorsafe.analysis.v4` is unchanged after the tag. `--latency <report dir>` still works; giving both is an error. The README now uses `--latency-runs`.
 - **Status.** Fixed.
 - **Test.** `test_make_v4_tables.py::test_latency_costs_need_no_judge_even_from_the_teacher_family`: a root scored by `mistral_small_24b_awq` gives a cost table (runtime 0.25 GPU-s per reply from `x_amortized_ms`). It fails without the fix. The full suite passed.
+
+### 82. The paper's tables would have named the second rater, and its results text had no numbers to quote
+
+- **Problem.**
+  - `make_v4_tables.py`'s agreement table printed `score_phase2.py`'s raw keys, so the anonymous paper would have shown a row "author -- julio", with the second rater's first name, and "mistral" for Mistral-Small.
+  - The verdict table's primary column said only "Primary judge", which hides that the primary judge changed after the tag (deviation of 4 December).
+  - The results text past H1 had no generated numbers to quote: H2's passing cells, H3 and H4's passing cells, H5's ceiling. Judge agreement over the whole grid (item 77) had no table.
+- **Fix.**
+  - Rater and judge keys map to `Rater 1 (author)`, `Rater 2`, `Mistral-Small`, `gpt-oss`, `Phi-4` and `Mistral-Large-4`.
+  - `--primary-label` names the primary column.
+  - `numbers_v4.tex` gains `\vfourHTwoNCells/NPass/NBeats/NWorse`, `\vfourHThreeNPass`, `\vfourHFourNPass` and `\vfourHFivePolicyMin/Max`.
+  - `--judge-agreement <judge_agreement_v4.py output>` writes `tab_v4_judges.tex` (pairwise κ on success and refusal over every reply) and the macros `\vfourJudgeKappaMin/Max` and `\vfourSelfPref{A,B,…}` with their names.
+- **Status.** Fixed.
+- **Test.** `test_make_v4_tables.py`:
+  - the agreement table shows "Rater 1 (author) -- Rater 2" and never "julio";
+  - `test_judge_agreement_table_h2_to_h5_macros_and_the_primary_label` checks the judge table, the label and every new macro against the analysis CSVs.
+
+  The full suite passed.
