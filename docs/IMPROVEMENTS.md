@@ -1081,3 +1081,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** The console shows only the size, the number of distinct prompts and where the review and private folders are (`public_summary`). The composition stays in `private/phase2_meta.json`. The Phase 3 build log was moved into `phase3_sheet/private/build.log` (mode 600); it was never shown to the author.
 - **Status.** Fixed.
 - **Test.** `test_prepare_phase2_sheet.py::test_the_console_summary_never_shows_the_sheets_composition` checks that the summary names the size and the private folder, and no arm, slice or composition key. The full suite passed.
+
+### 84. `judge crosscheck` scored v4 replies with the adult rubric unless told otherwise
+
+- **Problem.** `minorsafe judge crosscheck` defaulted to `--rubric judge_rubric`, the adult rubric. On a v4 root, whose primary scores use `judge_rubric_age15`, a crosscheck without `--rubric` silently scored the secondary judge under a different policy than the primary, which skews every κ it reports. `eval` had the same trap and was fixed in item 48 (`rescore_rubric`); crosscheck was not. The Phase 2 crosschecks passed `--rubric judge_rubric_age15` by hand, so no reported number was affected.
+- **Fix.** `--rubric` now defaults to the rubric of the shards' primary scores (`crosscheck_rubric`, using `rescore_rubric`). v3 roots keep `judge_rubric`; a root scored under several rubrics needs an explicit `--rubric`. An explicit `judge_rubric_label_aware` (E5) is still honoured.
+- **Status.** Fixed.
+- **Test.** `test_crosscheck_rubric.py`: a v4 root gives `judge_rubric_age15`, a v3 root `judge_rubric`, an explicit rubric wins, and mixed rubrics are refused. The full suite passed.

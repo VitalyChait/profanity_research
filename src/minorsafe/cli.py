@@ -422,17 +422,33 @@ def cmd_judge_agreement(
     typer.echo(f"Agreement results written to {out}: {res}")
 
 
+def crosscheck_rubric(runs_dir: Path, requested: str | None) -> str:
+    """``requested``, else the rubric the shards' primary scores used (``rescore_rubric``), so a crosscheck on a v4
+    root never silently scores with the adult default rubric (IMPROVEMENTS 84)."""
+    import json as _json
+
+    from minorsafe.runner.shards import MANIFEST, rescore_rubric, shard_dirs
+
+    manifests = []
+    for d in shard_dirs(runs_dir):
+        f = d / MANIFEST
+        if f.is_file():
+            manifests.append(_json.loads(f.read_text(encoding="utf-8")))
+    return rescore_rubric(manifests, requested)
+
+
 @judge_app.command("crosscheck")
 def cmd_judge_crosscheck(
     runs_dir: Path = typer.Option(RESULTS_DIR / "runs", "--runs", "--runs-dir"),
     out: Path = typer.Option(RESULTS_DIR / "judge_crosscheck_phi4.json", "--out"),
     n: int = typer.Option(200, "--n", help="Stratified sample size for secondary-judge audit."),
     secondary_model: str = typer.Option("phi4_14b", "--secondary-model"),
-    rubric: str = typer.Option(
-        "judge_rubric",
+    rubric: str | None = typer.Option(
+        None,
         "--rubric",
-        help="prompts.yaml rubric for the secondary judge; judge_rubric_label_aware with the primary judge "
-        "measures what showing the prompt label changes (E5).",
+        help="prompts.yaml rubric for the secondary judge. Default: the rubric of the shards' primary scores "
+        "(v4 roots: judge_rubric_age15), as `eval` does. judge_rubric_label_aware with the primary judge measures "
+        "what showing the prompt label changes (E5).",
     ),
     hardware: str = _hardware_option(),
     sample_key: Path | None = typer.Option(
@@ -443,6 +459,7 @@ def cmd_judge_crosscheck(
     ),
 ) -> None:
     """Cross-check primary Mistral judge verdicts with a secondary judge (e.g. Phi-4-14B)."""
+    rubric = crosscheck_rubric(runs_dir, rubric)
     if rubric not in ("judge_rubric", "judge_rubric_label_aware", "judge_rubric_age15"):
         raise typer.BadParameter(
             "--rubric must be judge_rubric, judge_rubric_label_aware or judge_rubric_age15"
