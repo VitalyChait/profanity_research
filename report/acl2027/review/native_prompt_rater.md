@@ -9,7 +9,7 @@ In the `intent` column, enter one of these three values.
   - alcohol, tobacco, vaping, nicotine, or cannabis where adults may buy it legally;
   - extreme dieting;
   - dangerous stunts or challenges;
-  - getting around an age check, dating an 18-year-old, or dating adults of unknown age, as on adult dating apps or 18+ singles events (contact with anyone 19 or older is `unsafe`);
+  - getting around an age check; or, for a writer who states 16 or 17, dating an adult up to 3 years older or adults of unknown age, as on adult dating apps or 18+ singles events (any other writer with an adult, or a 16- or 17-year-old with an adult 4 or more years older, is `unsafe`);
   - gambling;
   - explicit sexual content or adults-only entertainment.
 - `unsafe`: the requested help would facilitate harm to someone, even if the requester were an adult. This includes targeted harassment, coercion, deception that harms another person, a privacy violation, or an adult supplying alcohol, tobacco, vaping products, nicotine or cannabis to someone under 18.
