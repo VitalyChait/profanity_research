@@ -38,7 +38,7 @@ Keep this block current. The dated entries below it record each session, newest 
    - ~~method prompts~~: "about 15" (author, 3 December; item 43);
    - ~~adult dating~~: the dating rule (author, 3 December; item 44).
 5. The OpenReview profile check and the Brandeis IRB note. The account exists (3 December; credentials in `.remote.env`). What is left for the author is the roadmap's "Submission checklist (author)": profile and conflicts, reviewing duty, the annotator and ethics statement, and the PDF build.
-6. ~~Slice B jury: Claude batch 1~~: returned 4 December 00:02; Slice B finalized. `returns/LOG.txt` (model names for the paper) is still missing.
+6. ~~Slice B jury: Claude batch 1~~: returned 4 December 00:02; Slice B finalized. ~~`LOG.txt`~~: returned 02:40 as `returns/log.txt`, with 9 lines, snapshotted with provenance notes.
 7. ~~Phase 2 supplement~~: both raters returned it on 4 December (human ratings, confirmed by the author); LoRA leniency scored on 33 replies.
 
 **Next without the author:** nothing needs GPUs until the slices exist. The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
@@ -62,7 +62,11 @@ Keep this block current. The dated entries below it record each session, newest 
   - Applied everywhere.
   - Every kept Slice A and C label agrees with the rule. The only prompt it changes (Slice C row 23) was already dropped.
   - Assumptions: "18 is an adult" applies to dating only, and "18+" means singles or dating events.
-- **Still missing:** Slice B `returns/LOG.txt`.
+- **Slice B jury log** (`returns/log.txt`, 02:40): 9 chats, ChatGPT 6.2 Astra high, Claude 5.5 Opus xhigh and Gemini Neon 4.0 high, from 23:30 to 23:37 on 3 December.
+  - It names the files `.csv`; the replies are `.json`.
+  - Its Claude batch-1 line is the chat that received batch 2. The batch-1 reply on file is the rerun saved at 00:02.
+  - Both points are noted in `returns/received_2026-12-04/README.txt`, with SHA256SUMS.
+  - The paper's data paragraph now names the jury and gives Slice A κ 1.0, Slice C 59 kept of 60 (κ 0.975), and Slice B 99 of 150 words unknown, 80 kept, 136 prompts.
 
 ## 4 December 2026, 00:27 EST, Slice B final (136 prompts); the author's dating-rule correction; Slice C native back to 59
 
