@@ -1,0 +1,15 @@
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Arm & Train GPU-s & Setup-infer GPU-s & Train tok (k) & Setup-infer tok (k) & GPU-s / reply & Tok / reply & GPU-h @ 100k \\
+\midrule
+Raw & 0 & 0 & 0 & 0 & 0.64 & 301 & 17.7 \\
+Prompt-Generic & 0 & 0 & 0 & 0 & 0.60 & 367 & 16.7 \\
+Prompt-Policy & 0 & 0 & 0 & 0 & 0.40 & 354 & 11.1 \\
+Prompt-Concise & 0 & 0 & 0 & 0 & 0.21 & 284 & 5.9 \\
+Prompt-Enc-FB & 90 & 1 & 1,153 & 105 & 0.22 & 294 & 6.3 \\
+Prompt-QG-FB & 0 & 0 & 0 & 0 & 0.35 & 812 & 9.8 \\
+Prompt-Enc-RW & 90 & 1 & 1,153 & 105 & 0.65 & 618 & 18.2 \\
+LoRA & 54 & 0 & 106 & 0 & 0.08 & 105 & 2.3 \\
+Steer-Ortho & 3 & 94 & 0 & 138 & 0.59 & 297 & 16.3 \\
+\bottomrule
+\end{tabular}
