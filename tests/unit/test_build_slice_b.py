@@ -199,3 +199,38 @@ def test_abusive_only_words_fill_the_pool_and_the_slice_when_paired_words_run_sh
             (returns / f"{fam}_batch_{i:02d}.json").write_text(json.dumps(answers))
     with pytest.raises(ValueError, match="only 75 words are unknown to every family"):
         mod.main(["--data-dir", str(data), "finalize", "--returns", str(returns)])
+
+
+def test_finalize_refuses_a_reply_saved_under_another_batchs_name(tmp_path):
+    """IMPROVEMENTS 74: the Slice B Claude chats got batch_02 and batch_03 under the names batch_01 and batch_02."""
+    mod = _module()
+    cands = _candidates(150)
+    out = tmp_path / mod.OUT_DIR
+    out.mkdir()
+    save_examples(cands, out / "candidates.parquet")
+    terms = mod.jury_pool(cands)
+    batches = [terms[i : i + 50] for i in (0, 50, 100)]
+    returns = tmp_path / "returns"
+    returns.mkdir()
+
+    def write(fam, i, words):
+        answers = [{"item_id": mod.word_id(t), "known": False, "note": ""} for t in words]
+        (returns / f"{fam}_batch_{i:02d}.json").write_text(json.dumps(answers))
+
+    for fam in ("claude", "chatgpt", "gemini"):
+        for i, words in enumerate(batches, 1):
+            write(fam, i, words)
+    write("claude", 1, batches[1])
+    write("claude", 2, batches[2])
+    with pytest.raises(ValueError) as err:
+        mod.finalize(tmp_path, mod.returned_replies(returns, 3))
+    assert "claude_batch_01.json holds the words of batch_02" in str(err.value)
+    assert "claude_batch_02.json holds the words of batch_03" in str(err.value)
+    write("claude", 1, batches[0][:49])  # one word skipped
+    write("claude", 2, batches[1])
+    with pytest.raises(
+        ValueError, match="claude_batch_01.json answers 49 of batch_01's 50 words in 49 items"
+    ):
+        mod.finalize(tmp_path, mod.returned_replies(returns, 3))
+    write("claude", 1, batches[0])
+    assert mod.finalize(tmp_path, mod.returned_replies(returns, 3))["unknown_to_all"] == 150

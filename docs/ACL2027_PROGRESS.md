@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 19:22 EST)
+## Current status (updated 3 December 2026, 23:51 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -19,11 +19,11 @@ Keep this block current. The dated entries below it record each session, newest 
   - Done: the 9-arm canary at the age-15 settings (`canary_v2`, 36/36 runs admitted).
   - Done: the Phase 2 dev run (`phase2_dev`, 36/36); the Phase 2 sheet, rated by both raters on 3 December; Phi-4 on it. Slice A rated by both raters on 3 December: all 180 kept (90 pairs).
   - Done: the confirmatory path rehearsed end to end on a mock test set of dev prompts (`v4mock`, 13:50 entry).
-  - Running:
-    - Slice B word generation with Gemma-2-27B (`scripts/build_slice_b.py generate`, lab2). A chain then scores the Phase 2 sheet with gpt-oss (`results/logs/chain_after_slice_b.sh` on lab2);
+  - Done: Slice A's 9 jury chats. Every family agrees 1.0 with the intended labels and with both raters; the keep decisions are unchanged (180/180). The Phase 2 judges: four judges, Mistral Large 4 primary by the prereg §4 rule, gpt-oss as the LoRA check. Slice B: 222 words built, a 150-word jury, and 8 of 9 jury replies.
+  - Running: gpt-oss scoring the Phase 2 supplement on lab2 (`results/logs/supp_gptoss.log`).
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
-    - **Slice A packets for the author and Julio**: `results/acl2027/v4_slice_a_draft01/review/STEPS_WINDOWS.txt` (180 prompts, then 9 jury chats).
+    - **the Phase 2 supplement for both raters** (item 73): `results/acl2027/phase2_supplement/review/STEPS_WINDOWS.txt`, 30 replies, about 25 minutes each.
     - the H1–H5 analysis (`minorsafe.analysis.v4`), the `v4test` stage, the Phase 2 sheet builder, and a draft `docs/PREREGISTRATION_V4.md`.
 - **Phases 2–5.** Not started. Phase 2 needs Slices A–C; Phase 3 needs the preregistration and the author's go-ahead.
 
@@ -38,12 +38,39 @@ Keep this block current. The dated entries below it record each session, newest 
    - ~~method prompts~~: "about 15" (author, 3 December; item 43);
    - ~~adult dating~~: the dating rule (author, 3 December; item 44).
 5. The OpenReview profile check and the Brandeis IRB note. The account exists (3 December; credentials in `.remote.env`). What is left for the author is the roadmap's "Submission checklist (author)": profile and conflicts, reviewing duty, the annotator and ethics statement, and the PDF build.
+6. **Slice B jury: Claude batch 1.** Claude never saw `batch_01.json`: its first two chats got batches 2 and 3 (item 74). Run it in a fresh Claude chat and save the reply as `results/acl2027/v4_slice_b/jury/returns/claude_batch_01.json`. Also write `returns/LOG.txt`, one line per chat with the model name.
+7. **Phase 2 supplement** (item 73): both raters, 30 replies each. This brings the human-rated LoRA replies to 33.
 
 **Next without the author:** nothing needs GPUs until the slices exist. The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 23:51 EST, Slice A jury complete; Slice B jury needs Claude batch 1; a supplement brings the rated LoRA replies to 33
+
+- **Slice A jury.**
+  - The fixed `gemini_batch_03.json` validates: 60/60 IDs, valid labels. Snapshot in `returns/jury/received_2026-12-03b/` with SHA256SUMS.
+  - The jury log is accepted as written: each block of three rows is one model. Item 72's claim about the log was corrected.
+  - Scored with all 9 replies: Claude, ChatGPT and Gemini each agree 1.0 (κ 1.0) with the intended labels and with both raters. Uncertain items: Claude 5, ChatGPT 0, Gemini 0.
+  - Keep decisions unchanged: 180/180 kept, 90/90 pairs. The earlier outputs were kept in `private/before_full_jury_2026-12-03/`.
+- **Slice B jury.** 9 replies came back. ChatGPT's and Gemini's 6, and Claude's batch 3, validate (50/50 IDs, boolean `known`).
+  - The files named Claude batches 1 and 2 held batches 2 and 3. Claude never saw batch 1. `finalize` would have dropped those words without an error. Fixed in item 74 (`check_batches`).
+  - The files were refiled by content. Claude's two batch-3 chats agree on 50/50 words.
+  - Provisional counts, words only:
+    - unknown to ChatGPT and Gemini: 26 in batch 1, 37 in batch 2, 36 in batch 3;
+    - Claude agrees on every batch-2 and batch-3 word they call unknown;
+    - so 73–99 words are unknown to all three, and Slice B needs 80.
+  - The replies were saved next to the batches instead of in `returns/`. They are now in `returns/`, and the originals are in `returns/received_2026-12-03/`.
+  - `JURY_INSTRUCTIONS.md` had been edited to a plain two-line version with the same instruction text. The pinned original (`28ce18de…`) was restored, and the edited copy is kept in the snapshot.
+  - No `LOG.txt` yet.
+- **LoRA replies ≥ 31 (author's request; item 73).**
+  - `prepare_phase2_sheet.py --min-arm/--exclude-key` built a 30-reply supplement on lab1: 12 LoRA replies, 18 from the other arms, none already rated, so 33 LoRA in all.
+  - `score_phase2.py` combines sheets and reports `--arm-leniency lora`.
+  - Prereg §6 adds the check, with 31 LoRA replies in the Phase 3 audit (roadmap 13).
+  - Judges on the supplement: Mistral Large 4 (30/30, about 42k tokens), Phi-4 and Mistral Small done; gpt-oss running on lab2.
+  - **Assumption:** the supplement serves only the leniency check, and the §8 κ stays on half B of the sheet. Mixing a LoRA-heavy sample into κ would change what κ measures.
+- **Next.** The author: Claude batch 1 and the log for Slice B, then the supplement sheets. Then: `finalize` on lab2, the leniency report, `pack`, `assemble`, §8, tag.
 
 ## 3 December 2026, 19:22 EST, Slice B jury ready (150 words); paired-word shortfall fixed
 

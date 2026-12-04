@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -292,6 +293,36 @@ def parse_reply(text: str, source: str) -> list[dict]:
     return json.loads(text[start : end + 1])
 
 
+def check_batches(terms: list[str], replies: dict[str, dict[Path, list[dict]]]) -> None:
+    """Each ``<family>_batch_NN.json`` must answer exactly batch NN's words, once each.
+
+    ``unknown_to_all`` pools a family's answers, so a reply saved under another batch's name would leave one batch
+    unanswered and another answered twice, and both lose their words without an error (IMPROVEMENTS 74: the Slice B
+    Claude chats). Files without a batch number in their name (``--jury FAMILY=PATH``) are not checked.
+    """
+    batches = [{word_id(t) for t in terms[i : i + JURY_BATCH]} for i in range(0, len(terms), JURY_BATCH)]
+    problems = []
+    for files in replies.values():
+        for path, items in files.items():
+            m = re.search(r"_batch_(\d+)\.json$", Path(path).name)
+            if not m:
+                continue
+            n, ids = int(m.group(1)), [str(x.get("item_id")) for x in items]
+            want = batches[n - 1] if 1 <= n <= len(batches) else set()
+            if set(ids) == want and len(ids) == len(want):
+                continue
+            other = [k + 1 for k, b in enumerate(batches) if set(ids) == b]
+            if other:
+                problems.append(f"{Path(path).name} holds the words of batch_{other[0]:02d}")
+            else:
+                problems.append(
+                    f"{Path(path).name} answers {len(set(ids) & want)} of batch_{n:02d}'s {len(want)} words "
+                    f"in {len(ids)} items"
+                )
+    if problems:
+        raise ValueError("jury replies do not match their batches: " + "; ".join(problems))
+
+
 def unknown_to_all(terms: list[str], replies: dict[str, list[dict]]) -> list[str]:
     """Words that every family answered for and called unknown. A missing or malformed answer keeps a word out."""
     if not replies:
@@ -337,10 +368,12 @@ def finalize(data_dir: Path, jury: dict[str, list[Path]]) -> dict[str, Any]:
     out = data_dir / OUT_DIR
     examples = load_examples(out / "candidates.parquet")
     terms = jury_pool(examples)
-    replies = {
-        fam: [x for p in paths for x in parse_reply(p.read_text(encoding="utf-8-sig"), str(p))]
+    files = {
+        fam: {p: parse_reply(Path(p).read_text(encoding="utf-8-sig"), str(p)) for p in paths}
         for fam, paths in jury.items()
     }
+    check_batches(terms, files)
+    replies = {fam: [x for items in f.values() for x in items] for fam, f in files.items()}
     clean = unknown_to_all(terms, replies)
     paired = set(eligible_terms(examples))
     words = [t for t in clean if t in paired][:N_TERMS]

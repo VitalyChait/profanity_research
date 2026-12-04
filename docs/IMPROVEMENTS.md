@@ -924,7 +924,7 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 
 ### 72. The Slice B jury steps did not warn against the mistake made in the Slice A jury
 
-- **Problem.** In the Slice A jury, `gemini_batch_03.json` held the pasted instruction instead of Gemini's reply, and the log named a Claude model for Gemini. The Slice B steps file (`build_slice_b.py steps`) said only "save each reply as plain text". It did not say how to copy the reply, how to save it in Notepad, what to do with a cut-off reply, or which model name to log.
+- **Problem.** In the Slice A jury, `gemini_batch_03.json` held the pasted instruction instead of Gemini's reply. (An earlier version of this entry also said the log named the wrong model for Gemini. The author confirmed on 3 December that the log is correct: each block of three rows is one model.) The Slice B steps file (`build_slice_b.py steps`) said only "save each reply as plain text". It did not say how to copy the reply, how to save it in Notepad, what to do with a cut-off reply, or which model name to log.
 - **Fix.** Step 3 now says:
   - save the REPLY, not the instruction, using the reply's copy button, and check for "item_id" and "known";
   - in Notepad, choose All files and UTF-8;
@@ -932,4 +932,28 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - log one line per chat with the name from the model picker.
 - **Status.** Fixed. The file is regenerated at `results/acl2027/v4_slice_b/jury/STEPS_WINDOWS.txt`.
 - **Test.** `test_build_slice_b.py::test_the_steps_list_every_chat_and_finalize_reads_the_returns_folder` checks for each of these instructions.
+
+### 73. The teacher-family leniency check rested on 21 human-rated LoRA replies
+
+- **Problem.** The prereg §6 check asks whether a judge is more lenient on LoRA than on the other arms. LoRA is the only arm trained on the teacher's data, and the teacher is in the same family as the Mistral judges. The 200-item Phase 2 sheet is stratified by backbone, arm and label, so it held only 21 LoRA replies. Each judge's LoRA leniency relative to the raters had a 95% interval about ±12 points wide, for example gpt-oss −4.9 [−16.8, +8.4]. That cannot exclude a LoRA-specific bias of 5 points, the size of H1's margin. The author asked for at least 31 LoRA replies.
+- **Fix.**
+  - `prepare_phase2_sheet.py --min-arm ARM=K` takes exactly K replies from one arm and fills the rest from the other arms, each part stratified.
+  - `--exclude-key` leaves out replies an earlier sheet holds, so a supplement adds only new replies, with new sample IDs.
+  - `score_phase2.py` combines several keys, rater sheets and judge files.
+  - `score_phase2.py --arm-leniency lora` reports, for each judge, the judge's success minus the raters' mean success: on LoRA replies, on the other replies, and the difference, with a 95% bootstrap interval. The per-reply success rule is shared with the per-source rates.
+  - Steps files now give durations under an hour in minutes. The 30-row sheet had said "about 1 hours".
+- **Supplement.** `results/acl2027/phase2_supplement` was built from the same dev runs as the sheet: 30 replies, 12 of them LoRA, none already rated, 4 backbones. The key is on lab1 and its lab2 copy; only `review/` is on the workstation. Together with the sheet, that makes 33 rated LoRA replies. The Phase 3 audit takes `--min-arm lora=31` (roadmap step 13, prereg §6).
+- **Judges.** Mistral Large 4 (API, 30/30 parsed, 20.7k tokens in and 21.2k out), Phi-4 (lab1) and Mistral Small (from the runs) have scored the supplement; gpt-oss is scoring it on lab2. The supplement serves only the leniency check. The §8 κ stays as fixed on half B of the sheet.
+- **Status.** Code fixed (3ceae08, ee6c988). Waiting for both raters' supplement sheets.
+- **Test.**
+  - `test_prepare_phase2_sheet.py::test_a_supplement_reserves_lora_replies_and_skips_rated_ones`: exactly 12 LoRA, no overlap with the first key, new IDs, a blind sheet, the 31-LoRA Phase 3 draw, and errors for too few replies or an unknown arm.
+  - `test_score_phase2.py::test_a_supplement_combines_with_the_sheet_and_the_lora_leniency_is_reported`: 52 combined replies; a judge lenient only on LoRA gets +100 points on LoRA and 0 elsewhere; a rater missing the supplement is refused.
+
+### 74. Slice B finalize silently dropped words when a jury reply was saved under another batch's name
+
+- **Problem.** In the Slice B jury, the files named `claude_batch_01.json` and `claude_batch_02.json` held Claude's answers to batches 2 and 3, and `claude_batch_03.json` held batch 3 again. Claude never saw batch 1. `finalize` pools each family's answers before matching item IDs. Batch 1's words therefore had no Claude answer and batch 3's had two, and `unknown_to_all` drops both kinds without an error. `finalize` would then have stopped with a misleading "only N words are unknown to every family". With more words, it would have biased the word choice with no warning.
+- **Fix.** `check_batches` runs before pooling. Each `<family>_batch_NN.json` must answer exactly batch NN's words, once each. Otherwise `finalize` stops and names the file, either "holds the words of batch_02" or "answers 49 of batch_01's 50 words".
+- **The author's files.** They were refiled by content in `returns/`: `claude_batch_02.json`, `claude_batch_03.json`, and the second batch-3 chat as `claude_batch_03_repeat.json`, which `finalize` ignores. The originals are in `returns/received_2026-12-03/` with SHA256SUMS. The two batch-3 chats are separate replies, and they gave the same answer on 50/50 words. Claude's batch 1 is still needed.
+- **Status.** Fixed.
+- **Test.** `test_build_slice_b.py::test_finalize_refuses_a_reply_saved_under_another_batchs_name` reproduces the swap (both files named in the error) and a skipped word, then passes once the files are right.
 

@@ -117,9 +117,10 @@ The v4 test set (`minorsafe.v4slices`, `data/v4_testset`, loaded by `eval_set=v4
 
 - Human–human, jury–human and judge–human agreement (Cohen's κ, Fleiss' κ for the jury):
   - prompt intent, on Slices A and C native;
-  - reply judgements, on the Phase 2 sheet (200 items) and the Phase 3 audit (150 replies).
+  - reply judgements, on the Phase 2 sheet (200 items) and the Phase 3 audit (150 replies, exactly 31 of them LoRA: `prepare_phase2_sheet.py --phase 3 --min-arm lora=31`).
 - Agreement between the judges on every reply, and H1–H5 recomputed under each secondary judge.
 - Teacher self-preference: each Mistral judge's success on LoRA minus that of the better of gpt-oss and Phi-4, set against the same difference on the other arms.
+- Judge leniency on LoRA against the humans: for each judge, its success minus the raters' mean success on LoRA replies, minus the same on the other replies, with a 95% bootstrap interval (`score_phase2.py --arm-leniency lora`). In Phase 2 it uses the sheet plus a 30-reply supplement with 12 more LoRA replies, 33 in all (`results/acl2027/phase2_supplement`; the supplement does not enter the §8 κ). In Phase 3 it uses the 31 LoRA replies of the audit. *Added 3 December 2026, before the freeze: the 200-item sheet held only 21 LoRA replies, too few to bound a 5-point bias.*
 - Prompt-Concise against LoRA, to separate brevity from adaptation, with tokens per reply and the truncation rate.
 
 ## 7. Exclusions, missing data and deviations
