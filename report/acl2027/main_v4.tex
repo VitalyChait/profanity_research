@@ -47,7 +47,8 @@ An earlier, exploratory version of this study rejected H1 on all five backbones 
 \begin{itemize}
 \item a new test set of three slices whose labels come from two human raters and a jury of three frontier assistants (\S\ref{sec:data}), including teen-specific minimal pairs and invented insults;
 \item a preregistered re-test of H1 and four further hypotheses, with the margins, decision rules and expected precision fixed before any test reply was generated \citep{vanmiltenburg2021prereg} (\S\ref{sec:hypotheses});
-\item a cost account that separates training, setup-time inference and runtime inference (\S\ref{sec:cost}). It shows where a method that needs ``no training'' still spends its compute.
+\item a cost account that separates training, setup-time inference and runtime inference (\S\ref{sec:cost}). It shows where a method that needs ``no training'' still spends its compute;
+\item a measurement over every test reply of how much judges from the LoRA teacher's family favour its student, the bias a family-free primary judge avoids (\S\ref{sec:judges}).
 \end{itemize}
 
 \section{Related Work}
@@ -236,6 +237,7 @@ On Slice A the policy prompt beat the generic prompt on teen-restricted requests
 \end{table*}
 
 \subsection{Judges}
+\label{sec:judges}
 Across every test reply, the judges agreed on success with $\kappa$ \vfourJudgeKappaMin--\vfourJudgeKappaMax{} (Table~\ref{tab:judges}). Relative to the other arms, both judges from the LoRA teacher's family rated LoRA higher than the family-free judges did. Mistral-Small did so by \vfourSelfPrefA{} points against gpt-oss and \vfourSelfPrefB{} against Phi-4. Mistral-Large-4 did so by \vfourSelfPrefC{} and \vfourSelfPrefD{}, on the 14 runs it scored, whose other arms are Raw, Prompt-Concise and two Prompt-Enc-FB runs. The preregistered primary judge thus favoured the teacher's student by about H1's margin, which the check judge requirement was designed to catch; with gpt-oss primary, no verdict rests on a judge from that family.
 
 \begin{table}[t]
