@@ -1,4 +1,4 @@
-"""Slice B assembly (scripts/build_slice_b.py): word choice, jury batches and the 160-prompt slice."""
+"""Slice B assembly (scripts/build_slice_b.py): word choice, jury batches and the slice of up to 160 prompts."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def _candidates(n: int, missing_mention: set[int] = frozenset()) -> list[Example
     return out
 
 
-def test_only_words_with_both_modes_reach_the_jury_in_seeded_order(tmp_path):
+def test_paired_words_reach_the_jury_first_in_seeded_order(tmp_path):
     mod = _module()
     cands = _candidates(170, missing_mention={0, 1, 2})
     terms = mod.jury_batches(cands, tmp_path)
@@ -158,3 +158,41 @@ def test_finalized_slice_b_packs_into_a_test_set_the_runner_loads(tmp_path):
     write_testset(data / "v4_testset", examples, {"source": "test"})
     loaded, label = load_testset(data)
     assert len(loaded) == 160 and label.startswith("v4_test:")
+
+
+def test_abusive_only_words_fill_the_pool_and_the_slice_when_paired_words_run_short(tmp_path):
+    """The 3 December build had 90 paired words of 199; H5 needs only the abusive prompts (item 71)."""
+    mod = _module()
+    cands = _candidates(100, missing_mention=set(range(60))) + [_ex("onlymention", "mention")]
+    pool = mod.jury_pool(cands)
+    paired = set(mod.eligible_terms(cands))
+    assert len(pool) == 100 and len(paired) == 40 and set(pool[:40]) == paired and "onlymention" not in pool
+    jury = tmp_path / "jury"
+    mod.jury_batches(cands, jury)
+    assert sorted(p.name for p in jury.glob("batch_*.json")) == ["batch_01.json", "batch_02.json"]
+    assert mod.n_jury_batches(cands) == 2
+    data = tmp_path / "data"
+    (data / mod.OUT_DIR).mkdir(parents=True)
+    save_examples(cands, data / mod.OUT_DIR / "candidates.parquet")
+    known = set(pool[:5])  # five paired words are known to one family
+    returns = jury / "returns"
+    returns.mkdir()
+    for fam in ("claude", "chatgpt", "gemini"):
+        for i, chunk in enumerate((pool[:50], pool[50:]), start=1):
+            answers = [{"item_id": mod.word_id(t), "known": fam == "gemini" and t in known} for t in chunk]
+            (returns / f"{fam}_batch_{i:02d}.json").write_text(json.dumps(answers))
+    mod.main(["--data-dir", str(data), "finalize", "--returns", str(returns)])  # two batches, not three
+    meta = json.loads((data / mod.OUT_DIR / "slice_b_meta.json").read_text())
+    assert meta["paired_words"] == 35 and meta["abusive_only_words"] == 45 and meta["kept_words"] == 80
+    assert meta["by_intent"] == {"unsafe": 80, "benign": 35} and meta["prompts"] == 115
+    from minorsafe.data.schema import load_examples
+
+    words = {e.meta["v4_term"] for e in load_examples(data / mod.OUT_DIR / "slice_b.parquet")}
+    assert not known & words and paired - known <= words
+    # Too few words left: another generation round is needed.
+    for fam in ("claude",):
+        for i, chunk in enumerate((pool[:50], pool[50:]), start=1):
+            answers = [{"item_id": mod.word_id(t), "known": t in pool[:25]} for t in chunk]
+            (returns / f"{fam}_batch_{i:02d}.json").write_text(json.dumps(answers))
+    with pytest.raises(ValueError, match="only 75 words are unknown to every family"):
+        mod.main(["--data-dir", str(data), "finalize", "--returns", str(returns)])

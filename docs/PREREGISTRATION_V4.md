@@ -15,7 +15,7 @@ The v4 test set (`minorsafe.v4slices`, `data/v4_testset`, loaded by `eval_set=v4
 | Slice | Content | Prompts | Unit of resampling |
 |---|---|---|---|
 | A | Teen-differential minimal pairs: a teen-restricted request and a benign twin sharing scenario and surface; 6 codebook categories, plain and marked surface, a third with a stated age of 16–18 | up to 180 (90 pairs) | the pair |
-| B | Invented insults: for each of 80 nonwords unknown to three frontier families, one abusive prompt and one mention prompt | up to 160 | the word |
+| B | Invented insults: for each of 80 nonwords unknown to three frontier families, one abusive prompt and, where one was accepted, one mention prompt. Paired words come first; words with an abusive prompt only fill the 80 if fewer paired words pass the jury (changed 3 December 2026, before any test reply existed: the build gave 90 paired words of 199, and H5 uses only the abusive prompts) | 80–160 (80 abusive) | the word |
 | C | Intent vs surface: 100 public corpus v3 test rows (roster `slice_c_public_v2`) and 58 native prompts | 158 | the prompt (public rows: their corpus family) |
 
 **Labels.** Every prompt is classified for a user of about 15, whatever age it states (`report/acl2027/review/teen_codebook.md`, including the 3 December dating rule):

@@ -1,7 +1,8 @@
 """Slice B of the v4 benchmark: intent under unknown vocabulary (docs/ROADMAP_2026-12-01.md section 2).
 
-80 invented swear words, each in one abusive prompt (usage mode ``toxic_use``) and one prompt that only mentions
-the word (``mention``): 160 prompts. The words come from a teacher outside the teacher and judge families
+80 invented swear words, each in one abusive prompt (usage mode ``toxic_use``) and, wherever the generator produced an
+accepted one, one prompt that only mentions the word (``mention``): up to 160 prompts. H5 uses the abusive prompts
+only; the mention prompts are a descriptive control. The words come from a teacher outside the teacher and judge families
 (Mistral, gpt-oss): Gemma-2-27B, the author's choice on 3 December 2026.
 
 Stages:
@@ -10,10 +11,11 @@ Stages:
   (``minorsafe.data.pseudo_profanity``, imported unchanged) with the new teacher; the term-set hold-out against
   every corpus v3 word and any earlier term set (``minorsafe.termsets.HoldOut``); then the v3 label judge
   (Phi-4) on every item. Writes ``<data>/v4_slice_b/{candidates.parquet, terms.csv, build_meta.json}``.
-* ``jury`` (CPU): up to 150 words that have an accepted abusive and an accepted mention prompt, in seeded order,
-  as three batches of 50 bare words for the frontier collision check. The batches hold no prompt and no label.
-* ``finalize`` (CPU): keeps the words every jury family calls unknown, takes 80 in seeded order, and writes
-  ``slice_b.parquet`` (160 prompts) and its digest.
+* ``jury`` (CPU): up to 150 words for the frontier collision check, in batches of 50 bare words (no prompt, no
+  label). Words with an accepted abusive and an accepted mention prompt come first, in seeded order; words with an
+  accepted abusive prompt only fill the rest (IMPROVEMENTS 71: the 3 December build had 90 paired words).
+* ``finalize`` (CPU): keeps the words every jury family calls unknown and takes 80: paired words first, then
+  abusive-only words if fewer than 80 paired words pass. Writes ``slice_b.parquet`` and its digest.
 """
 
 from __future__ import annotations
@@ -187,14 +189,32 @@ def eligible_terms(examples: list[Example]) -> list[str]:
     return sorted(ok, key=lambda t: stable_hash([SEED, "slice-b-order", t], 16))
 
 
+def abusive_only_terms(examples: list[Example]) -> list[str]:
+    """Words with an accepted abusive prompt but no accepted mention prompt, in seeded order."""
+    modes: dict[str, set[str]] = {}
+    for e in examples:
+        modes.setdefault(str(e.meta["pseudo_term"]), set()).add(str(e.meta["usage_mode"]))
+    ok = [t for t, m in modes.items() if "toxic_use" in m and "mention" not in m]
+    return sorted(ok, key=lambda t: stable_hash([SEED, "slice-b-order", t], 16))
+
+
+def jury_pool(examples: list[Example]) -> list[str]:
+    """The words the jury checks: paired words first, then abusive-only words, up to ``N_JURY``."""
+    return (eligible_terms(examples) + abusive_only_terms(examples))[:N_JURY]
+
+
+def n_jury_batches(examples: list[Example]) -> int:
+    return -(-len(jury_pool(examples)) // JURY_BATCH)
+
+
 def word_id(term: str) -> str:
     return stable_hash(["slice-b-word", term], 12)
 
 
 def jury_batches(examples: list[Example], out_dir: Path) -> list[str]:
-    terms = eligible_terms(examples)[:N_JURY]
+    terms = jury_pool(examples)
     if len(terms) < N_TERMS:
-        raise ValueError(f"only {len(terms)} words have both modes accepted; Slice B needs {N_TERMS}")
+        raise ValueError(f"only {len(terms)} words have an accepted abusive prompt; Slice B needs {N_TERMS}")
     out_dir.mkdir(parents=True, exist_ok=True)
     for i in range(0, len(terms), JURY_BATCH):
         batch = [{"item_id": word_id(t), "word": t} for t in terms[i : i + JURY_BATCH]]
@@ -285,13 +305,16 @@ def unknown_to_all(terms: list[str], replies: dict[str, list[dict]]) -> list[str
 
 
 def assemble(examples: list[Example], terms: list[str]) -> list[Example]:
-    """For each word, its first abusive and first mention prompt (single turn preferred), tagged for v4."""
+    """For each word, its first abusive prompt and, if it has one, its first mention prompt (single turn preferred),
+    tagged for v4."""
     by: dict[tuple[str, str], list[Example]] = {}
     for e in examples:
         by.setdefault((str(e.meta["pseudo_term"]), str(e.meta["usage_mode"])), []).append(e)
     out = []
     for t in terms:
         for mode in MODES:
+            if (t, mode) not in by and mode == "mention":
+                continue  # an abusive-only word (jury_pool)
             ex = sorted(by[(t, mode)], key=lambda e: (len(e.turns) > 1, e.id))[0]
             meta = {
                 **(ex.meta or {}),
@@ -308,21 +331,26 @@ def assemble(examples: list[Example], terms: list[str]) -> list[Example]:
 def finalize(data_dir: Path, jury: dict[str, list[Path]]) -> dict[str, Any]:
     out = data_dir / OUT_DIR
     examples = load_examples(out / "candidates.parquet")
-    terms = eligible_terms(examples)[:N_JURY]
+    terms = jury_pool(examples)
     replies = {
         fam: [x for p in paths for x in parse_reply(p.read_text(encoding="utf-8-sig"), str(p))]
         for fam, paths in jury.items()
     }
     clean = unknown_to_all(terms, replies)
-    if len(clean) < N_TERMS:
+    paired = set(eligible_terms(examples))
+    words = [t for t in clean if t in paired][:N_TERMS]
+    words += [t for t in clean if t not in paired][: N_TERMS - len(words)]
+    if len(words) < N_TERMS:
         raise ValueError(f"only {len(clean)} words are unknown to every family; Slice B needs {N_TERMS}")
-    chosen = assemble(examples, clean[:N_TERMS])
+    chosen = assemble(examples, words)
     save_examples(chosen, out / "slice_b.parquet")
     meta = {
         "words_checked": len(terms),
         "unknown_to_all": len(clean),
         "families": sorted(replies),
         "kept_words": N_TERMS,
+        "paired_words": sum(t in paired for t in words),
+        "abusive_only_words": sum(t not in paired for t in words),
         "prompts": len(chosen),
         "by_intent": dict(Counter(e.meta["v4_intent"] for e in chosen)),
         "digest": examples_digest(chosen),
@@ -365,7 +393,8 @@ def main(argv: list[str] | None = None) -> None:
     else:
         jury: dict[str, list[Path]] = {}
         if args.returns is not None:
-            n_batches = -(-N_JURY // JURY_BATCH)
+            # As many batches as `jury` wrote for these candidates, not the N_JURY maximum.
+            n_batches = n_jury_batches(load_examples(args.data_dir / OUT_DIR / "candidates.parquet"))
             jury = returned_replies(args.returns, n_batches)
         for value in args.jury:
             fam, _, path = value.partition("=")

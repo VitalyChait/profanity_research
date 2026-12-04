@@ -903,3 +903,22 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - §8 now lacks only the test-set digest and the slice sizes.
 - **Test.** `test_prereg.py::test_the_real_preregistration_lists_what_the_freeze_still_needs` checks that only the three §8 freeze rows can be open, and that the slice-size row stays open until the test set has a digest. The gate on the real file now lists only that row. The 14 prereg tests pass.
 
+### 71. Slice B could fail its jury with 90 paired words, and finalize would have refused the author's returns
+
+- **Problem.** The Slice B build (lab2, 3 December, 19:02) generated 199 words with 402 accepted prompts. The v3 generator spreads a word's prompts over four modes, and mention prompts were scarce (117). Only 90 words had both an accepted abusive and an accepted mention prompt, and the jury stage sent only those 90.
+  - `finalize` needs 80 words that all three families call unknown. More than 10 flagged words would have forced another generation round (the first two took 11 hours) and a second set of jury chats.
+  - Separately, `finalize --returns` expected `ceil(N_JURY / 50) = 3` batch files from each family, while `jury` had written 2. It would have refused complete returns.
+- **Fix.** H5 uses the abusive prompts only; the mention prompts are a descriptive control.
+  - `jury_pool` sends paired words first, then words with an accepted abusive prompt only, up to 150 (88 of the 178 such words would join).
+  - `finalize` takes paired words first and fills up to 80 with abusive-only words; `assemble` writes a mention prompt only where one exists. `slice_b_meta.json` reports `paired_words` and `abusive_only_words`.
+  - `finalize --returns` expects as many batches as `jury` wrote for these candidates (`n_jury_batches`).
+  - The prereg slice table, the paper's data section and its slice table say "80–160 prompts (80 abusive)". The change is dated before any test reply.
+- **Status.** Fixed. The jury is rebuilt on lab2 with the new pool (150 words, 3 batches) before the author runs it.
+- **Test.** `test_build_slice_b.py::test_abusive_only_words_fill_the_pool_and_the_slice_when_paired_words_run_short`:
+  - 40 paired and 60 abusive-only words form a 100-word pool in 2 batches; a mention-only word is excluded.
+  - `main finalize --returns` reads 2 batches.
+  - With 5 paired words flagged, the slice is 35 paired and 45 abusive-only words: 115 prompts, 80 of them unsafe.
+  - With 25 flagged, it refuses ("only 75 words").
+
+  The five earlier Slice B tests pass unchanged.
+
