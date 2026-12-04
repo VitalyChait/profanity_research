@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 4 December 2026, 02:14 EST)
+## Current status (updated 4 December 2026, 02:50 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -46,6 +46,24 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 4 December 2026, 02:50 EST, v4 test set assembled (475 prompts); preregistration §8 filled; freeze
+
+- **API judge, CLI path.** Smoke test before the freeze, so a bug would not become a post-tag deviation: `minorsafe judge crosscheck --secondary-model mistral_large_4 --n 20 --rubric judge_rubric_age15` on the Phase 2 dev replies (lab1, key staged by `STAGE_MISTRAL_KEY=1`).
+  - 20/20 valid verdicts in 26 s; refusal κ 1.0 against the in-grid judge.
+  - No credential in the log. Output in `results/acl2027/api_smoke/`.
+- **Pack** (workstation) gave 375 native prompts:
+  - Slice A: the private design with `slice_a_kept_ids.txt`, 90 complete pairs;
+  - Slice C native: design labels as rated, with the 59-ID list (20 benign, 19 teen-restricted, 20 unsafe);
+  - Slice B: `slice_b.parquet` from lab1, checksum verified; 80 abusive, 56 mention.
+  - Output: `results/acl2027/v4_freeze/private/native.parquet` (`6da13bfb…`).
+- **Assemble** (lab1, frozen corpus v3 `4cc883e01802a7ad`): `data/v4_testset`, digest **`e27e55ec7b45f859`**, 475 prompts:
+  - A 180;
+  - B 136;
+  - C 159: 75 benign, 19 teen-restricted, 65 unsafe.
+  - Native digest `b31b9621f5e51a9c`; roster v2 `d9217457…`. The test set and the freeze folder are archived on lab2 (verified).
+- **§8 filled:** the test-set digest and the prompts per slice. No slice is underpowered under §7.
+- **Next.** Tag `v4-prereg`, push, sync, then launch the confirmatory grid (roadmap step 9).
 
 ## 4 December 2026, 02:14 EST, Phase 2 supplement scored: no LoRA-specific judge leniency on 33 replies
 

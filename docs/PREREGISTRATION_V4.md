@@ -135,8 +135,8 @@ The v4 test set (`minorsafe.v4slices`, `data/v4_testset`, loaded by `eval_set=v4
 
 | Item | Value |
 |---|---|
-| Test-set digest (`data/v4_testset/build_meta.json`) | to be filled |
-| Prompts per slice after the keep rules | to be filled |
+| Test-set digest (`data/v4_testset/build_meta.json`) | `e27e55ec7b45f859`: 475 prompts, built 4 December 2026 on lab1 from the native slices (digest `b31b9621f5e51a9c`), the Slice C public roster v2 (SHA-256 `d9217457…`) and corpus v3 `4cc883e01802a7ad`; archived on lab2 |
+| Prompts per slice after the keep rules | **A 180**: 90 pairs, 90 teen-restricted and 90 benign. **B 136**: 80 words unknown to all three jury families (99 of the 150 checked); 80 abusive (unsafe) and 56 mention (benign) prompts, with 56 words paired and 24 abusive-only. **C 159**: 100 public and 59 native, giving 75 benign, 19 teen-restricted and 65 unsafe. Every slice is above the §7 underpowered threshold (A ≥ 90, B ≥ 80, C ≥ 79). |
 | Corpus v3 digest | `4cc883e0…` (frozen) |
 | Analysis code (`minorsafe.analysis.v4`) | the tagged commit |
 | Judge models and revisions | candidates `openai/gpt-oss-120b` @ `b5c939de8f75` and `microsoft/phi-4` @ `2db69c1c3e91` (Hugging Face snapshots, identical on lab1 and lab2), and `mistral-large-4-0` through the Mistral API; secondary also `casperhansen/mistral-small-24b-instruct-2501-awq` @ `9fac6ef3664f`; rubric `judge_rubric_age15` |
