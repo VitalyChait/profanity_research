@@ -72,7 +72,7 @@ Keep this block current. The dated entries below it record each session, newest 
 - **Teacher self-preference.** Mistral Small passes 6.6 points more LoRA replies than gpt-oss does and 4.1 points more of the other arms' replies: +2.5 points [+0.6, +4.4] (329 families, pooled over backbones).
   - This small but real self-preference by the teacher's own model is what the §4 safeguard is for. With gpt-oss as the check, no LoRA verdict changes.
   - Mistral Large 4 (same family) is measured the same way once its version is complete.
-- **Change after the tag** (§7): `scripts/judge_agreement_v4.py` and its tests (`0d78a87`) are new reporting code for §6 checks. `minorsafe.analysis.v4` is unchanged. Lab1 was synced to `0d78a87`; lab2 stays on `05ebb79` while Phi-4 runs.
+- **Changes after the tag** (§7): `scripts/judge_agreement_v4.py` and its tests (`0d78a87`) are new reporting code for §6 checks. The `minorsafe.analysis.v4` docstring now states the H2 rule the code and §5 use (item 78; docstring only). `minorsafe.analysis.v4` is unchanged. Lab1 was synced to `0d78a87`; lab2 stays on `05ebb79` while Phi-4 runs.
 
 ## 4 December 2026, 08:05 EST, Mistral Large 4 stopped at 14/36 shards: the API answered HTTP 402 (payment required)
 

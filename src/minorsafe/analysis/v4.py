@@ -8,8 +8,9 @@ same families of one backbone; H4 compares two prompt groups and resamples famil
 
 A cell (a backbone, or a backbone and arm) passes only when its 95% interval clears the bound. Each hypothesis is
 ``SUPPORTED`` when every cell passes, ``PARTIAL`` when some do, ``NOT_SUPPORTED`` when none do and
-``NOT_EVALUATED`` when its arms or rows are missing. H2 is the exception: it is a claim that no arm beats the policy
-prompt, so it is ``SUPPORTED`` when no Holm-adjusted contrast favours an arm.
+``NOT_EVALUATED`` when its arms or rows are missing. H2 follows the same rule (a cell passes when the upper bound of
+success(arm) - success(Prompt-Policy) is below +5 points); its Holm-adjusted Wilcoxon tests are reported beside it and
+do not decide the verdict (PREREGISTRATION_V4.md §5).
 """
 
 from __future__ import annotations

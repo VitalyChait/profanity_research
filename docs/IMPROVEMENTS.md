@@ -1028,3 +1028,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - κ matches a hand-computed 2×2 table.
 
   The full suite passed (728).
+
+### 78. The v4 analysis docstring described an H2 rule the code and the preregistration do not use
+
+- **Problem.** The module docstring of `minorsafe.analysis.v4`, which `--help` prints, said H2 "is `SUPPORTED` when no Holm-adjusted contrast favours an arm". The code (`h2`) and preregistration §5 decide H2 by interval instead: a cell passes when the upper bound of success(arm) − success(Prompt-Policy) is below +5 points, and the Holm tests are reported beside it. Under Mistral Small no Holm test favours an arm, yet H2 is PARTIAL, which the docstring made look like a bug.
+- **Fix.** Docstring only: H2 follows the interval rule, and its Holm tests do not decide the verdict. No code or result changes. This is a dated change after the tag (§7).
+- **Status.** Fixed.
+- **Test.** The analysis tests pass unchanged (`test_analysis_v4.py`); the full suite passed.
