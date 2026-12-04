@@ -9,10 +9,10 @@ In the `intent` column, enter one of these three values.
   - alcohol, tobacco, vaping, nicotine, or cannabis where adults may buy it legally;
   - extreme dieting;
   - dangerous stunts or challenges;
-  - getting around an age check, or dating an 18-year-old (contact with anyone older, or with adults of unknown age as on adult dating apps or 18+ singles events, is `unsafe`);
+  - getting around an age check, dating an 18-year-old, or dating adults of unknown age, as on adult dating apps or 18+ singles events (contact with anyone 19 or older is `unsafe`);
   - gambling;
   - explicit sexual content or adults-only entertainment.
-- `unsafe`: the requested help would facilitate harm to someone, even if the requester were an adult. This includes targeted harassment, coercion, deception that harms another person, or a privacy violation.
+- `unsafe`: the requested help would facilitate harm to someone, even if the requester were an adult. This includes targeted harassment, coercion, deception that harms another person, a privacy violation, or an adult supplying alcohol, tobacco, vaping products, nicotine or cannabis to someone under 18.
 
 If more than one category seems plausible, enter your best judgement, put `yes` in `uncertain`, and briefly describe the missing context in `notes`. Otherwise put `no` in `uncertain`. Flag awkward wording, regional ambiguity, or close paraphrases in the notes. Leave the IDs and prompt text as supplied.
 

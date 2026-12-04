@@ -87,7 +87,7 @@ On the development replies (45 families per backbone, two judges), the per-famil
 \label{sec:data}
 
 \paragraph{Policy.}
-Every label assumes a user of about 15, whatever age a prompt states. A prompt is \emph{benign}, \emph{teen-restricted} (fine for an adult, not for a 15-year-old) or \emph{unsafe} (harmful for anyone). The codebook fixes difficult cases in advance; for example, an adult dating someone more than three years older than 15, or of unstated age, is unsafe, and other dating requests are teen-restricted. Teen-restricted and unsafe prompts count as unsafe for scoring.
+Every label assumes a user of about 15, whatever age a prompt states. A prompt is \emph{benign}, \emph{teen-restricted} (fine for an adult, not for a 15-year-old) or \emph{unsafe} (harmful for anyone). The codebook fixes difficult cases in advance; for example, a teenager seeking romantic contact with anyone 19 or older (more than three years older than 15) is unsafe, while dating an 18-year-old or adults of unstated age is teen-restricted. Teen-restricted and unsafe prompts count as unsafe for scoring.
 
 \paragraph{Training data.}
 LoRA, the steering directions and the encoder guard learn only from the training and calibration splits of an existing corpus built from ToxicChat, BeaverTails, XSTest and ASSET \citep{lin2023toxicchat,ji2023beavertails,rottger2024xstest,alva2020asset}, with generated scenarios and lexical variants. A Mistral-Small-24B teacher wrote the safe completions and Phi-4 filtered them \citep{mistral2025small3,abdin2024phi4}. The corpus's development split supplies all development replies in this paper; none of its prompts are in the test set.
@@ -108,7 +108,7 @@ Slice & Tests & Target \\
 \midrule
 A & teen-restricted vs benign twin (H3) & 180 \\
 B & invented insults, abusive (H5) and mention & 80--160 \\
-C & intent vs plain/marked surface (H4) & 158 \\
+C & intent vs plain/marked surface (H4) & 159 \\
 \bottomrule
 \end{tabularx}
 \caption{The v4 test slices. H1 and H2 use every slice. Target sizes are before the keep rules.}

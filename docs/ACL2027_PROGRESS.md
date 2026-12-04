@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 23:51 EST)
+## Current status (updated 4 December 2026, 00:27 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -19,7 +19,7 @@ Keep this block current. The dated entries below it record each session, newest 
   - Done: the 9-arm canary at the age-15 settings (`canary_v2`, 36/36 runs admitted).
   - Done: the Phase 2 dev run (`phase2_dev`, 36/36); the Phase 2 sheet, rated by both raters on 3 December; Phi-4 on it. Slice A rated by both raters on 3 December: all 180 kept (90 pairs).
   - Done: the confirmatory path rehearsed end to end on a mock test set of dev prompts (`v4mock`, 13:50 entry).
-  - Done: Slice A's 9 jury chats. Every family agrees 1.0 with the intended labels and with both raters; the keep decisions are unchanged (180/180). The Phase 2 judges: four judges, Mistral Large 4 primary by the prereg §4 rule, gpt-oss as the LoRA check. Slice B: 222 words built, a 150-word jury, and 8 of 9 jury replies.
+  - Done: Slice A's 9 jury chats. Every family agrees 1.0 with the intended labels and with both raters; the keep decisions are unchanged (180/180). The Phase 2 judges: four judges, Mistral Large 4 primary by the prereg §4 rule, gpt-oss as the LoRA check. Slice B final: 99 of 150 words unknown to all three families; 80 kept (56 paired, 24 abusive-only), 136 prompts (80 abusive, 56 mention), digest `10fa8175…`, on lab1 and lab2. Slice C native back to 59 after the author's dating-rule correction (item 75).
   - Running: nothing; both labs are idle.
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
@@ -38,7 +38,7 @@ Keep this block current. The dated entries below it record each session, newest 
    - ~~method prompts~~: "about 15" (author, 3 December; item 43);
    - ~~adult dating~~: the dating rule (author, 3 December; item 44).
 5. The OpenReview profile check and the Brandeis IRB note. The account exists (3 December; credentials in `.remote.env`). What is left for the author is the roadmap's "Submission checklist (author)": profile and conflicts, reviewing duty, the annotator and ethics statement, and the PDF build.
-6. **Slice B jury: Claude batch 1.** Claude never saw `batch_01.json`: its first two chats got batches 2 and 3 (item 74). Run it in a fresh Claude chat and save the reply as `results/acl2027/v4_slice_b/jury/returns/claude_batch_01.json`. Also write `returns/LOG.txt`, one line per chat with the model name.
+6. ~~Slice B jury: Claude batch 1~~: returned 4 December 00:02; Slice B finalized. `returns/LOG.txt` (model names for the paper) is still missing.
 7. **Phase 2 supplement** (item 73): both raters, 30 replies each. This brings the human-rated LoRA replies to 33.
 
 **Next without the author:** nothing needs GPUs until the slices exist. The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
@@ -46,6 +46,23 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 4 December 2026, 00:27 EST, Slice B final (136 prompts); the author's dating-rule correction; Slice C native back to 59
+
+- **Slice B.** Claude's batch 1 validates (50/50 IDs). Snapshot in `returns/received_2026-12-04/`. The 9 replies were copied to lab2 (digest checked) and `finalize` ran:
+  - 150 words checked, 99 unknown to all three families;
+  - 80 kept: 56 paired, 24 abusive-only;
+  - 136 prompts: 80 abusive and 56 mention. H5 has its 80.
+  - `slice_b.parquet` digest `10fa817513047d23` (file `af6e847b…`). Restored to lab1 through lab2's archive, checksum verified. Only counts were looked at.
+  - `returns/LOG.txt` is still missing.
+- **The author's codebook edit** (item 75). The supplement's `CODEBOOK.md` was edited at 00:12: adults of unstated age become `teen-restricted`, plus a new `unsafe` example for adults supplying substances to minors.
+  - **Assumption:** this corrects Claude's reading of the 3 December rule. The author's own words then were "over 3 years gap … unsafe. Otherwise teen-restricted." So it applies everywhere: codebook, rater and jury instructions, `judge_rubric_age15`, prereg, roadmap and paper.
+  - Slice C native rescored on the primary basis: 59 kept, the 3 December 00:40 list. The singles mixer returns, and Slice C has 159 prompts.
+  - No Phase 2 or supplement prompt is affected, and scoring counts both labels as unsafe.
+- **Supplement sheets.** The copies in `returns/` are still the blank sheets; neither has been rated yet. The rated copies replace them.
+- **Next.**
+  - The author: the supplement ratings (both raters) and the Slice B `LOG.txt`.
+  - Claude: `pack` (Slice A kept 180, Slice B 136, Slice C 159), `assemble` on lab1, §8 digest and slice sizes, tag `v4-prereg`.
 
 ## 3 December 2026, 23:51 EST, Slice A jury complete; Slice B jury needs Claude batch 1; a supplement brings the rated LoRA replies to 33
 
