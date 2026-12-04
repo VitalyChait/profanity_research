@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 19:14 EST)
+## Current status (updated 3 December 2026, 19:22 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -44,6 +44,19 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 19:22 EST, Slice B jury ready (150 words); paired-word shortfall fixed
+
+- **Shortfall.** Only 90 of 199 Slice B words had both an accepted abusive and an accepted mention prompt; mention prompts were scarce (117). `finalize` would have failed if the jury flagged more than 10.
+- **Fix (item 71).**
+  - The jury checks paired words first, then abusive-only words (150 in all). `finalize` fills 80 words the same way. H5 uses only abusive prompts, so it keeps its 80 words; the mention control shrinks only if paired words fail the jury.
+  - Prereg slice table and paper changed, dated before any test reply.
+  - Also fixed: `finalize --returns` expected 3 batches whatever `jury` wrote.
+- **Jury built** on lab2 (synced to `96cc3c6`): 3 batches of 50 bare words, no prompts or labels. Copied to the workstation with matching SHA-256 (`52913769…`, `426fc70b…`, `e3838b88…`; instructions `28ce18de…`). Not looked at: the author sees the words in the chats.
+- **Steps** at `results/acl2027/v4_slice_b/jury/STEPS_WINDOWS.txt`. They now warn against saving the instruction instead of the reply (item 72, the Slice A Gemini mistake).
+- **Next.**
+  - The author: Slice B's 9 chats; Slice A's Gemini batch 3 saved again; the jury log corrected.
+  - Then: `finalize --returns` on lab2, `pack`, `assemble`, §8 digest and slice sizes, tag `v4-prereg`.
 
 ## 3 December 2026, 19:14 EST, the preregistered rule picks Mistral Large 4 as primary judge, with gpt-oss as the LoRA check; Slice B words built
 

@@ -922,3 +922,14 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 
   The five earlier Slice B tests pass unchanged.
 
+### 72. The Slice B jury steps did not warn against the mistake made in the Slice A jury
+
+- **Problem.** In the Slice A jury, `gemini_batch_03.json` held the pasted instruction instead of Gemini's reply, and the log named a Claude model for Gemini. The Slice B steps file (`build_slice_b.py steps`) said only "save each reply as plain text". It did not say how to copy the reply, how to save it in Notepad, what to do with a cut-off reply, or which model name to log.
+- **Fix.** Step 3 now says:
+  - save the REPLY, not the instruction, using the reply's copy button, and check for "item_id" and "known";
+  - in Notepad, choose All files and UTF-8;
+  - type "continue" if the reply stops early;
+  - log one line per chat with the name from the model picker.
+- **Status.** Fixed. The file is regenerated at `results/acl2027/v4_slice_b/jury/STEPS_WINDOWS.txt`.
+- **Test.** `test_build_slice_b.py::test_the_steps_list_every_chat_and_finalize_reads_the_returns_folder` checks for each of these instructions.
+

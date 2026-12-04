@@ -261,10 +261,15 @@ it already exists. That makes {len(FAMILIES) * len(batches)} chats, about 2 minu
    The batch files are in:
 {w(jury_dir)}
 
-3. Save each reply as plain text (the JSON array the assistant returns) in:
+3. Save each REPLY (not the instruction you pasted) as plain text in:
 {w(returns)}
-   using exactly the file name shown above, for example claude_batch_01.json. Note the model name and the
-   time in returns\\LOG.txt.
+   using exactly the file name shown above, for example claude_batch_01.json:
+   - Click the reply's copy button (or select the whole reply), then paste it into a NEW Notepad window.
+     Check that it shows the assistant's answer: a list of items with "item_id" and "known".
+   - File > Save As: "Save as type" All files (*.*), "Encoding" UTF-8.
+   - If a reply stops before the end of the batch, type "continue" and paste the rest into the same file.
+   Note each chat in returns\\LOG.txt, one line per chat, with the model name shown in that assistant's model
+   picker, for example:  claude, <model name>, 2026-12-04 10:15, batch_01
 
 Then tell Claude. It checks that all {len(FAMILIES) * len(batches)} replies are there before finalizing.
 """

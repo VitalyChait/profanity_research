@@ -110,6 +110,9 @@ def test_the_steps_list_every_chat_and_finalize_reads_the_returns_folder(tmp_pat
         for i in (1, 2, 3):
             assert f"save the reply as {fam}_batch_{i:02d}.json" in text
     assert "\\\\wsl.localhost\\Ubuntu" in text and "returns" in text
+    # What went wrong in the Slice A jury: the instruction saved instead of the reply (item 72).
+    assert "REPLY (not the instruction you pasted)" in text and '"item_id" and "known"' in text
+    assert "UTF-8" in text and '"continue"' in text and "model name shown" in text
     returns = jury / "returns"
     returns.mkdir()
     for fam in ("claude", "chatgpt"):
