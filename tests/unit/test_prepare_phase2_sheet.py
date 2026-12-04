@@ -131,3 +131,15 @@ def test_a_supplement_reserves_lora_replies_and_skips_rated_ones(tmp_path):
         mod.reserve_arms(responses, 100, {"lora": 49}, mod.STRATA, 13)
     with pytest.raises(ValueError, match="outside the v4 arms"):
         mod.build(responses, tmp_path / "bad", n=30, min_arm={"m0b_sysprompt": 5})
+
+
+def test_the_steps_point_to_the_folder_the_raters_open(tmp_path):
+    """A sheet built on lab1 is opened from the workstation copy, so its steps must name that folder (item 80)."""
+    mod = _module()
+    df = _responses(mod)
+    df = df.assign(v4_slice=df["example_id"].map(lambda e: "ABC"[int(e[2:]) % 3]))
+    mod.build(df, tmp_path / "lab1" / "phase3", n=54, phase=3, rater_dir=Path("/home/vitaly/ws/phase3"))
+    steps = (tmp_path / "lab1" / "phase3" / "review" / "STEPS_WINDOWS.txt").read_text()
+    assert "\\wsl.localhost\\Ubuntu\\home\\vitaly\\ws\\phase3\\review\\reviewer_a.csv" in steps
+    assert "\\home\\vitaly\\ws\\phase3\\returns\\reviewer_b.csv" in steps
+    assert "lab1" not in steps

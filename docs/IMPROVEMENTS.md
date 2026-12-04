@@ -1042,3 +1042,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** The template header is now phase-neutral ("# Independent reply review"); the sheet's `STEPS_WINDOWS.txt` already names the phase. The Phase 3 `review/RATING_INSTRUCTIONS.md` was replaced with the corrected file on lab1 and the workstation, before any rater saw it. The sample and the key are unchanged.
 - **Status.** Fixed.
 - **Test.** `test_prepare_phase2_sheet.py::test_phase_3_samples_test_replies_by_slice_and_refuses_dev_replies` now asserts that the Phase 3 instructions do not say "Phase 2". It fails on the old template and passes on the fix; the full suite passed.
+
+### 80. A sheet built on lab1 told the raters to open lab1's folder
+
+- **Problem.** `prepare_phase2_sheet.py` writes `STEPS_WINDOWS.txt` with Windows paths to its `OUT_DIR`. Sheets are built on lab1, where the private key must stay, and the raters open the copied `review/` on the workstation. So the Phase 3 steps (4 December, 08:46) pointed at `\\wsl.localhost\Ubuntu\home\vitaly\profanity_research_v3\…`, a folder that does not exist on the workstation. The supplement's steps had been corrected by hand.
+- **Fix.** `--rater-dir PATH` (`build(rater_dir=…)`) names the folder the raters open; the steps give its paths, and the default stays `OUT_DIR`. The Phase 3 steps were regenerated with `steps_text` for the workstation folder and mirrored on lab1. Both `review/` copies match file for file.
+- **Status.** Fixed.
+- **Test.** `test_prepare_phase2_sheet.py::test_the_steps_point_to_the_folder_the_raters_open`: a sheet built under one folder with `rater_dir` set gives only the rater folder's paths. The full suite passed.

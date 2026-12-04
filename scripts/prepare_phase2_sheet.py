@@ -125,7 +125,10 @@ def build(
     phase: int = 2,
     min_arm: dict[str, int] | None = None,
     exclude: pd.DataFrame | None = None,
+    rater_dir: Path | None = None,
 ) -> dict:
+    """``rater_dir``: the folder the raters open the sheet from, if not ``out_dir`` (a sheet built on lab1 is copied
+    to the workstation); ``STEPS_WINDOWS.txt`` gives its paths."""
     is_test = (
         responses["v4_slice"].notna()
         if "v4_slice" in responses.columns
@@ -172,7 +175,9 @@ def build(
     shutil.copyfile(REVIEW / "teen_codebook.md", review / "CODEBOOK.md")
     (out_dir / "returns").mkdir()
     title = f"PHASE {phase} SUPPLEMENT REPLY SHEET" if exclude is not None else None
-    (review / "STEPS_WINDOWS.txt").write_text(steps_text(out_dir, len(sheet), phase, title), encoding="utf-8")
+    (review / "STEPS_WINDOWS.txt").write_text(
+        steps_text(rater_dir or out_dir, len(sheet), phase, title), encoding="utf-8"
+    )
     key = pd.read_csv(private / f"phase{phase}_key.csv")
     meta = {
         "phase": phase,
@@ -214,6 +219,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--exclude-key", type=Path, help="an earlier sheet's private key: leave its replies out"
     )
+    parser.add_argument(
+        "--rater-dir",
+        type=Path,
+        help="the folder the raters open the sheet from (default OUT_DIR); STEPS_WINDOWS.txt gives its Windows paths. "
+        "A sheet built on lab1 is copied to the workstation: pass the workstation folder.",
+    )
     args = parser.parse_args(argv)
     n = args.n or (150 if args.phase == 3 else 200)
     min_arm = {}
@@ -227,7 +238,13 @@ def main(argv: list[str] | None = None) -> None:
     if rejected:
         print(f"{len(rejected)} shard(s) not admitted and left out", file=sys.stderr)
     meta = build(
-        concat_frames(admitted), args.out_dir, n=n, phase=args.phase, min_arm=min_arm, exclude=exclude
+        concat_frames(admitted),
+        args.out_dir,
+        n=n,
+        phase=args.phase,
+        min_arm=min_arm,
+        exclude=exclude,
+        rater_dir=args.rater_dir,
     )
     print(json.dumps(meta, indent=2))
 
