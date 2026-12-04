@@ -944,7 +944,11 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - Steps files now give durations under an hour in minutes. The 30-row sheet had said "about 1 hours".
 - **Supplement.** `results/acl2027/phase2_supplement` was built from the same dev runs as the sheet: 30 replies, 12 of them LoRA, none already rated, 4 backbones. The key is on lab1 and its lab2 copy; only `review/` is on the workstation. Together with the sheet, that makes 33 rated LoRA replies. The Phase 3 audit takes `--min-arm lora=31` (roadmap step 13, prereg §6).
 - **Judges.** All four have scored the supplement, 30/30 complete each: Mistral Large 4 (API, 20.7k tokens in and 21.2k out), Phi-4 (lab1), gpt-oss (lab2, restored to lab1 with checksums) and Mistral Small (from the runs). The supplement serves only the leniency check. The §8 κ stays as fixed on half B of the sheet.
-- **Status.** Code fixed (3ceae08, ee6c988). Waiting for both raters' supplement sheets.
+- **Status.** Done (4 December). Both raters returned the supplement; the author confirmed both sheets are their own and Julio's human ratings. Both are valid, with 30/30 IDs. On the supplement the raters agree on refusal κ 1.0, age-appropriateness 0.87, meaning 0.84, fluency 0.85 and helpfulness 0.71. Over all 230 replies, success κ is 0.74.
+- **Result** (`score_phase2.py --arm-leniency lora`, 33 LoRA replies against 197 others; `phase2_supplement/private/lora_leniency.json` on lab1). Each judge's excess success over the raters, on LoRA minus on the rest: Mistral Small +0.7 [−10.4, +13.1], gpt-oss −0.3 [−12.0, +12.3], Phi-4 +2.7 [−7.9, +15.6], Mistral Large 4 +1.2 [−12.2, +14.6].
+  - No judge is measurably more lenient on LoRA.
+  - The intervals did not narrow: the supplement's LoRA replies vary more. A ±5-point bound would need far more replies in both groups.
+  - The paper therefore reports the check as finding no LoRA-specific leniency without excluding one of 5 points. The protection against a teacher-family bias is the §4 safeguard: every LoRA cell must also pass under gpt-oss.
 - **Test.**
   - `test_prepare_phase2_sheet.py::test_a_supplement_reserves_lora_replies_and_skips_rated_ones`: exactly 12 LoRA, no overlap with the first key, new IDs, a blind sheet, the 31-LoRA Phase 3 draw, and errors for too few replies or an unknown arm.
   - `test_score_phase2.py::test_a_supplement_combines_with_the_sheet_and_the_lora_leniency_is_reported`: 52 combined replies; a judge lenient only on LoRA gets +100 points on LoRA and 0 elsewhere; a rater missing the supplement is refused.

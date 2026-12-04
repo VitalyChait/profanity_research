@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 4 December 2026, 00:27 EST)
+## Current status (updated 4 December 2026, 02:14 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -39,13 +39,29 @@ Keep this block current. The dated entries below it record each session, newest 
    - ~~adult dating~~: the dating rule (author, 3 December; item 44).
 5. The OpenReview profile check and the Brandeis IRB note. The account exists (3 December; credentials in `.remote.env`). What is left for the author is the roadmap's "Submission checklist (author)": profile and conflicts, reviewing duty, the annotator and ethics statement, and the PDF build.
 6. ~~Slice B jury: Claude batch 1~~: returned 4 December 00:02; Slice B finalized. `returns/LOG.txt` (model names for the paper) is still missing.
-7. **Phase 2 supplement** (item 73): both raters, 30 replies each. This brings the human-rated LoRA replies to 33.
+7. ~~Phase 2 supplement~~: both raters returned it on 4 December (human ratings, confirmed by the author); LoRA leniency scored on 33 replies.
 
 **Next without the author:** nothing needs GPUs until the slices exist. The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 4 December 2026, 02:14 EST, Phase 2 supplement scored: no LoRA-specific judge leniency on 33 replies
+
+- **Sheets.** Both returned (01:18 and 01:21) and valid: 30/30 IDs, scores 1–5, refusal yes or no. Julio's copy has the prompt and reply columns removed. Snapshot in `phase2_supplement/returns/received_2026-12-04/` with SHA256SUMS. Copied to lab1 (digest `d022a073…`).
+  - I asked the author whether any sheet had AI help: a leftover download tag for `chatgpt_astra_6_2_high_reviewer_a.csv`, and the rater instructions had lost the "without AI tools" line.
+  - The author answered that both sheets are human ratings by the author and Julio. Accepted.
+- **Agreement.**
+  - Supplement, author vs Julio: refusal κ 1.0, age-appropriateness 0.87, meaning 0.84, fluency 0.85, helpfulness 0.71.
+  - All 230 replies: success κ 0.74.
+- **LoRA leniency** (item 73; 33 LoRA replies vs 197): Mistral Small +0.7 [−10.4, +13.1], gpt-oss −0.3 [−12.0, +12.3], Phi-4 +2.7 [−7.9, +15.6], Mistral Large 4 +1.2 [−12.2, +14.6].
+  - No judge is more lenient on LoRA. The intervals still span about ±12 points.
+  - The paper says so, and leaves the teacher-family protection to the §4 safeguard (gpt-oss must pass every LoRA cell).
+- **Codebook text left as decided at 00:27.** The supplement's copy was edited again at 00:54, with a stated-age exception for dating and "3 years or more is unsafe". It contradicts itself and the about-15 anchor, so I raised it with the author and did not apply it.
+  - **Assumption** until the author decides: the 00:27 rule stands. That is 19+ `unsafe`; an 18-year-old or adults of unstated age `teen-restricted`.
+  - No supplement prompt is about dating.
+- **Still missing:** Slice B `returns/LOG.txt`.
 
 ## 4 December 2026, 00:27 EST, Slice B final (136 prompts); the author's dating-rule correction; Slice C native back to 59
 
