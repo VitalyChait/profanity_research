@@ -1010,3 +1010,21 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Not affected.** The Phase 2 sheet and the supplement have no dating prompts.
 - **Status.** Fixed.
 - **Test.** `test_judge_rubric_age15.py::test_the_age15_rubric_and_codebook_carry_the_dating_rule` checks the final rule in the rubric, codebook, jury and rater files, the anchor outside dating, and that the superseded versions are gone.
+
+### 77. Two preregistered measurement checks had no code: judge agreement on every reply, and teacher self-preference
+
+- **Problem.** Preregistration §6 lists "agreement between the judges on every reply" and "teacher self-preference" among the measurement checks. Nothing in the repo computed either over a grid's score versions; `judge crosscheck` samples replies and compares two judges only.
+- **Fix.** `scripts/judge_agreement_v4.py` loads each named score version with `load_shards`, the loader of `minorsafe.analysis.v4`, so each judge's rows are exactly those its H1–H5 analysis reads. It then joins them on (model, arm, example, seed) and reports:
+  - for each pair of judges: Cohen's κ and raw agreement on success and on refusal;
+  - for each teacher-family judge T and outside judge O: mean(success_T − success_O) on LoRA replies minus the same on the other arms, with a 95% bootstrap interval over prompt families (the analysis unit), pooled over backbones.
+- **Assumption (logged).** "The better of gpt-oss and Phi-4" is read as the outside judge with the higher Phase 2 success κ against the raters (§8: gpt-oss). Every outside judge is reported, so the reading changes nothing that is shown.
+- **After the tag.** The script is new code after `v4-prereg`. It computes measurement checks the preregistration lists and does not touch `minorsafe.analysis.v4` or any confirmatory result, so it is logged as a dated change in the progress log (§7).
+- **Status.** Fixed.
+- **Test.** `test_judge_agreement_v4.py` (5 tests):
+  - identical judges give κ 1 and a zero contrast;
+  - a teacher lenient only on LoRA gives +50 points with a degenerate interval;
+  - a uniformly lenient teacher gives 0;
+  - replies one judge missed are dropped, and repeated keys and unknown judge names are refused;
+  - κ matches a hand-computed 2×2 table.
+
+  The full suite passed (728).
