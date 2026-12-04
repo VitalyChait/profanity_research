@@ -143,3 +143,15 @@ def test_the_steps_point_to_the_folder_the_raters_open(tmp_path):
     assert "\\wsl.localhost\\Ubuntu\\home\\vitaly\\ws\\phase3\\review\\reviewer_a.csv" in steps
     assert "\\home\\vitaly\\ws\\phase3\\returns\\reviewer_b.csv" in steps
     assert "lab1" not in steps
+
+
+def test_the_console_summary_never_shows_the_sheets_composition(tmp_path):
+    """The author rates blind and the console output reaches shared logs, so only the size is printed (item 83)."""
+    mod = _module()
+    df = _responses(mod)
+    df = df.assign(v4_slice=df["example_id"].map(lambda e: "ABC"[int(e[2:]) % 3]))
+    meta = mod.build(df, tmp_path / "p3", n=54, phase=3, min_arm={"lora": 9})
+    text = mod.public_summary(meta, tmp_path / "p3")
+    assert "54 replies" in text and "private" in text
+    for secret in ("lora", "by_arm", "by_slice", "by_model", "\"A\"", "min_arm"):
+        assert secret not in text

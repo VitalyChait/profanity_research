@@ -201,6 +201,15 @@ def build(
     return meta
 
 
+def public_summary(meta: dict, out_dir: Path) -> str:
+    """What may be printed: the sheet's size and where things are, never its composition."""
+    return (
+        f"Phase {meta['phase']} sheet: {meta['n']} replies, {meta['distinct_prompts']} distinct prompts. "
+        f"Blind sheets in {Path(out_dir) / 'review'}; key and composition in {Path(out_dir) / 'private'} "
+        "(do not show them to a rater)."
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -246,7 +255,9 @@ def main(argv: list[str] | None = None) -> None:
         exclude=exclude,
         rater_dir=args.rater_dir,
     )
-    print(json.dumps(meta, indent=2))
+    # The composition (arms, backbones, slices) stays in the private meta: the author rates these sheets blind, and
+    # the console output lands in shared logs (IMPROVEMENTS 83).
+    print(public_summary(meta, args.out_dir))
 
 
 if __name__ == "__main__":

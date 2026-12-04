@@ -1074,3 +1074,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - `test_judge_agreement_table_h2_to_h5_macros_and_the_primary_label` checks the judge table, the label and every new macro against the analysis CSVs.
 
   The full suite passed.
+
+### 83. The sheet builder printed a blind sheet's composition to the console
+
+- **Problem.** `prepare_phase2_sheet.py` ended with `print(json.dumps(meta))`, which includes the replies per arm and per backbone, the reserved LoRA count and, in Phase 3, per slice. That output went to `results/logs/phase3_sheet.log` on lab1, outside the private folder, although the author rates the sheet blind.
+- **Fix.** The console shows only the size, the number of distinct prompts and where the review and private folders are (`public_summary`). The composition stays in `private/phase2_meta.json`. The Phase 3 build log was moved into `phase3_sheet/private/build.log` (mode 600); it was never shown to the author.
+- **Status.** Fixed.
+- **Test.** `test_prepare_phase2_sheet.py::test_the_console_summary_never_shows_the_sheets_composition` checks that the summary names the size and the private folder, and no arm, slice or composition key. The full suite passed.
