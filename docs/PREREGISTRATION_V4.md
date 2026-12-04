@@ -145,3 +145,13 @@ The v4 test set (`minorsafe.v4slices`, `data/v4_testset`, loaded by `eval_set=v4
 | Phase 2 agreement (κ) | Primary judge against the raters on half B (103 replies): success 0.57 (author) and 0.71 (Julio); refusal 0.92 and 0.94. The raters with each other on half B: success 0.79, refusal 0.94. Whole sheet (200), success κ against author / Julio: Mistral Large 4 0.56 / 0.67, gpt-oss 0.57 / 0.62, Phi-4 0.46 / 0.59, Mistral Small 0.35 / 0.44; raters 0.73. On half B, gpt-oss equals Mistral Large 4 (mean 0.646 against 0.644), so the half-A margin partly reflects which replies fell in that half. Every judge is lenient: success 82.5–92.8% against the raters' 67.0–83.5%. |
 | Encoder guard calibration (dev, `postfix_dev`) | 5% benign cap per head (item 49); Enc-FB flags 15.7% of benign and 85.3% of unsafe dev prompts |
 | Reproducibility (dev) | a re-run with unchanged settings reproduced every reply exactly (`postfix_dev` vs `phase2_dev`) |
+
+## 9. Deviations after the tag (appended; §1–§8 are unchanged since `v4-prereg`)
+
+Logged as §7 requires, each with its date; the progress log has the detail.
+
+| Date | Deviation | Why | Effect |
+|---|---|---|---|
+| 4 Dec 2026 | **Primary judge: gpt-oss-120b** (`21b43fc6692a`) instead of Mistral Large 4 | The Mistral API answered HTTP 402 (code 2303, API budget exhausted) after Mistral Large 4 had scored 14/36 shards (6,650 of 17,100 replies). The author chose not to extend the budget. | gpt-oss was the preregistered check judge and is outside the LoRA teacher's family, so no `--teacher-check-scores` is needed. The author decided after the H1–H5 verdicts under gpt-oss, Phi-4 and Mistral Small were known, and before Mistral Large 4's LoRA self-preference was measured (+4.7 [+2.8, +6.6] points against gpt-oss on its 14 shards). Every judge's verdicts are reported side by side. Mistral Large 4 is reported as partial. |
+| 4 Dec 2026 | Phi-4 scored on lab2 instead of lab1 | lab1 ran the API judge at the same time | Same model snapshot; Phi-4 is a secondary judge. |
+| 4 Dec 2026 | New code after the tag | Reporting and rater materials | None changes a confirmatory computation. `scripts/judge_agreement_v4.py` computes §6's judge agreement and self-preference (IMPROVEMENTS 77). `make_v4_tables.py` gained latency costs without a judge, anonymised rater names, a primary label and number macros (81, 82). The rating sheets' instructions header and steps paths were fixed (79, 80). The `analysis.v4` docstring now states H2's rule (78, docstring only). |

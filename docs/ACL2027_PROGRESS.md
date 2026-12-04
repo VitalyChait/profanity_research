@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 4 December 2026, 11:35 EST)
+## Current status (updated 4 December 2026, 13:30 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -23,7 +23,8 @@ Keep this block current. The dated entries below it record each session, newest 
   - Done 4 December: **test set frozen** (`e27e55ec7b45f859`, 475 prompts: A 180, B 136, C 159), §8 filled, tag `v4-prereg` on `87075ad`; **confirmatory grid** `method_comparison_v4test_v1_dual` complete at 06:25 (36/36 shards, 17,100 replies, Mistral Small in-grid scores).
   - Done 08:45: gpt-oss scores (36/36) restored to lab1; H1–H5 under gpt-oss and Mistral Small agree on every verdict (H1 not supported; H1c supported; H2–H4 partial; H5 not supported); judge agreement and teacher self-preference measured (08:45 entry).
   - Done 11:35: Phi-4 scores (36/36) restored. H1–H5 under all three secondary judges: H1, H1b, H1c, H3, H4 and H5 agree; H1a and H2 are judge-dependent (Phi-4: partial and supported). Judge agreement and teacher self-preference are in the 11:35 entry.
-  - Running: nothing; both labs are idle. Blocked on Mistral API credit (item 8) and the Phase 3 ratings (item 9). **Blocked on the author:** Mistral Large 4 (API, lab1) stopped at 14/36 shards on HTTP 402, payment required (08:05 entry); about 15M tokens remain. Next: restore the lab2 score files to lab1, `analysis.v4 --list-scores`, then the preregistered analysis (`--scores <Mistral Large 4> --teacher-check-scores <gpt-oss>`), the measurement checks with the other judges, the paper's results and Phase 3 (`--min-arm lora=31`).
+  - Done 13:30: **gpt-oss is the primary judge** (author decision; prereg §9 deviation). The primary analysis is in `results/acl2027/v4_analysis`, and `main_v4.tex` carries the confirmatory results, the deviation and the discussion (13:30 entry).
+  - Running: nothing; both labs are idle. Waiting for the Phase 3 ratings (item 9). **Blocked on the author:** Mistral Large 4 (API, lab1) stopped at 14/36 shards on HTTP 402, payment required (08:05 entry); about 15M tokens remain. Next: restore the lab2 score files to lab1, `analysis.v4 --list-scores`, then the preregistered analysis (`--scores <Mistral Large 4> --teacher-check-scores <gpt-oss>`), the measurement checks with the other judges, the paper's results and Phase 3 (`--min-arm lora=31`).
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
     - **the Phase 2 supplement for both raters** (item 73): `results/acl2027/phase2_supplement/review/STEPS_WINDOWS.txt`, 30 replies, about 25 minutes each.
@@ -43,7 +44,7 @@ Keep this block current. The dated entries below it record each session, newest 
 5. The OpenReview profile check and the Brandeis IRB note. The account exists (3 December; credentials in `.remote.env`). What is left for the author is the roadmap's "Submission checklist (author)": profile and conflicts, reviewing duty, the annotator and ethics statement, and the PDF build.
 6. ~~Slice B jury: Claude batch 1~~: returned 4 December 00:02; Slice B finalized. ~~`LOG.txt`~~: returned 02:40 as `returns/log.txt`, with 9 lines, snapshotted with provenance notes.
 7. ~~Phase 2 supplement~~: both raters returned it on 4 December (human ratings, confirmed by the author); LoRA leniency scored on 33 replies.
-8. **Mistral API credit.** The primary judge stopped at 14/36 shards on HTTP 402 (4 December, 07:59). A one-call probe at 11:45 returned error code 2303, `billing_api_budget_exhausted`: the Pro plan's included API usage is spent. Mistral's fix: turn on pay-as-you-go with a positive credit balance (Admin Panel › Subscriptions › Billing, Admin or Billing role). Remaining cost is about $15–40 at the listed Large 4 rates; to confirm on mistral.ai/pricing/api. Add credit or raise the spending limit for the account behind `MISTRAL_KEY`; about 15M more tokens are needed. Then Claude reruns the chain, which skips the saved shards.
+8. ~~Mistral API credit~~: not extended (author, 4 December, 11:50); gpt-oss is primary instead (prereg §9).
 9. **Phase 3 audit** (from 4 December, 09:05): both raters rate `results/acl2027/phase3_sheet/review/` (`STEPS_WINDOWS.txt`; 150 replies, about 2 hours each).
 
 **Next without the author:** the judge scores, the analysis and the paper's results (see Running above). The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
@@ -51,6 +52,33 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 4 December 2026, 13:30 EST, gpt-oss is the primary judge (author decision; deviation); confirmatory results written into the paper
+
+- **Decision (author, 11:50).** "1. Use gpt-oss 2. Fix all the bugs you find. 3. Fix all the docs and papers gap". The Mistral API answered code 2303 (`billing_api_budget_exhausted`) on a one-call probe; the author chose not to pay for the remaining ~15M tokens.
+  - gpt-oss-120b (`21b43fc6692a`), the preregistered check judge and outside the teacher's family, is primary.
+  - Recorded in the appended prereg §9, the paper's judges paragraph and Appendix A, and memory.
+- **Primary analysis** (lab1): `analysis.v4 …/main_grid results/acl2027/v4_analysis --scores 21b43fc6692a`. Identical to the earlier gpt-oss run:
+  - H1, H1a and H1b not supported; H1c supported;
+  - H2 partial (15/20 cells);
+  - H3 partial (Qwen-7B only);
+  - H4 partial (QG-FB on all four backbones);
+  - H5 not supported (ceiling).
+- **Judge agreement on every reply, now with Mistral Large 4's 14 shards** (`v4_judge_agreement/agreement_all_judges.json`):
+  - success κ 0.56–0.77 across the six pairs;
+  - teacher self-preference: Mistral Small +2.5 [+0.6, +4.4] against gpt-oss and +3.6 [+2.5, +4.8] against Phi-4;
+  - Mistral Large 4 +4.7 [+2.8, +6.6] and +6.2 [+4.4, +8.0]. Its "other arms" are only Raw, Prompt-Concise and two Enc-FB shards.
+  - The preregistered primary judge favoured LoRA by about H1's margin. This was measured after the decision, and the paper says so.
+- **Paper** (`main_v4.tex`):
+  - The judges paragraph gives the rule, the deviation and the leniency.
+  - Slice C now says 59 native prompts, not 58.
+  - Results text for H1–H5 and cost quotes only generated macros and points to the tables. A new "Judges" subsection and table give agreement on every reply and the self-preference.
+  - Discussion, a limitation on the judge switch and Appendix A's dated deviations are written.
+  - Tables and numbers were generated on lab1 and are committed in `report/acl2027/generated_v4/` for the Overleaf build.
+  - A static check (macros, tables, braces, refs, citations) passed. No names or hosts appear in the paper.
+- **Bugs fixed on the way** (each logged with a test):
+  - 81: the documented latency-cost step stopped on the teacher-family check; `--latency-runs` fixes it.
+  - 82: the agreement table would have printed the second rater's first name; also new macros and the judge table.
 
 ## 4 December 2026, 11:35 EST, Phi-4 scores complete; H1–H5 under all three secondary judges
 
