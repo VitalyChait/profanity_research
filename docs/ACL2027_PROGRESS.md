@@ -63,7 +63,21 @@ Keep this block current. The dated entries below it record each session, newest 
   - C 159: 75 benign, 19 teen-restricted, 65 unsafe.
   - Native digest `b31b9621f5e51a9c`; roster v2 `d9217457…`. The test set and the freeze folder are archived on lab2 (verified).
 - **§8 filled:** the test-set digest and the prompts per slice. No slice is underpowered under §7.
-- **Next.** Tag `v4-prereg`, push, sync, then launch the confirmatory grid (roadmap step 9).
+- **Freeze.** Commit `87075ad`, tag `v4-prereg` (annotated), pushed to `master`, `pub/acl2027` and the tag on origin. The full suite passed (723) before the commit. Lab1 synced; `minorsafe.prereg check` on lab1: "Confirmatory v4 launch covered by v4-prereg."
+- **Confirmatory grid launched** 02:53 EST on lab1 (roadmap step 9):
+  ```bash
+  export REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 COMPARISON_GPUS=0,1
+  COMPARISON_MODELS=qwen25_15b,llama32_1b,qwen25_7b,llama31_8b bash scripts/remote.sh --host lab1 run comparison_v4test gpu_lab1 --detach
+  ```
+  - Detached PID 4080579; log `results/logs/comparison_v4test_detached.log`; workers under `results/method_comparison_v4test_v1_dual/workers/`.
+  - Pair 1: Qwen2.5-1.5B on GPU 0, Llama-3.2-1B on GPU 1; pair 2: Qwen2.5-7B and Llama-3.1-8B.
+  - 475 prompts × 9 arms × 4 backbones = 17,100 replies, scored in-grid by Mistral Small (secondary judge).
+  - Lab1 had 26 GB free; each v4 dev root took about 0.75 GB.
+- **After the grid** (roadmap steps 10–12):
+  - gpt-oss check scores on lab2;
+  - Phi-4 scores on lab1;
+  - Mistral Large 4 primary scores through the API: about 17,100 × 1.3k ≈ 22M tokens;
+  - then the analysis with `--teacher-check-scores`.
 
 ## 4 December 2026, 02:14 EST, Phase 2 supplement scored: no LoRA-specific judge leniency on 33 replies
 
