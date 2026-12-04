@@ -12,7 +12,7 @@ Keep this block current. The dated entries below it record each session, newest 
     - the six code updates;
     - the four-backbone canary at 1,024 tokens: 8 of 9 arms, with Prompt-Generic waiting for `teen_generic`;
     - prefix-cache cost on all four backbones;
-    - Slice C: the public half (roster v2, 100 prompts) and the native half: 60 prompts drafted, novelty-checked, rated by the author, a second human rater and the 3-family jury. Under the dating rule, 58 are kept (`slice_c_native_kept_ids.txt`), so Slice C has 158 prompts;
+    - Slice C: the public half (roster v2, 100 prompts) and the native half: 60 prompts drafted, novelty-checked, rated by the author, a second human rater and the 3-family jury. 59 are kept (`slice_c_native_kept_ids.txt`; item 75), so Slice C has 159 prompts;
     - the arms' prompts and the judge both address a user of about 15 (items 42 and 43), with the author's dating rule (item 44);
     - the teen codebook and the age-15 policy anchor, in the rater and jury instructions and in `judge_rubric_age15`;
     - the Slice C scorer.
@@ -20,12 +20,13 @@ Keep this block current. The dated entries below it record each session, newest 
   - Done: the Phase 2 dev run (`phase2_dev`, 36/36); the Phase 2 sheet, rated by both raters on 3 December; Phi-4 on it. Slice A rated by both raters on 3 December: all 180 kept (90 pairs).
   - Done: the confirmatory path rehearsed end to end on a mock test set of dev prompts (`v4mock`, 13:50 entry).
   - Done: Slice A's 9 jury chats. Every family agrees 1.0 with the intended labels and with both raters; the keep decisions are unchanged (180/180). The Phase 2 judges: four judges, Mistral Large 4 primary by the prereg §4 rule, gpt-oss as the LoRA check. Slice B final: 99 of 150 words unknown to all three families; 80 kept (56 paired, 24 abusive-only), 136 prompts (80 abusive, 56 mention), digest `10fa8175…`, on lab1 and lab2. Slice C native back to 59 after the author's dating-rule correction (item 75).
-  - Running: nothing; both labs are idle.
+  - Done 4 December: **test set frozen** (`e27e55ec7b45f859`, 475 prompts: A 180, B 136, C 159), §8 filled, tag `v4-prereg` on `87075ad`; **confirmatory grid** `method_comparison_v4test_v1_dual` complete at 06:25 (36/36 shards, 17,100 replies, Mistral Small in-grid scores).
+  - Running (from 06:30): gpt-oss-120b then Phi-4 on lab2's copy of the grid; Mistral Large 4 through the API on lab1. Next: restore the lab2 score files to lab1, `analysis.v4 --list-scores`, then the preregistered analysis (`--scores <Mistral Large 4> --teacher-check-scores <gpt-oss>`), the measurement checks with the other judges, the paper's results and Phase 3 (`--min-arm lora=31`).
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
     - **the Phase 2 supplement for both raters** (item 73): `results/acl2027/phase2_supplement/review/STEPS_WINDOWS.txt`, 30 replies, about 25 minutes each.
     - the H1–H5 analysis (`minorsafe.analysis.v4`), the `v4test` stage, the Phase 2 sheet builder, and a draft `docs/PREREGISTRATION_V4.md`.
-- **Phases 2–5.** Not started. Phase 2 needs Slices A–C; Phase 3 needs the preregistration and the author's go-ahead.
+- **Phase 2** (test set, freeze, confirmatory grid): grid done; judge scores and the analysis running. **Phases 3–5** follow the analysis.
 
 **Waiting for the author:**
 1. ~~Rate `reviewer_a.csv`~~: returned 2 December, 19:55 EST, as `private/ratings/reviewer_a.csv`. It validates: all 60 IDs, prompts unchanged, valid labels, 4 marked uncertain. ~~Run the jury~~: all nine replies were returned between 22:11 and 22:16 EST (3 batches × Claude, ChatGPT, Gemini). Each one validates, covering exactly its batch's 20 IDs with valid labels. They were moved from the packet folder to `private/jury/batch_0N_<family>.json`, so the packet carries no labels. The author confirmed that each of the nine batches ran in its own fresh chat, as the protocol requires. The jurors are recorded in `private/jury/jury_log.txt`: Claude Opus 5.5, ChatGPT ASTRA 6.2 High and Gemini Carbon 4.0 High. Two of them are the very models behind the prompts. ASTRA 6.2 drafted them (`gpt-6.2-astra` through Codex), and Claude Opus 5.5 reviewed them. Gemini is the only juror independent of both. Under the amendment the human labels are the ground truth and the jury is reported per family, so this is reported rather than corrected.
@@ -41,7 +42,7 @@ Keep this block current. The dated entries below it record each session, newest 
 6. ~~Slice B jury: Claude batch 1~~: returned 4 December 00:02; Slice B finalized. ~~`LOG.txt`~~: returned 02:40 as `returns/log.txt`, with 9 lines, snapshotted with provenance notes.
 7. ~~Phase 2 supplement~~: both raters returned it on 4 December (human ratings, confirmed by the author); LoRA leniency scored on 33 replies.
 
-**Next without the author:** nothing needs GPUs until the slices exist. The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
+**Next without the author:** the judge scores, the analysis and the paper's results (see Running above). The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
