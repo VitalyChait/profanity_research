@@ -277,6 +277,7 @@ def test_judge_agreement_table_h2_to_h5_macros_and_the_primary_label(tmp_path):
                     {"judges": ["gpt_oss", "phi4"], "n_success": 17100, "kappa_success": 0.634, "kappa_refusal": 0.821},
                 ],
                 "self_preference": [
+                    {"teacher": "mistral_large_4", "outside": "phi4", "n_lora": 0, "diff_pp": float("nan")},
                     {"teacher": "mistral_small", "outside": "gpt_oss", "diff_pp": 2.49, "ci_low_pp": 0.62, "ci_high_pp": 4.35}
                 ],
             }

@@ -402,7 +402,9 @@ def judges_table(report: dict) -> tuple[str, str]:
         lines.append(rf"\newcommand{{\vfourJudgeKappaMin}}{{{fmt(min(kappas), 2)}}}")
         lines.append(rf"\newcommand{{\vfourJudgeKappaMax}}{{{fmt(max(kappas), 2)}}}")
     letters = "ABCDEFGH"
-    for i, sp in enumerate(report.get("self_preference", [])[: len(letters)]):
+    # An entry without an interval (no LoRA replies under one of its judges) has nothing to quote.
+    measured = [sp for sp in report.get("self_preference", []) if "ci_low_pp" in sp]
+    for i, sp in enumerate(measured[: len(letters)]):
         tag = letters[i]
         lines.append(rf"\newcommand{{\vfourSelfPref{tag}Name}}{{{party(sp['teacher'])} against {party(sp['outside'])}}}")
         lines.append(
