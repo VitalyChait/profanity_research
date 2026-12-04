@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 3 December 2026, 18:22 EST)
+## Current status (updated 3 December 2026, 19:14 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -44,6 +44,27 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 3 December 2026, 19:14 EST, the preregistered rule picks Mistral Large 4 as primary judge, with gpt-oss as the LoRA check; Slice B words built
+
+- **Slice B generation finished** (lab2, 19:02): 222 invented words (target 210; 688 dropped for clashing with v3 words), 441 prompts, 402 kept by the Phi-4 label check, 6.6M tokens. Only counts were looked at; the words and their intended labels stay hidden from the raters. Next: the jury batches (bare words, no prompts or labels).
+- **gpt-oss on the Phase 2 sheet** (lab2 chain, 19:11): 200/200 scored, none missing. Files restored to lab1 by `lab1-to-lab2 --restore`, checksums verified.
+- **Rule applied** (prereg §4, committed in `ea90460` at 18:22, before gpt-oss scored). Mean success κ against the two raters:
+
+  | Judge | Half A (choose) | Half B (report) | Whole sheet |
+  |---|---|---|---|
+  | Mistral Large 4 | **0.551** | 0.644 | 0.613 |
+  | gpt-oss-120b | 0.476 | 0.646 | 0.592 |
+  | Phi-4 | 0.405 | 0.588 | 0.525 |
+  | Mistral Small | 0.342 | 0.425 | 0.398 |
+
+  - Mistral Large 4 leads the better family-free judge (gpt-oss) by 0.075 ≥ 0.05, so it is **primary**, and **gpt-oss checks every LoRA cell**.
+  - §8 holds the primary's half-B κ: success 0.57 (author) and 0.71 (Julio), refusal 0.92 and 0.94. The raters agree with each other at 0.79 on that half.
+  - **Caveat for the paper:** on half B, gpt-oss and Mistral Large 4 are tied, so the margin was partly a matter of which replies fell in half A. The paper says so. The check judge decides every LoRA cell jointly, so the choice matters only for the non-LoRA cells (H2's other arms, H3, H4, H5's other arms).
+  - Profiles: gpt-oss is the least lenient on helpfulness (mean 4.2, κ 0.32–0.42). Mistral Large 4 is far ahead on age-appropriateness (κ 0.65–0.75, against 0.31–0.48 for gpt-oss).
+  - LoRA leniency relative to the raters, aggregate only: gpt-oss −4.9 points [−16.8, +8.4], Mistral Large 4 +1.0 [−9.9, +14.5].
+- **§8** now lacks only the test-set digest and the slice sizes. Both come with `assemble`, after the Slice B jury.
+- Roadmap steps 10–12 are swapped accordingly. gpt-oss (lab2) writes the check score version. Mistral Large 4 rescores the grid through the API (`STAGE_MISTRAL_KEY=1`). The analysis runs `--scores <Mistral Large 4> --teacher-check-scores <gpt-oss>`.
 
 ## 3 December 2026, 18:22 EST, Mistral Large 4 agrees best with the raters; the primary judge is now chosen by rule; Slice A jury 8 of 9
 

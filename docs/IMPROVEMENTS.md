@@ -896,6 +896,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
   - §6's self-preference check covers each Mistral judge.
   - §8 lists the candidates and gains the row "Primary judge (§4 rule, half A of the Phase 2 sheet)", so the freeze gate (`prereg.unfilled_rows`) refuses until the choice is recorded.
   - The paper's judge paragraphs and verdict caption say the same, and roadmap step 3e runs the rule.
-- **Status.** Rule fixed. The choice waits for gpt-oss on the sheet (step 3b, lab2, after Slice B). Half-A scores so far: Mistral Large 4 0.55, Phi-4 0.41, Mistral Small 0.34. If gpt-oss scores below 0.50, Mistral Large 4 becomes primary with the check.
-- **Test.** `test_prereg.py::test_the_real_preregistration_lists_what_the_freeze_still_needs` now expects the three open §8 rows, in order: slice sizes, primary judge, κ. The 14 prereg tests pass.
+- **Status.** Rule fixed (`ea90460`, 18:22 EST) and applied after gpt-oss scored the sheet (19:11 EST). Half A: Mistral Large 4 0.551, gpt-oss 0.476, Phi-4 0.405, Mistral Small 0.342.
+  - **Mistral Large 4 is primary**, and gpt-oss checks every LoRA cell.
+  - Half B: Mistral Large 4 0.57 / 0.71 against the raters, now in §8. gpt-oss ties there (0.646 against 0.644), so the half-A margin was partly a matter of which replies fell in that half. The paper says so.
+  - Relative to the raters, gpt-oss was no more lenient on LoRA replies than on the others either: −4.9 points [−16.8, +8.4].
+  - §8 now lacks only the test-set digest and the slice sizes.
+- **Test.** `test_prereg.py::test_the_real_preregistration_lists_what_the_freeze_still_needs` checks that only the three §8 freeze rows can be open, and that the slice-size row stays open until the test set has a digest. The gate on the real file now lists only that row. The 14 prereg tests pass.
 

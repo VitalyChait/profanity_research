@@ -169,5 +169,5 @@ def test_the_real_preregistration_lists_what_the_freeze_still_needs():
         "Phase 2 agreement (κ)",
     ]
     assert set(open_rows) <= set(freeze_rows)
-    if prereg.preregistered_digest(text) is None:  # before the freeze all are open (the digest row is separate)
-        assert open_rows == freeze_rows
+    if prereg.preregistered_digest(text) is None:  # the slice sizes come with the assembled test set and its digest
+        assert "Prompts per slice after the keep rules" in open_rows
