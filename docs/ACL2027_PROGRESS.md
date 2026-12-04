@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 4 December 2026, 02:50 EST)
+## Current status (updated 4 December 2026, 06:35 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -46,6 +46,21 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 4 December 2026, 06:35 EST, confirmatory grid complete; judges scoring
+
+- **Grid done** 06:25 (launched 02:53).
+  - Pair 1 (Qwen2.5-1.5B, Llama-3.2-1B): 81 min. Pair 2 (Qwen2.5-7B, Llama-3.1-8B): about 2 h 10 min.
+  - Root: `results/method_comparison_v4test_v1_dual/runs/main_grid`. Running the models in GPU pairs adds `_dual` to the root name; the roadmap now uses it.
+  - 36/36 shards admitted (`check_shard` with scores), 475 rows each, 17,100 replies, 772 MB.
+  - In-grid scores: Mistral Small, `judge_rubric_age15`, evaluator `3130d683ca51`, complete on all 36 shards.
+- **gpt-oss-120b, then Phi-4** (lab2, chained, detached; started 06:30). They score lab2's copy of `runs`, copied by `lab1-to-lab2` with checksums. Logs: `results/logs/v4test_{gptoss,phi4}.log`.
+  - Phi-4 runs on lab2 rather than lab1 (roadmap step 11 said lab1) so that lab1 is free for the API judge. Same snapshot on both labs; it is a secondary judge.
+  - The score files return to lab1 with `lab1-to-lab2 --restore`. Score versions are new files under each shard's `scores/`, so the restore only adds files.
+- **Mistral Large 4** (API, lab1, detached; started 06:32; key staged by `STAGE_MISTRAL_KEY=1`, in the process environment only).
+  - `minorsafe eval -e main_grid --runs …_dual/runs --hardware gpu_lab1 --judge-model mistral_large_4`, with 16 API workers at most 4 requests/s.
+  - One chunk of 36 shards; each shard's scores are saved when it is scored, so a failed call loses one shard, and a rerun skips the saved ones.
+  - Expected: about 17,100 × 1.4k ≈ 24M tokens.
 
 ## 4 December 2026, 02:50 EST, v4 test set assembled (475 prompts); preregistration §8 filled; freeze
 
