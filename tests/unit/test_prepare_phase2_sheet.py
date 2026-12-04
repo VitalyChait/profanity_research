@@ -118,7 +118,9 @@ def test_a_supplement_reserves_lora_replies_and_skips_rated_ones(tmp_path):
     assert not set(key["sample_id"]) & set(first["sample_id"])  # new IDs, so the sheets can be combined
     sheet = pd.read_csv(tmp_path / "supp" / "review" / "reviewer_a.csv")
     assert list(sheet.columns) == list(mod.SHEET_COLS)  # still blind: no arm column
-    assert (tmp_path / "supp" / "review" / "STEPS_WINDOWS.txt").read_text().startswith("PHASE 2 SUPPLEMENT")
+    steps = (tmp_path / "supp" / "review" / "STEPS_WINDOWS.txt").read_text()
+    assert steps.startswith("PHASE 2 SUPPLEMENT") and "30 rows, about 25 minutes." in steps
+    assert [mod.duration(k) for k in (200, 150, 70)] == ["3 hours", "2 hours", "1 hour"]
     phase3 = mod.reserve_arms(
         responses[responses["method"].isin(mod.V4_ARMS)], 60, {"lora": 31}, mod.STRATA, 13
     )

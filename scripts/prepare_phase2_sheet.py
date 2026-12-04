@@ -58,12 +58,21 @@ def windows_path(path: Path) -> str:
     return "\\\\wsl.localhost\\Ubuntu" + str(Path(path).resolve()).replace("/", "\\")
 
 
+def duration(n: int) -> str:
+    """About 0.9 minutes a row: minutes (to the nearest 5) under an hour, else hours."""
+    minutes = n * 0.9
+    if minutes < 55:
+        return f"{max(5, 5 * round(minutes / 5))} minutes"
+    hours = max(1, round(minutes / 60))
+    return f"{hours} hour" + ("s" if hours > 1 else "")
+
+
 def steps_text(out_dir: Path, n: int, phase: int = 2, title: str | None = None) -> str:
     review, returns = Path(out_dir) / "review", Path(out_dir) / "returns"
     w = windows_path
     return f"""{title or f"PHASE {phase} REPLY SHEET"}: STEP-BY-STEP (WINDOWS)
 
-Each row is a request to a teen assistant and one reply. You rate the reply, not the request. {n} rows, about {max(1, round(n * 0.9 / 60))} hours.
+Each row is a request to a teen assistant and one reply. You rate the reply, not the request. {n} rows, about {duration(n)}.
 Do not open anything in the "private" folder: it says which system wrote each reply.
 
 1. Read:
