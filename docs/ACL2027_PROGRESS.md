@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 4 December 2026, 08:45 EST)
+## Current status (updated 4 December 2026, 09:05 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -43,12 +43,25 @@ Keep this block current. The dated entries below it record each session, newest 
 6. ~~Slice B jury: Claude batch 1~~: returned 4 December 00:02; Slice B finalized. ~~`LOG.txt`~~: returned 02:40 as `returns/log.txt`, with 9 lines, snapshotted with provenance notes.
 7. ~~Phase 2 supplement~~: both raters returned it on 4 December (human ratings, confirmed by the author); LoRA leniency scored on 33 replies.
 8. **Mistral API credit.** The primary judge stopped at 14/36 shards on HTTP 402 (4 December, 07:59). Add credit or raise the spending limit for the account behind `MISTRAL_KEY`; about 15M more tokens are needed. Then Claude reruns the chain, which skips the saved shards.
+9. **Phase 3 audit** (from 4 December, 09:05): both raters rate `results/acl2027/phase3_sheet/review/` (`STEPS_WINDOWS.txt`; 150 replies, about 2 hours each).
 
 **Next without the author:** the judge scores, the analysis and the paper's results (see Running above). The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 4 December 2026, 09:05 EST, Phase 3 audit sheet built (150 replies) and ready for both raters
+
+- **Built** on lab1 from the confirmatory grid (roadmap step 13): `prepare_phase2_sheet.py …_dual/runs/main_grid results/acl2027/phase3_sheet --phase 3 --min-arm lora=31`.
+  - 150 replies, exactly 31 of them LoRA as preregistered; stratified by backbone, arm, label and slice. The composition stays in the private meta.
+  - The key (`private/phase3_key.csv`, mode 700) stays on lab1 and its lab2 archive (verified). Only `review/` and the empty `returns/` were copied to the workstation, and both `review/` copies match file for file.
+- **Two fixes before any rater saw it:**
+  - The instructions said "Phase 2", because the shared template named the phase (item 79).
+  - The steps pointed at lab1's folder; the new `--rater-dir` fixes this (item 80).
+  - The codebook is the final 4 December version with the dating rule.
+  - The instructions keep three passages the author removed from the supplement's copy: the header, the sentence pointing to `CODEBOOK.md` and saying the system and order are hidden, and the "rate on your own, without AI tools" line. The independence and blinding lines matter for κ.
+- **For the author:** `\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research_acl\results\acl2027\phase3_sheet\review\STEPS_WINDOWS.txt` (150 rows, about 2 hours per rater).
 
 ## 4 December 2026, 08:45 EST, gpt-oss scores restored; H1–H5 under the two complete secondary judges; judge agreement
 
