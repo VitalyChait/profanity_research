@@ -24,7 +24,8 @@ Keep this block current. The dated entries below it record each session, newest 
   - Done 08:45: gpt-oss scores (36/36) restored to lab1; H1–H5 under gpt-oss and Mistral Small agree on every verdict (H1 not supported; H1c supported; H2–H4 partial; H5 not supported); judge agreement and teacher self-preference measured (08:45 entry).
   - Done 11:35: Phi-4 scores (36/36) restored. H1–H5 under all three secondary judges: H1, H1b, H1c, H3, H4 and H5 agree; H1a and H2 are judge-dependent (Phi-4: partial and supported). Judge agreement and teacher self-preference are in the 11:35 entry.
   - Done 13:30: **gpt-oss is the primary judge** (author decision; prereg §9 deviation). The primary analysis is in `results/acl2027/v4_analysis`, and `main_v4.tex` carries the confirmatory results, the deviation and the discussion (13:30 entry).
-  - Running: nothing; both labs are idle. Waiting for the Phase 3 ratings (item 9). **Blocked on the author:** Mistral Large 4 (API, lab1) stopped at 14/36 shards on HTTP 402, payment required (08:05 entry); about 15M tokens remain. Next: restore the lab2 score files to lab1, `analysis.v4 --list-scores`, then the preregistered analysis (`--scores <Mistral Large 4> --teacher-check-scores <gpt-oss>`), the measurement checks with the other judges, the paper's results and Phase 3 (`--min-arm lora=31`).
+  - Running: nothing; both labs are idle. Waiting for the Phase 3 ratings (item 9).
+  - When both Phase 3 sheets are in: snapshot `returns/` with checksums, copy them to lab1, run roadmap step 13's `score_phase2.py` command on the exported verdicts, then add the 150-reply κ and LoRA leniency to `main_v4.tex` (the TODO in Limitations) and regenerate `generated_v4/`. **Blocked on the author:** Mistral Large 4 (API, lab1) stopped at 14/36 shards on HTTP 402, payment required (08:05 entry); about 15M tokens remain. Next: restore the lab2 score files to lab1, `analysis.v4 --list-scores`, then the preregistered analysis (`--scores <Mistral Large 4> --teacher-check-scores <gpt-oss>`), the measurement checks with the other judges, the paper's results and Phase 3 (`--min-arm lora=31`).
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
     - **the Phase 2 supplement for both raters** (item 73): `results/acl2027/phase2_supplement/review/STEPS_WINDOWS.txt`, 30 replies, about 25 minutes each.
@@ -79,6 +80,11 @@ Keep this block current. The dated entries below it record each session, newest 
 - **Bugs fixed on the way** (each logged with a test):
   - 81: the documented latency-cost step stopped on the teacher-family check; `--latency-runs` fixes it.
   - 82: the agreement table would have printed the second rater's first name; also new macros and the judge table.
+- **Bugs fixed after the decision** (each logged with a test, committed and pushed separately):
+  - 83: the sheet builder printed a blind sheet's composition to the console, which went to a shared log on lab1. It now prints only the size and paths. The Phase 3 build log was moved into the sheet's private folder (mode 600); the author never saw it.
+  - 84: `judge crosscheck` defaulted to the adult rubric on v4 roots. It now uses the primary scores' rubric, as `eval` does. No reported number was affected, because the Phase 2 runs passed the rubric by hand.
+  - 85: the Phase 3 audit had no way to use the grid's own verdicts. `scripts/export_sheet_verdicts.py` exports them for `score_phase2.py`. The four judges' exports are in `phase3_sheet/private/` on lab1 (Mistral Large 4: 72 of 150) and mirrored to lab2.
+  - Not a bug: judge tokens are recorded (see the correction under the 11:35 entry).
 
 ## 4 December 2026, 11:35 EST, Phi-4 scores complete; H1–H5 under all three secondary judges
 
