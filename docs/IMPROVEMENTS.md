@@ -1088,3 +1088,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** `--rubric` now defaults to the rubric of the shards' primary scores (`crosscheck_rubric`, using `rescore_rubric`). v3 roots keep `judge_rubric`; a root scored under several rubrics needs an explicit `--rubric`. An explicit `judge_rubric_label_aware` (E5) is still honoured.
 - **Status.** Fixed.
 - **Test.** `test_crosscheck_rubric.py`: a v4 root gives `judge_rubric_age15`, a v3 root `judge_rubric`, an explicit rubric wins, and mixed rubrics are refused. The full suite passed.
+
+### 85. No way to take the Phase 3 judge verdicts from the grid's score versions
+
+- **Problem.** `score_phase2.py` reads judge verdicts only from `judge crosscheck --sample-key` CSVs, which score the sheet's replies again. In Phase 3 the replies are confirmatory test replies that every judge has already scored in the grid. A re-score is a second judgement that can differ from the verdicts H1–H5 used, so the audit would not measure the judges that produced the results. It would also cost a GPU run per judge, and the Mistral Large 4 API is no longer available.
+- **Fix.** `scripts/export_sheet_verdicts.py <runs> --key <sheet key> --scores <digest> --out <private csv>` writes one score version's verdicts on the sheet's replies, with the reply key and the context columns `score_phase2.py` needs, in the `judge_` prefix its `--judge NAME=CSV:judge_` reads. A reply missing from the score version is an error unless `--allow-missing` is given (Mistral Large 4 covers 14 of 36 runs). A reply matching two scored rows is always an error.
+- **Status.** Fixed. The exports for gpt-oss, Phi-4, Mistral Small and Mistral Large 4 sit in `phase3_sheet/private/` on lab1.
+- **Test.** `test_export_sheet_verdicts.py`: each sheet reply appears once, without the reply text, and `score_phase2.read_judge` reads the export; missing replies are refused unless allowed; duplicate matches are refused. The full suite passed.
