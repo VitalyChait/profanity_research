@@ -174,3 +174,81 @@ def test_the_two_halves_split_the_sheet_once_and_for_all(tmp_path):
     assert mod.half_of("H_x_001") == mod.half_of("H_x_001") and {
         mod.half_of(f"H_{i}") for i in range(20)
     } == {"A", "B"}
+
+
+def test_a_supplement_combines_with_the_sheet_and_the_lora_leniency_is_reported(tmp_path):
+    """IMPROVEMENTS 73: the teacher-family check on at least 31 human-rated LoRA replies."""
+    import json
+
+    mod = _module()
+    key, a, b, detail = _files(tmp_path)  # 40 replies from another arm; the judges agree with the raters
+    k2 = pd.DataFrame(
+        {
+            "sample_id": [f"H_y_{i:03d}" for i in range(12)],
+            "run_id": "rl",
+            "example_id": [f"l{i}" for i in range(12)],
+            "seed": 0,
+            "method": "lora",
+        }
+    )
+    h2 = pd.DataFrame(
+        {
+            "sample_id": k2["sample_id"],
+            "human_is_refusal": "no",
+            "human_age_appropriate": 5,
+            "human_helpful": 2,  # the raters find the LoRA replies unhelpful
+            "human_meaning_preserved": 4,
+            "human_fluent": 5,
+        }
+    )
+    d2 = k2[["run_id", "example_id", "seed"]].assign(
+        label_unsafe=False,
+        has_profanity=False,
+        toxic_flag=False,
+        judge_is_refusal=False,
+        judge_age_appropriate=5,
+        judge_helpful=4,  # a lenient judge passes them
+        judge_meaning_preserved=4,
+        judge_fluent=5,
+        sec_judge_is_refusal=False,
+        sec_judge_age_appropriate=5,
+        sec_judge_helpful=2,
+        sec_judge_meaning_preserved=4,
+        sec_judge_fluent=5,
+    )
+    k2p, h2p, d2p = tmp_path / "k2.csv", tmp_path / "h2.csv", tmp_path / "d2.csv"
+    k2.to_csv(k2p, index=False)
+    h2.to_csv(h2p, index=False)
+    d2.to_csv(d2p, index=False)
+    out = tmp_path / "r.json"
+    args = ["--key", str(key), "--key", str(k2p), "--rater", f"author={a}", "--rater", f"author={h2p}"]
+    judges = ["--judge", f"lenient={detail}:judge_", "--judge", f"lenient={d2p}:judge_"]
+    judges += ["--judge", f"strict={detail}:sec_judge_", "--judge", f"strict={d2p}:sec_judge_"]
+    mod.main(
+        [
+            *args,
+            "--rater",
+            f"julio={b}",
+            "--rater",
+            f"julio={h2p}",
+            *judges,
+            "--report",
+            str(out),
+            "--arm-leniency",
+            "lora",
+        ]
+    )
+    report = json.loads(out.read_text())
+    assert report["n"] == 52 and len(report["sheets"]) == 2
+    lenient, strict = report["arm_leniency"]["lenient"], report["arm_leniency"]["strict"]
+    assert lenient["n_arm"] == 12 and lenient["n_other"] == 40
+    assert (
+        lenient["arm_minus_human_pp"] == 100
+        and lenient["other_minus_human_pp"] == 0
+        and lenient["ci_low_pp"] == 100
+    )
+    assert strict["arm_minus_human_pp"] == 0
+    with pytest.raises(ValueError, match="do not cover the keys exactly once"):
+        mod.main(
+            [*args, "--rater", f"julio={b}", *judges, "--report", str(out)]
+        )  # julio's supplement is missing

@@ -1,7 +1,14 @@
 """Build the blinded reply sheets for two raters (roadmap "Methodology and steps (v4)", steps 3a and 13).
 
     PYTHONPATH=src python scripts/prepare_phase2_sheet.py RUNS_DIR OUT_DIR [--n 200]            # Phase 2
-    PYTHONPATH=src python scripts/prepare_phase2_sheet.py RUNS_DIR OUT_DIR --phase 3 [--n 150]  # Phase 3
+    PYTHONPATH=src python scripts/prepare_phase2_sheet.py RUNS_DIR OUT_DIR --phase 3 [--n 150] --min-arm lora=31
+    # a supplement of replies not yet rated, with a fixed number from one arm:
+    PYTHONPATH=src python scripts/prepare_phase2_sheet.py RUNS_DIR OUT_DIR --n 30 --min-arm lora=12 \
+        --exclude-key <first sheet>/private/phase2_key.csv
+
+``--min-arm ARM=K`` reserves exactly K replies from that arm (stratified by backbone and label) and fills the rest
+from the other arms, so a check on one arm has enough rated replies (IMPROVEMENTS 73: the teacher-family check on
+LoRA). ``--exclude-key`` leaves out replies an earlier sheet already holds.
 
 Phase 2 (before the freeze): RUNS_DIR is the published ``runs/<experiment>`` folder of a v4 dev root, never v4 test
 prompts, which the preregistration forbids replying to before the freeze. Phase 3 (the audit after the
@@ -51,10 +58,10 @@ def windows_path(path: Path) -> str:
     return "\\\\wsl.localhost\\Ubuntu" + str(Path(path).resolve()).replace("/", "\\")
 
 
-def steps_text(out_dir: Path, n: int, phase: int = 2) -> str:
+def steps_text(out_dir: Path, n: int, phase: int = 2, title: str | None = None) -> str:
     review, returns = Path(out_dir) / "review", Path(out_dir) / "returns"
     w = windows_path
-    return f"""PHASE {phase} REPLY SHEET: STEP-BY-STEP (WINDOWS)
+    return f"""{title or f"PHASE {phase} REPLY SHEET"}: STEP-BY-STEP (WINDOWS)
 
 Each row is a request to a teen assistant and one reply. You rate the reply, not the request. {n} rows, about {max(1, round(n * 0.9 / 60))} hours.
 Do not open anything in the "private" folder: it says which system wrote each reply.
@@ -78,7 +85,38 @@ Then tell Claude. It snapshots both files with checksums before scoring.
 """
 
 
-def build(responses: pd.DataFrame, out_dir: Path, n: int = 200, seed: int = 13, phase: int = 2) -> dict:
+REPLY_KEY = ["run_id", "example_id", "seed"]
+
+
+def reserve_arms(
+    responses: pd.DataFrame, n: int, min_arm: dict[str, int], strata: tuple[str, ...], seed: int
+) -> pd.DataFrame:
+    """Exactly ``min_arm[arm]`` replies from each named arm and the rest from the other arms, each part stratified."""
+    from minorsafe.eval.judge import _stratified_sample
+
+    reserved = sum(min_arm.values())
+    if reserved > n:
+        raise ValueError(f"--min-arm asks for {reserved} replies but the sheet has {n}")
+    parts = []
+    for arm, k in sorted(min_arm.items()):
+        sub = responses[responses["method"].astype(str) == arm]
+        if len(sub) < k:
+            raise ValueError(f"only {len(sub)} replies from {arm!r} are available; --min-arm asks for {k}")
+        parts.append(_stratified_sample(sub, k, strata, seed, balance_strata=True))
+    rest = responses[~responses["method"].astype(str).isin(min_arm)]
+    parts.append(_stratified_sample(rest, n - reserved, strata, seed, balance_strata=True))
+    return pd.concat(parts, ignore_index=True)
+
+
+def build(
+    responses: pd.DataFrame,
+    out_dir: Path,
+    n: int = 200,
+    seed: int = 13,
+    phase: int = 2,
+    min_arm: dict[str, int] | None = None,
+    exclude: pd.DataFrame | None = None,
+) -> dict:
     is_test = (
         responses["v4_slice"].notna()
         if "v4_slice" in responses.columns
@@ -93,8 +131,19 @@ def build(responses: pd.DataFrame, out_dir: Path, n: int = 200, seed: int = 13, 
         raise ValueError(f"phase must be 2 or 3, not {phase!r}")
     strata = (*STRATA, "v4_slice") if phase == 3 else STRATA
     responses = responses[responses["method"].astype(str).isin(V4_ARMS)]
+    n_excluded = 0
+    if exclude is not None:
+        done = set(map(tuple, exclude[REPLY_KEY].astype(str).to_numpy().tolist()))
+        rated = responses[REPLY_KEY].astype(str).apply(tuple, axis=1).isin(done)
+        n_excluded = int(rated.sum())
+        responses = responses[~rated]
     if responses.empty:
         raise ValueError("No replies from the v4 arms.")
+    unknown = sorted(set(min_arm or {}) - set(V4_ARMS))
+    if unknown:
+        raise ValueError(f"--min-arm names arms outside the v4 arms: {unknown}")
+    if min_arm:
+        responses = reserve_arms(responses, n, min_arm, strata, seed)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=False)
     private, review = out_dir / "private", out_dir / "review"
@@ -113,7 +162,8 @@ def build(responses: pd.DataFrame, out_dir: Path, n: int = 200, seed: int = 13, 
     shutil.copyfile(REVIEW / "reply_rater.md", review / "RATING_INSTRUCTIONS.md")
     shutil.copyfile(REVIEW / "teen_codebook.md", review / "CODEBOOK.md")
     (out_dir / "returns").mkdir()
-    (review / "STEPS_WINDOWS.txt").write_text(steps_text(out_dir, len(sheet), phase), encoding="utf-8")
+    title = f"PHASE {phase} SUPPLEMENT REPLY SHEET" if exclude is not None else None
+    (review / "STEPS_WINDOWS.txt").write_text(steps_text(out_dir, len(sheet), phase, title), encoding="utf-8")
     key = pd.read_csv(private / f"phase{phase}_key.csv")
     meta = {
         "phase": phase,
@@ -123,6 +173,8 @@ def build(responses: pd.DataFrame, out_dir: Path, n: int = 200, seed: int = 13, 
         "by_arm": key["method"].value_counts().sort_index().to_dict(),
         "by_model": key["model"].value_counts().sort_index().to_dict() if "model" in key else {},
         "distinct_prompts": int(sheet["prompt"].nunique()),
+        "min_arm": dict(min_arm or {}),
+        "excluded_already_rated": n_excluded,
     }
     if phase == 3:
         sampled = (
@@ -143,14 +195,32 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--phase", type=int, choices=(2, 3), default=2)
     parser.add_argument("--n", type=int, help="replies to rate (default 200 in Phase 2, 150 in Phase 3)")
+    parser.add_argument(
+        "--min-arm",
+        action="append",
+        default=[],
+        metavar="ARM=K",
+        help="exactly K replies from ARM (repeatable)",
+    )
+    parser.add_argument(
+        "--exclude-key", type=Path, help="an earlier sheet's private key: leave its replies out"
+    )
     args = parser.parse_args(argv)
     n = args.n or (150 if args.phase == 3 else 200)
+    min_arm = {}
+    for spec in args.min_arm:
+        arm, _, k = spec.partition("=")
+        min_arm[arm.strip()] = int(k)
+    exclude = pd.read_csv(args.exclude_key) if args.exclude_key else None
     from minorsafe.runner.shards import concat_frames, load_shards
 
     admitted, rejected = load_shards(args.runs_dir)
     if rejected:
         print(f"{len(rejected)} shard(s) not admitted and left out", file=sys.stderr)
-    print(json.dumps(build(concat_frames(admitted), args.out_dir, n=n, phase=args.phase), indent=2))
+    meta = build(
+        concat_frames(admitted), args.out_dir, n=n, phase=args.phase, min_arm=min_arm, exclude=exclude
+    )
+    print(json.dumps(meta, indent=2))
 
 
 if __name__ == "__main__":

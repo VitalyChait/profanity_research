@@ -97,3 +97,33 @@ def test_the_sheets_open_in_excel_as_utf8(tmp_path):
     assert "💀😭 café" in text and "ðŸ" not in text
     sheet = pd.read_csv(tmp_path / "phase2" / "review" / "reviewer_a.csv")
     assert list(sheet.columns) == list(mod.SHEET_COLS)  # the mark is not part of the first column name
+
+
+def test_a_supplement_reserves_lora_replies_and_skips_rated_ones(tmp_path):
+    """IMPROVEMENTS 73: at least 31 human-rated LoRA replies for the teacher-family check."""
+    mod = _module()
+    responses = _responses(mod)
+    mod.build(responses, tmp_path / "phase2", n=72)
+    first = pd.read_csv(tmp_path / "phase2" / "private" / "phase2_key.csv")
+    assert (first["method"] == "lora").sum() == 8
+    meta = mod.build(responses, tmp_path / "supp", n=30, min_arm={"lora": 12}, exclude=first[mod.REPLY_KEY])
+    key = pd.read_csv(tmp_path / "supp" / "private" / "phase2_key.csv")
+    assert len(key) == 30 and (key["method"] == "lora").sum() == 12 and meta["by_arm"]["lora"] == 12
+    assert meta["excluded_already_rated"] == 72 and meta["min_arm"] == {"lora": 12}
+    rated = set(map(tuple, first[mod.REPLY_KEY].astype(str).to_numpy().tolist()))
+    assert not rated & set(map(tuple, key[mod.REPLY_KEY].astype(str).to_numpy().tolist()))
+    assert set(key.loc[key["method"] != "lora", "method"]) == set(mod.V4_ARMS) - {
+        "lora"
+    }  # the rest covers every arm
+    assert not set(key["sample_id"]) & set(first["sample_id"])  # new IDs, so the sheets can be combined
+    sheet = pd.read_csv(tmp_path / "supp" / "review" / "reviewer_a.csv")
+    assert list(sheet.columns) == list(mod.SHEET_COLS)  # still blind: no arm column
+    assert (tmp_path / "supp" / "review" / "STEPS_WINDOWS.txt").read_text().startswith("PHASE 2 SUPPLEMENT")
+    phase3 = mod.reserve_arms(
+        responses[responses["method"].isin(mod.V4_ARMS)], 60, {"lora": 31}, mod.STRATA, 13
+    )
+    assert len(phase3) == 60 and (phase3["method"] == "lora").sum() == 31
+    with pytest.raises(ValueError, match="only 48 replies from 'lora'"):
+        mod.reserve_arms(responses, 100, {"lora": 49}, mod.STRATA, 13)
+    with pytest.raises(ValueError, match="outside the v4 arms"):
+        mod.build(responses, tmp_path / "bad", n=30, min_arm={"m0b_sysprompt": 5})
