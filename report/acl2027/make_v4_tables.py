@@ -251,6 +251,28 @@ def cost_table(costs: pd.DataFrame, per_model: bool) -> str:
     return latex_table(("Arm", *headers), rows, "@{}l" + "r" * len(cols) + "@{}")
 
 
+def latency_costs(runs_dir: Path, out_dir: Path) -> Path:
+    """Write the v4latency root's cost table (``minorsafe.analysis.v4.costs``) to ``out_dir/v4_costs.csv``.
+
+    Costs need no judge. ``analysis.v4`` writes them only beside H1-H5, and refuses a root scored by the teacher's
+    family without a check judge (§4), which the latency root (scored by its in-grid Mistral judge) has no use for
+    (IMPROVEMENTS 81).
+    """
+    from minorsafe.analysis.comparison import setup_records
+    from minorsafe.analysis.v4 import ARMS as V4_ARMS, costs
+    from minorsafe.runner.shards import concat_frames, load_shards
+
+    admitted, _ = load_shards(Path(runs_dir), require_scores=False)
+    if not admitted:
+        raise RuntimeError(f"No admitted shards under {runs_dir}")
+    responses = concat_frames(admitted)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    costs(responses[responses["method"].astype(str).isin(V4_ARMS)], setup_records(admitted)).to_csv(
+        out_dir / "v4_costs.csv", index=False
+    )
+    return out_dir
+
+
 def latency_table(costs: pd.DataFrame) -> str:
     costs = _ordered(costs, "arm", ARMS)
     models = [m for m in MODELS if m in set(costs["model"])]
@@ -446,7 +468,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--judge", action="append", default=[], help="LABEL=report directory under that judge"
     )
-    parser.add_argument("--latency", type=Path)
+    parser.add_argument("--latency", type=Path, help="a report directory holding the v4latency root's v4_costs.csv")
+    parser.add_argument(
+        "--latency-runs",
+        type=Path,
+        help="the v4latency root's runs/<experiment> folder: its costs are computed directly (no judge involved), "
+        "instead of --latency",
+    )
     parser.add_argument("--phase2", type=Path)
     parser.add_argument("--testset", type=Path, help="data/v4_testset/build_meta.json, for the slice sizes")
     parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
@@ -457,6 +485,10 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Wrote {args.out / 'prompts_v4.tex'} (no analysis given: prompts only)")
         return
     judges = dict(spec.split("=", 1) for spec in args.judge)
+    if args.latency_runs is not None:
+        if args.latency is not None:
+            parser.error("give --latency or --latency-runs, not both")
+        args.latency = latency_costs(args.latency_runs, args.out / "latency")
     names = build(
         args.analysis,
         args.out,

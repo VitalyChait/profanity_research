@@ -1049,3 +1049,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** `--rater-dir PATH` (`build(rater_dir=…)`) names the folder the raters open; the steps give its paths, and the default stays `OUT_DIR`. The Phase 3 steps were regenerated with `steps_text` for the workstation folder and mirrored on lab1. Both `review/` copies match file for file.
 - **Status.** Fixed.
 - **Test.** `test_prepare_phase2_sheet.py::test_the_steps_point_to_the_folder_the_raters_open`: a sheet built under one folder with `rater_dir` set gives only the rater folder's paths. The full suite passed.
+
+### 81. The documented latency-cost step could not run
+
+- **Problem.** The README (and the roadmap's step 14) built the single-request cost table with `python -m minorsafe.analysis.v4 <v4latency root>/runs/pilot results/acl2027/v4_latency_analysis`. The latency root is scored by its in-grid Mistral judge, and `analysis.v4` refuses a teacher-family judge without `--teacher-check-scores` (item 68). It stopped with "pass --teacher-check-scores" (tried on lab1, 4 December), although the cost table involves no judge at all.
+- **Fix.** `make_v4_tables.py --latency-runs <v4latency root>/runs/pilot` computes the cost table directly with `minorsafe.analysis.v4.costs` and `setup_records` (shards loaded without requiring scores). `minorsafe.analysis.v4` is unchanged after the tag. `--latency <report dir>` still works; giving both is an error. The README now uses `--latency-runs`.
+- **Status.** Fixed.
+- **Test.** `test_make_v4_tables.py::test_latency_costs_need_no_judge_even_from_the_teacher_family`: a root scored by `mistral_small_24b_awq` gives a cost table (runtime 0.25 GPU-s per reply from `x_amortized_ms`). It fails without the fix. The full suite passed.

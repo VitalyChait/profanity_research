@@ -235,3 +235,30 @@ def test_judge_dependent_hypotheses_carry_a_dagger(tmp_path):
         h1b = next(v for k, v in rows.items() if k.startswith("H1b"))
         assert h1a.endswith(r"$^{\dagger}$") and "dagger" not in h1b  # only the margin depends on the judge
     assert "dagger" not in rows["H2"] and "dagger" not in rows["H3"]
+
+
+def test_latency_costs_need_no_judge_even_from_the_teacher_family(tmp_path, monkeypatch):
+    """The v4latency root is scored by its in-grid Mistral judge; its cost table must not need a check judge (81)."""
+    from types import SimpleNamespace
+
+    import minorsafe.analysis.comparison as comparison
+    import minorsafe.runner.shards as shards
+    from test_analysis_v4 import _setup
+
+    seen = {}
+
+    def fake_load(runs_dir, scores="primary", require_scores=True):
+        seen["require_scores"] = require_scores
+        df = _grid({}).assign(judge_model="mistral_small_24b_awq", x_amortized_ms=250.0)
+        return [SimpleNamespace(evaluator_digest="m", run_id="r", df=df)], []
+
+    monkeypatch.setattr(shards, "load_shards", fake_load)
+    monkeypatch.setattr(shards, "concat_frames", lambda adm: adm[0].df)
+    monkeypatch.setattr(comparison, "setup_records", lambda adm: _setup())
+    out = tables.latency_costs(tmp_path / "runs", tmp_path / "latency")
+    costs = pd.read_csv(out / "v4_costs.csv")
+    assert seen["require_scores"] is False
+    assert set(costs["arm"]) <= set(v4.ARMS) and len(costs) == len(set(zip(costs["model"], costs["arm"])))
+    assert costs["runtime_gpu_s_per_reply"].eq(0.25).all()
+    with pytest.raises(SystemExit):
+        tables.main(["--analysis", str(tmp_path), "--latency", "a", "--latency-runs", "b"])

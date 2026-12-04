@@ -22,10 +22,9 @@ The v4 paper's tables come from `analysis.v4` reports, not from the v3 roots:
 ~~~bash
 PYTHONPATH=src python -m minorsafe.analysis.v4 <test root>/runs/main_grid results/acl2027/v4_analysis --scores <gpt-oss digest>
 PYTHONPATH=src python -m minorsafe.analysis.v4 <test root>/runs/main_grid results/acl2027/v4_analysis_phi4 --scores <Phi-4 digest>
-PYTHONPATH=src python -m minorsafe.analysis.v4 <v4latency root>/runs/pilot results/acl2027/v4_latency_analysis
 .venv/bin/python report/acl2027/make_v4_tables.py --analysis results/acl2027/v4_analysis \
     --judge Mistral=results/acl2027/v4_analysis_mistral --judge Phi-4=results/acl2027/v4_analysis_phi4 \
-    --latency results/acl2027/v4_latency_analysis --phase2 results/acl2027/phase2_agreement.json \
+    --latency-runs <v4latency root>/runs/pilot --phase2 results/acl2027/phase2_agreement.json \
     --testset data/v4_testset/build_meta.json
 ~~~
 
