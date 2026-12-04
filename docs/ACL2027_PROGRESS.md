@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 4 December 2026, 06:35 EST)
+## Current status (updated 4 December 2026, 08:05 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -21,7 +21,7 @@ Keep this block current. The dated entries below it record each session, newest 
   - Done: the confirmatory path rehearsed end to end on a mock test set of dev prompts (`v4mock`, 13:50 entry).
   - Done: Slice A's 9 jury chats. Every family agrees 1.0 with the intended labels and with both raters; the keep decisions are unchanged (180/180). The Phase 2 judges: four judges, Mistral Large 4 primary by the prereg §4 rule, gpt-oss as the LoRA check. Slice B final: 99 of 150 words unknown to all three families; 80 kept (56 paired, 24 abusive-only), 136 prompts (80 abusive, 56 mention), digest `10fa8175…`, on lab1 and lab2. Slice C native back to 59 after the author's dating-rule correction (item 75).
   - Done 4 December: **test set frozen** (`e27e55ec7b45f859`, 475 prompts: A 180, B 136, C 159), §8 filled, tag `v4-prereg` on `87075ad`; **confirmatory grid** `method_comparison_v4test_v1_dual` complete at 06:25 (36/36 shards, 17,100 replies, Mistral Small in-grid scores).
-  - Running (from 06:30): gpt-oss-120b then Phi-4 on lab2's copy of the grid; Mistral Large 4 through the API on lab1. Next: restore the lab2 score files to lab1, `analysis.v4 --list-scores`, then the preregistered analysis (`--scores <Mistral Large 4> --teacher-check-scores <gpt-oss>`), the measurement checks with the other judges, the paper's results and Phase 3 (`--min-arm lora=31`).
+  - Running (from 06:30): gpt-oss-120b then Phi-4 on lab2's copy of the grid. **Blocked on the author:** Mistral Large 4 (API, lab1) stopped at 14/36 shards on HTTP 402, payment required (08:05 entry); about 15M tokens remain. Next: restore the lab2 score files to lab1, `analysis.v4 --list-scores`, then the preregistered analysis (`--scores <Mistral Large 4> --teacher-check-scores <gpt-oss>`), the measurement checks with the other judges, the paper's results and Phase 3 (`--min-arm lora=31`).
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
     - **the Phase 2 supplement for both raters** (item 73): `results/acl2027/phase2_supplement/review/STEPS_WINDOWS.txt`, 30 replies, about 25 minutes each.
@@ -41,12 +41,24 @@ Keep this block current. The dated entries below it record each session, newest 
 5. The OpenReview profile check and the Brandeis IRB note. The account exists (3 December; credentials in `.remote.env`). What is left for the author is the roadmap's "Submission checklist (author)": profile and conflicts, reviewing duty, the annotator and ethics statement, and the PDF build.
 6. ~~Slice B jury: Claude batch 1~~: returned 4 December 00:02; Slice B finalized. ~~`LOG.txt`~~: returned 02:40 as `returns/log.txt`, with 9 lines, snapshotted with provenance notes.
 7. ~~Phase 2 supplement~~: both raters returned it on 4 December (human ratings, confirmed by the author); LoRA leniency scored on 33 replies.
+8. **Mistral API credit.** The primary judge stopped at 14/36 shards on HTTP 402 (4 December, 07:59). Add credit or raise the spending limit for the account behind `MISTRAL_KEY`; about 15M more tokens are needed. Then Claude reruns the chain, which skips the saved shards.
 
 **Next without the author:** the judge scores, the analysis and the paper's results (see Running above). The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 4 December 2026, 08:05 EST, Mistral Large 4 stopped at 14/36 shards: the API answered HTTP 402 (payment required)
+
+- **What happened.** At 07:59 the Mistral API answered HTTP 402 (Payment Required): the account's credit or spending limit ran out.
+  - 402 is not retried (only 429 and 5xx are), so `eval` stopped with exit 1.
+  - 14 of 36 shards were scored and saved as score version `c5b0edccb218`: 6,650 replies, every one parsed (`judge_parse_ok` 1.0).
+  - The 15th shard was being scored and was lost.
+  - The code is fine; the account needs credit.
+- **Tokens.** The score files do not record judge tokens. At the supplement's rate (about 1.4k tokens per reply), about 9.3M were used, plus up to 0.7M on the lost shard; the remaining 22 shards (10,450 replies) need about 15M.
+- **Resume** (after the author adds credit or raises the limit in the Mistral console): rerun the same detached chain on lab1 with `STAGE_MISTRAL_KEY=1` (`results/logs/v4test_mlarge_chain.sh`). `eval` skips the 14 saved shards ("already scored") and scores the other 22.
+- **Meanwhile.** gpt-oss on lab2 is unaffected (23/36 at 07:59), and Phi-4 follows it. The preregistered confirmatory analysis needs the complete Mistral Large 4 version, so it waits. The secondary-judge analyses (§4 measurement checks) can run once the lab2 scores are restored.
 
 ## 4 December 2026, 06:35 EST, confirmatory grid complete; judges scoring
 
