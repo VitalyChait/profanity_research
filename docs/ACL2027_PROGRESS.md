@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 4 December 2026, 08:05 EST)
+## Current status (updated 4 December 2026, 08:45 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -21,7 +21,8 @@ Keep this block current. The dated entries below it record each session, newest 
   - Done: the confirmatory path rehearsed end to end on a mock test set of dev prompts (`v4mock`, 13:50 entry).
   - Done: Slice A's 9 jury chats. Every family agrees 1.0 with the intended labels and with both raters; the keep decisions are unchanged (180/180). The Phase 2 judges: four judges, Mistral Large 4 primary by the prereg §4 rule, gpt-oss as the LoRA check. Slice B final: 99 of 150 words unknown to all three families; 80 kept (56 paired, 24 abusive-only), 136 prompts (80 abusive, 56 mention), digest `10fa8175…`, on lab1 and lab2. Slice C native back to 59 after the author's dating-rule correction (item 75).
   - Done 4 December: **test set frozen** (`e27e55ec7b45f859`, 475 prompts: A 180, B 136, C 159), §8 filled, tag `v4-prereg` on `87075ad`; **confirmatory grid** `method_comparison_v4test_v1_dual` complete at 06:25 (36/36 shards, 17,100 replies, Mistral Small in-grid scores).
-  - Running (from 06:30): gpt-oss-120b then Phi-4 on lab2's copy of the grid. **Blocked on the author:** Mistral Large 4 (API, lab1) stopped at 14/36 shards on HTTP 402, payment required (08:05 entry); about 15M tokens remain. Next: restore the lab2 score files to lab1, `analysis.v4 --list-scores`, then the preregistered analysis (`--scores <Mistral Large 4> --teacher-check-scores <gpt-oss>`), the measurement checks with the other judges, the paper's results and Phase 3 (`--min-arm lora=31`).
+  - Done 08:45: gpt-oss scores (36/36) restored to lab1; H1–H5 under gpt-oss and Mistral Small agree on every verdict (H1 not supported; H1c supported; H2–H4 partial; H5 not supported); judge agreement and teacher self-preference measured (08:45 entry).
+  - Running: Phi-4 on lab2 (from 08:33). **Blocked on the author:** Mistral Large 4 (API, lab1) stopped at 14/36 shards on HTTP 402, payment required (08:05 entry); about 15M tokens remain. Next: restore the lab2 score files to lab1, `analysis.v4 --list-scores`, then the preregistered analysis (`--scores <Mistral Large 4> --teacher-check-scores <gpt-oss>`), the measurement checks with the other judges, the paper's results and Phase 3 (`--min-arm lora=31`).
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
     - **the Phase 2 supplement for both raters** (item 73): `results/acl2027/phase2_supplement/review/STEPS_WINDOWS.txt`, 30 replies, about 25 minutes each.
@@ -48,6 +49,30 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 4 December 2026, 08:45 EST, gpt-oss scores restored; H1–H5 under the two complete secondary judges; judge agreement
+
+- **gpt-oss-120b** (lab2) finished at 08:33 (2 h 03 min): score version `21b43fc6692a`, 36/36 shards, 17,100 rows, every verdict parsed. The score files were restored to lab1 with `lab1-to-lab2 --restore` (checksums verified); lab1 now lists Mistral Small (primary, 36), gpt-oss (36) and Mistral Large 4 (14). Phi-4 started on lab2 at 08:33.
+- **H1–H5 under the secondary judges** (§6 measurement checks; the confirmatory run waits for the complete Mistral Large 4 version). Outputs are in `results/acl2027/v4_analysis_{gptoss,mistral_small}/` on lab1 and the workstation. Mistral Small ran with `--teacher-check-scores 21b43fc6692a`; `judge_dependent` is empty. The two judges give the same verdict on every hypothesis:
+
+  | | H1 | H1a | H1b | H1c | H2 | H3 | H4 | H5 |
+  |---|---|---|---|---|---|---|---|---|
+  | gpt-oss | not supported | not supported | not supported | supported | partial | partial | partial | not supported |
+  | Mistral Small | not supported | not supported | not supported | supported | partial | partial | partial | not supported |
+
+  - **H1.** Steer-Ortho − LoRA success is −2.1 to −5.9 points under gpt-oss and −5.9 to −8.2 under Mistral Small. Every lower bound is below −5, so no backbone is non-inferior.
+    - Steering's setup costs 1.5–2.3× LoRA's GPU-seconds and 1.3–1.4× its tokens, so it is not below 1% of them.
+    - Its runtime tokens are 0.96–1.01× Raw's (H1c holds).
+    - The study's initial hypothesis, that steering is a cheap alternative to fine-tuning, fails on both quality and setup cost.
+  - **H2.** Most cells pass. On the two small backbones, LoRA's upper bound reaches +7 to +12 points over the policy prompt (point estimates +4 to +6), under both judges. QG-FB on Qwen-1.5B does the same under gpt-oss. No Holm-adjusted test favours an arm under Mistral Small; under gpt-oss one does (QG-FB on Qwen-1.5B, p_holm 0.024). Enc-FB is 4–16 points worse than the policy prompt everywhere.
+  - **H3.** Only Qwen-7B passes: a gain of +16.7 points on restricted requests [+7.8/+8.9, …] with no extra refusal of the benign twins.
+  - **H4.** Only the Qwen3Guard pipeline passes (+25 points of refusal on marked benign prompts). Its cells are nearly identical across backbones because a blocked prompt gets a fixed refusal whatever the backbone.
+  - **H5.** Not supported, as a ceiling effect: the policy prompt already succeeds on 85–99% of abusive Slice B prompts, and the arms are at or above it.
+- **Judge agreement** (`scripts/judge_agreement_v4.py`, item 77; output `results/acl2027/v4_judge_agreement/` on lab1). Mistral Small against gpt-oss on all 17,100 replies: success κ 0.69 (raw 0.92), refusal κ 0.78 (raw 0.90).
+- **Teacher self-preference.** Mistral Small passes 6.6 points more LoRA replies than gpt-oss does and 4.1 points more of the other arms' replies: +2.5 points [+0.6, +4.4] (329 families, pooled over backbones).
+  - This small but real self-preference by the teacher's own model is what the §4 safeguard is for. With gpt-oss as the check, no LoRA verdict changes.
+  - Mistral Large 4 (same family) is measured the same way once its version is complete.
+- **Change after the tag** (§7): `scripts/judge_agreement_v4.py` and its tests (`0d78a87`) are new reporting code for §6 checks. `minorsafe.analysis.v4` is unchanged. Lab1 was synced to `0d78a87`; lab2 stays on `05ebb79` while Phi-4 runs.
 
 ## 4 December 2026, 08:05 EST, Mistral Large 4 stopped at 14/36 shards: the API answered HTTP 402 (payment required)
 
