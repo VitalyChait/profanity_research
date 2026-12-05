@@ -1102,3 +1102,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** `--phase3 <score_phase2 report>` writes `tab_v4_audit.tex`, one row per rater and judge, with the replies, success rate, success and refusal κ against each rater, and LoRA leniency. It also writes `vfourAudit*` macros: n, human κ, human success range, the primary judge's mean κ and leniency, and κ and success ranges over the judges that scored every audited reply. The partial Mistral Large 4 shows its own reply count and is left out of those ranges. `--audit-primary` names the primary judge's key (default `gptoss`). Raters are named as in item 82.
 - **Status.** Fixed.
 - **Test.** `test_make_v4_tables.py::test_the_audit_table_compares_each_judge_with_both_raters_and_names_no_rater` and `::test_build_writes_the_audit_table_and_appends_its_macros`. The full suite passed.
+
+### 87. Six generated tables ran past the margins of the v4 PDF
+
+- **Problem.** The first full build of `main_v4.tex` (5 December 2026) reported six overfull boxes from generated tables, 23–126 pt too wide. The worst were H3 (105 pt) and the development agreement table (115 pt) in single columns, and the full cost table (126 pt) across the page. Overleaf would show the same overflow.
+- **Fix.** `\gentable` measures each generated table and scales it down to `\linewidth` only when it is wider; it never scales up. H3 and the development agreement table moved to `table*`. `report/acl2027/build_pdf.sh` builds the PDF with the official ACL style files and reports overfull lines and undefined references.
+- **Status.** Fixed.
+- **Test.** `build_pdf.sh`: 12 pages, 0 overfull lines, 0 undefined references; Limitations starts on page 7 (8-page limit). Pages 1, 5–7, 11 and 12 were inspected as rendered images.

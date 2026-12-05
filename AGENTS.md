@@ -41,5 +41,5 @@ Older documents are historical. Each carries a banner, or sits in `docs/archive/
 
   Never resume completed v3 roots with `minorsafe run`.
 - **Commits.** One logical change per commit, with a test. Run the CPU suite first: `PYTHONPATH=src .venv/bin/pytest -q -m "not gpu"`. Push to `origin master` and `origin pub/acl2027`.
-- **Tooling.** Don't install or download tectonic; the author compiles PDFs on Overleaf. Don't overwrite `report/paper.md` or `report/main.tex`. `report/comparison/` holds the course paper's sources; the ACL paper lives in `report/acl2027/`.
+- **Tooling.** Don't install or download tectonic; the author compiles PDFs on Overleaf. When the author asks for a PDF, run `bash report/acl2027/build_pdf.sh`: it uses the user TeX Live in `~/.local/texlive` (installed 5 December 2026 at the author's request) and writes `report/acl2027/main_v4.pdf`. Don't overwrite `report/paper.md` or `report/main.tex`. `report/comparison/` holds the course paper's sources; the ACL paper lives in `report/acl2027/`.
 - **Honest reporting.** Numbers in the paper come from generated files only. State failures and limitations as they are.
