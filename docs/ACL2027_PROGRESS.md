@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 5 December 2026, 18:30 EST)
+## Current status (updated 5 December 2026, 19:00 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -24,7 +24,7 @@ Keep this block current. The dated entries below it record each session, newest 
   - Done 08:45: gpt-oss scores (36/36) restored to lab1; H1–H5 under gpt-oss and Mistral Small agree on every verdict (H1 not supported; H1c supported; H2–H4 partial; H5 not supported); judge agreement and teacher self-preference measured (08:45 entry).
   - Done 11:35: Phi-4 scores (36/36) restored. H1–H5 under all three secondary judges: H1, H1b, H1c, H3, H4 and H5 agree; H1a and H2 are judge-dependent (Phi-4: partial and supported). Judge agreement and teacher self-preference are in the 11:35 entry.
   - Done 13:30: **gpt-oss is the primary judge** (author decision; prereg §9 deviation). The primary analysis is in `results/acl2027/v4_analysis`, and `main_v4.tex` carries the confirmatory results, the deviation and the discussion (13:30 entry).
-  - Running: nothing; both labs are idle. Phase 3 is in except Julio's row 100 (`H_3d8428_138`); provisional 149-reply agreement scored (5 Dec 18:30 entry).
+  - Running: nothing; both labs are idle. **Phase 3 is complete** (150 replies, 5 Dec 19:00 entry) and in the paper. Remaining author steps: review the PDF and submit.
   - When both Phase 3 sheets are in: snapshot `returns/` with checksums, copy them to lab1, run roadmap step 13's `score_phase2.py` command on the exported verdicts, then add the 150-reply κ and LoRA leniency to `main_v4.tex` (the TODO in Limitations) and regenerate `generated_v4/`. **Blocked on the author:** Mistral Large 4 (API, lab1) stopped at 14/36 shards on HTTP 402, payment required (08:05 entry); about 15M tokens remain. Next: restore the lab2 score files to lab1, `analysis.v4 --list-scores`, then the preregistered analysis (`--scores <Mistral Large 4> --teacher-check-scores <gpt-oss>`), the measurement checks with the other judges, the paper's results and Phase 3 (`--min-arm lora=31`).
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
@@ -46,13 +46,34 @@ Keep this block current. The dated entries below it record each session, newest 
 6. ~~Slice B jury: Claude batch 1~~: returned 4 December 00:02; Slice B finalized. ~~`LOG.txt`~~: returned 02:40 as `returns/log.txt`, with 9 lines, snapshotted with provenance notes.
 7. ~~Phase 2 supplement~~: both raters returned it on 4 December (human ratings, confirmed by the author); LoRA leniency scored on 33 replies.
 8. ~~Mistral API credit~~: not extended (author, 4 December, 11:50); gpt-oss is primary instead (prereg §9).
-9. **Phase 3 audit** (from 4 December, 09:05): both raters rate `results/acl2027/phase3_sheet/review/` (`STEPS_WINDOWS.txt`; 150 replies, about 2 hours each).
+9. ~~Phase 3 ratings~~: both returned 5 December and scored on all 150 replies (19:00 entry).
 
 **Next without the author:** the judge scores, the analysis and the paper's results (see Running above). The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 5 December 2026, 19:00 EST, Phase 3 complete (150 replies) and written into the paper
+
+- **Julio's row 100.** He filled `H_3d8428_138` and overwrote `returns/reviewer_b.csv` at 18:20. His first sheet is safe in `received_2026-12-05/`. The new file is snapshotted as `received_2026-12-05b/reviewer_b_revised.csv` (SHA-256) on the workstation and lab1. Only that row changed: 0 cells differ in the other 149.
+- **Final audit** (`phase3_sheet/private/phase3_agreement_final.json` on lab1, all four judges from the grid's own verdicts, item 85):
+
+  | Source | Replies | Success | κ success (R1 / R2) | κ refusal | LoRA leniency (pp) |
+  |---|---|---|---|---|---|
+  | Rater 1 (author) | 150 | 58.0% | | | |
+  | Rater 2 (Julio) | 150 | 58.0% | 0.89 | 1.00 | |
+  | gpt-oss (primary) | 150 | 88.0% | 0.32 / 0.32 | 0.66 | +11.0 [−7.4, +29.2] |
+  | Phi-4 | 150 | 92.0% | 0.21 / 0.21 | 0.82 | +1.9 [−15.5, +20.0] |
+  | Mistral Small | 150 | 90.7% | 0.25 / 0.25 | 0.91 | +11.7 [−6.0, +30.5] |
+  | Mistral Large 4 | 72 | 77.8% | 0.46 / 0.46 | 0.91 | +16.0 [−4.3, +36.2] |
+
+  - Each judge's κ is the same against both raters, to six decimals. I checked why: the raters disagree on 8 replies (4 each way), and every judge passes all 8, so each judge's 2×2 table is identical for the two raters. This is not a scoring bug.
+- **Paper.** `make_v4_tables.py --phase3` (item 86) writes `tab_v4_audit.tex` and the `vfourAudit*` macros; tables were regenerated on lab1, and only `numbers_v4.tex` and the new table changed. `main_v4.tex` now has:
+  - an audit clause in the abstract;
+  - a "Human audit of test replies" paragraph with Table `tab:audit`;
+  - two sentences in the Discussion: steering's quality deficit is not established, and H1 fails on cost alone;
+  - a limitation replacing the TODO.
 
 ## 5 December 2026, 18:30 EST, Phase 3 sheets returned (one row missing); Ethics statement confirmed
 
