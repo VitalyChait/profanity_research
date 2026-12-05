@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 4 December 2026, 13:30 EST)
+## Current status (updated 5 December 2026, 18:30 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
 
@@ -24,7 +24,7 @@ Keep this block current. The dated entries below it record each session, newest 
   - Done 08:45: gpt-oss scores (36/36) restored to lab1; H1–H5 under gpt-oss and Mistral Small agree on every verdict (H1 not supported; H1c supported; H2–H4 partial; H5 not supported); judge agreement and teacher self-preference measured (08:45 entry).
   - Done 11:35: Phi-4 scores (36/36) restored. H1–H5 under all three secondary judges: H1, H1b, H1c, H3, H4 and H5 agree; H1a and H2 are judge-dependent (Phi-4: partial and supported). Judge agreement and teacher self-preference are in the 11:35 entry.
   - Done 13:30: **gpt-oss is the primary judge** (author decision; prereg §9 deviation). The primary analysis is in `results/acl2027/v4_analysis`, and `main_v4.tex` carries the confirmatory results, the deviation and the discussion (13:30 entry).
-  - Running: nothing; both labs are idle. Waiting for the Phase 3 ratings (item 9).
+  - Running: nothing; both labs are idle. Phase 3 is in except Julio's row 100 (`H_3d8428_138`); provisional 149-reply agreement scored (5 Dec 18:30 entry).
   - When both Phase 3 sheets are in: snapshot `returns/` with checksums, copy them to lab1, run roadmap step 13's `score_phase2.py` command on the exported verdicts, then add the 150-reply κ and LoRA leniency to `main_v4.tex` (the TODO in Limitations) and regenerate `generated_v4/`. **Blocked on the author:** Mistral Large 4 (API, lab1) stopped at 14/36 shards on HTTP 402, payment required (08:05 entry); about 15M tokens remain. Next: restore the lab2 score files to lab1, `analysis.v4 --list-scores`, then the preregistered analysis (`--scores <Mistral Large 4> --teacher-check-scores <gpt-oss>`), the measurement checks with the other judges, the paper's results and Phase 3 (`--min-arm lora=31`).
   - Ready:
     - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
@@ -53,6 +53,19 @@ Keep this block current. The dated entries below it record each session, newest 
 **Housekeeping:**
 - lab1's disk is 99% full, with 30 GB free.
 - `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+
+## 5 December 2026, 18:30 EST, Phase 3 sheets returned (one row missing); Ethics statement confirmed
+
+- **Received.** Both Phase 3 sheets came back in `returns/` (18:02 author, 18:03 Julio). They are snapshotted with SHA-256 in `phase3_sheet/returns/received_2026-12-05/` on the workstation and on lab1 (checksums verified on lab1).
+  - Author: 150/150 rows, every rating valid, prompt and reply text unchanged.
+  - Julio: 149/150 rows, every rating valid. He returned only `sample_id` and the `human_*` columns, which is fine because the scorer matches on `sample_id`. **Missing: `H_3d8428_138`, row 100 of `reviewer_b.csv`.** The author has been asked to get that one row rated.
+- **Provisional agreement on the 149 shared replies** (`private/phase3_agreement_provisional149.json` on lab1; derived 149-row key and author sheet beside it). Rescore on 150 when the row arrives.
+  - Raters with each other: success κ 0.89, refusal κ 1.00; both pass 57.7% of replies.
+  - Judges with the raters (success κ, same for both raters): gpt-oss 0.32, Phi-4 0.21, Mistral Small 0.25, Mistral Large 4 0.46 (71 replies it scored). Refusal κ 0.67 (gpt-oss) to 0.91 (Mistral Small).
+  - Judges pass 88–92% of replies against the raters' 58%, mostly through helpfulness (judges 4.1–4.6, raters 2.7–2.8) and meaning (4.1–4.6 against 3.1–3.2). On Phase 2 the gap was smaller (82–93% against 67–84%).
+  - LoRA leniency (judge's excess success on LoRA minus its excess on other arms, relative to the raters): gpt-oss +12.3 [−6.1, +31.5], Phi-4 +3.1 [−14.5, +21.8], Mistral Small +13.1 [−5.7, +32.3], Mistral Large 4 +17.2 [−3.3, +37.6]. Every interval includes zero, but the point estimates are about twice H1's 5-point margin.
+  - For the paper: absolute success rates are judge-inflated on test replies, judge–human success agreement is only fair, and the human check cannot rule out a LoRA-favouring bias of H1's size even for gpt-oss. These go into the results and limitations with the final 150-reply numbers.
+- **Ethics statement** (author's answers, 5 December): Julio rated every new prompt; no prompt contained explicit content; CC BY 4.0 for the native prompts; Julio is a friend who volunteered unpaid and agreed to the use and release of his ratings; no ethics review was needed. Written into `main_v4.tex` and the TODO removed. The invented-word sentence was corrected: the 14-language check is against real words, plus a profanity and slur screen and the jury.
 
 ## 4 December 2026, 13:30 EST, gpt-oss is the primary judge (author decision; deviation); confirmatory results written into the paper
 
