@@ -297,3 +297,54 @@ def test_judge_agreement_table_h2_to_h5_macros_and_the_primary_label(tmp_path):
     assert rf"\newcommand{{\vfourHTwoNPass}}{{{int(h2['passes'].sum())}}}" in macros
     for name in ("vfourHThreeNPass", "vfourHFourNPass", "vfourHFivePolicyMin", "vfourHFivePolicyMax", "vfourHTwoNWorse"):
         assert "\\" + name + "}" in macros
+
+
+def _audit_report() -> dict:
+    """A score_phase2.py report shape: two raters, a full judge and a partial one (item 86)."""
+    pairs = {
+        "author|julio": {"n_valid_success": 150, "cohen_kappa_success": 0.89, "cohen_kappa_is_refusal": 1.0},
+        "author|gptoss": {"n_valid_success": 150, "cohen_kappa_success": 0.30, "cohen_kappa_is_refusal": 0.66},
+        "julio|gptoss": {"n_valid_success": 150, "cohen_kappa_success": 0.34, "cohen_kappa_is_refusal": 0.70},
+        "author|mlarge": {"n_valid_success": 72, "cohen_kappa_success": 0.46, "cohen_kappa_is_refusal": 0.91},
+        "julio|mlarge": {"n_valid_success": 72, "cohen_kappa_success": 0.46, "cohen_kappa_is_refusal": 0.91},
+        "gptoss|mlarge": {"n_valid_success": 72, "cohen_kappa_success": 0.63, "cohen_kappa_is_refusal": 0.69},
+    }
+    rates = {
+        "author": {"success_rate": 0.58, "n_success": 150},
+        "julio": {"success_rate": 0.60, "n_success": 150},
+        "gptoss": {"success_rate": 0.88, "n_success": 150},
+        "mlarge": {"success_rate": 0.778, "n_success": 72},
+    }
+    lenient = {
+        "gptoss": {"diff_pp": 11.0, "ci_low_pp": -7.4, "ci_high_pp": 29.2},
+        "mlarge": {"diff_pp": 16.0, "ci_low_pp": -4.3, "ci_high_pp": 36.2},
+    }
+    return {"n": 150, "raters": ["author", "julio"], "judges": ["gptoss", "mlarge"], "pairs": pairs,
+            "rates": rates, "arm_leniency": lenient}
+
+
+def test_the_audit_table_compares_each_judge_with_both_raters_and_names_no_rater():
+    table, macros = tables.audit_table(_audit_report())
+    assert "julio" not in table.lower() and "Rater 2" in table and "Rater 1 (author)" in table
+    assert "gpt-oss & 150 & 88.0 & 0.30 / 0.34 & 0.66 / 0.70 & +11.0 [$-$7.4, +29.2]" in table
+    assert "Mistral-Large-4 & 72 & 77.8 & 0.46 / 0.46" in table  # the partial judge shows its own reply count
+    assert r"Rater 2 & 150 & 60.0 & 0.89 & 1.00 & --" in table
+    assert r"\newcommand{\vfourAuditHumanKappa}{0.89}" in macros
+    assert r"\newcommand{\vfourAuditPrimaryKappa}{0.32}" in macros  # mean over the two raters
+    assert r"\newcommand{\vfourAuditPrimaryLeniency}{+11.0 [$-$7.4, +29.2]}" in macros
+    # Ranges over judges cover only judges that scored every audited reply; leniency covers every judge.
+    assert r"\newcommand{\vfourAuditJudgeKappaMin}{0.32}" in macros and r"\vfourAuditJudgeKappaMax}{0.32}" in macros
+    assert r"\newcommand{\vfourAuditJudgeSuccessMax}{88.0}" in macros
+    assert r"\newcommand{\vfourAuditLeniencyMin}{+11.0}" in macros and r"\vfourAuditLeniencyMax}{+16.0}" in macros
+    assert r"\vfourAuditHumanSuccessMin}{58.0}" in macros and r"\vfourAuditHumanSuccessMax}{60.0}" in macros
+
+
+def test_build_writes_the_audit_table_and_appends_its_macros(tmp_path):
+    analysis = tmp_path / "analysis"
+    analysis.mkdir()
+    (analysis / "v4_hypotheses.json").write_text(json.dumps({"hypotheses": {}}))
+    report = tmp_path / "phase3.json"
+    report.write_text(json.dumps(_audit_report()))
+    names = tables.build(analysis, tmp_path / "out", phase3=report)
+    assert "tab_v4_audit.tex" in names
+    assert r"\vfourAuditN}{150}" in (tmp_path / "out" / "numbers_v4.tex").read_text()

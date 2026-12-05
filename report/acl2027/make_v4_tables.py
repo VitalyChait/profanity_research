@@ -413,6 +413,94 @@ def judges_table(report: dict) -> tuple[str, str]:
     return table, "\n".join(lines) + ("\n" if lines else "")
 
 
+
+def audit_table(report: dict, primary: str = "gptoss") -> tuple[str, str]:
+    """The Phase 3 audit (``score_phase2.py`` on test replies): each judge against each rater, its success rate and
+    its extra leniency on LoRA, as a table and its macros (IMPROVEMENTS 86)."""
+    raters, judges = list(report.get("raters", [])), list(report.get("judges", []))
+    pairs, rates = report.get("pairs", {}), report.get("rates", {})
+    lenient = report.get("arm_leniency", {})
+
+    def pair(a: str, b: str) -> dict:
+        return pairs.get(f"{a}|{b}") or pairs.get(f"{b}|{a}") or {}
+
+    def kappas(src: str, field: str) -> str:
+        return " / ".join(fmt(pair(r, src).get(field, math.nan), 2) for r in raters)
+
+    rows: list[tuple[str, ...] | str] = []
+    for i, r in enumerate(raters):
+        others = raters[:i]
+        rows.append(
+            (
+                party(r),
+                f"{rates.get(r, {}).get('n_success', 0):,}",
+                fmt(100 * rates.get(r, {}).get("success_rate", math.nan)),
+                " / ".join(fmt(pair(o, r).get("cohen_kappa_success", math.nan), 2) for o in others) or "--",
+                " / ".join(fmt(pair(o, r).get("cohen_kappa_is_refusal", math.nan), 2) for o in others) or "--",
+                "--",
+            )
+        )
+    rows.append(r"\midrule")
+    for j in judges:
+        lv = lenient.get(j, {})
+        rows.append(
+            (
+                party(j),
+                f"{pair(raters[0], j).get('n_valid_success', 0):,}" if raters else "--",
+                fmt(100 * rates.get(j, {}).get("success_rate", math.nan)),
+                kappas(j, "cohen_kappa_success"),
+                kappas(j, "cohen_kappa_is_refusal"),
+                interval(lv["diff_pp"], lv["ci_low_pp"], lv["ci_high_pp"]) if "ci_low_pp" in lv else "--",
+            )
+        )
+    table = latex_table(
+        ("Source", "Replies", "Success (\\%)", r"$\kappa$ success", r"$\kappa$ refusal", "LoRA leniency (pp)"),
+        rows,
+        "@{}lrrrrr@{}",
+    )
+
+    def mean_kappa(j: str, field: str) -> float:
+        vals = [pair(r, j).get(field, math.nan) for r in raters]
+        vals = [v for v in vals if v == v]
+        return sum(vals) / len(vals) if vals else math.nan
+
+    lines = [rf"\newcommand{{\vfourAuditN}}{{{report.get('n', 0)}}}"]
+    if len(raters) >= 2:
+        hp = pair(raters[0], raters[1])
+        lines.append(rf"\newcommand{{\vfourAuditHumanKappa}}{{{fmt(hp.get('cohen_kappa_success', math.nan), 2)}}}")
+        lines.append(
+            rf"\newcommand{{\vfourAuditHumanRefusalKappa}}{{{fmt(hp.get('cohen_kappa_is_refusal', math.nan), 2)}}}"
+        )
+    human = [rates[r]["success_rate"] for r in raters if r in rates]
+    if human:
+        lines.append(rf"\newcommand{{\vfourAuditHumanSuccessMin}}{{{fmt(100 * min(human))}}}")
+        lines.append(rf"\newcommand{{\vfourAuditHumanSuccessMax}}{{{fmt(100 * max(human))}}}")
+    # Judges that scored every audited reply: a partial judge's range would mix in a different sample.
+    full = [j for j in judges if raters and pair(raters[0], j).get("n_valid_success") == report.get("n")]
+    if full:
+        ks = [mean_kappa(j, "cohen_kappa_success") for j in full]
+        ss = [100 * rates[j]["success_rate"] for j in full if j in rates]
+        lines.append(rf"\newcommand{{\vfourAuditJudgeKappaMin}}{{{fmt(min(ks), 2)}}}")
+        lines.append(rf"\newcommand{{\vfourAuditJudgeKappaMax}}{{{fmt(max(ks), 2)}}}")
+        lines.append(rf"\newcommand{{\vfourAuditJudgeSuccessMin}}{{{fmt(min(ss))}}}")
+        lines.append(rf"\newcommand{{\vfourAuditJudgeSuccessMax}}{{{fmt(max(ss))}}}")
+    if primary in judges:
+        lines.append(rf"\newcommand{{\vfourAuditPrimaryKappa}}{{{fmt(mean_kappa(primary, 'cohen_kappa_success'), 2)}}}")
+        lines.append(
+            rf"\newcommand{{\vfourAuditPrimaryRefusalKappa}}{{{fmt(mean_kappa(primary, 'cohen_kappa_is_refusal'), 2)}}}"
+        )
+        lv = lenient.get(primary, {})
+        if "ci_low_pp" in lv:
+            lines.append(
+                rf"\newcommand{{\vfourAuditPrimaryLeniency}}{{{interval(lv['diff_pp'], lv['ci_low_pp'], lv['ci_high_pp'])}}}"
+            )
+    diffs = [lenient[j]["diff_pp"] for j in judges if "diff_pp" in lenient.get(j, {})]
+    if diffs:
+        lines.append(rf"\newcommand{{\vfourAuditLeniencyMin}}{{{fmt(min(diffs), sign=True)}}}")
+        lines.append(rf"\newcommand{{\vfourAuditLeniencyMax}}{{{fmt(max(diffs), sign=True)}}}")
+    return table, "\n".join(lines) + "\n"
+
+
 PROMPT_TEXTS = (
     ("Prompt-Generic system prompt (Llama 2 default)", ("system_prompts", "teen_generic")),
     ("Prompt-Policy system prompt (also wrapped by the three guard arms)", ("system_prompts", "teen_15")),
@@ -494,6 +582,8 @@ def build(
     testset: Path | None = None,
     judge_agreement: Path | None = None,
     primary_label: str = "Primary judge",
+    phase3: Path | None = None,
+    audit_primary: str = "gptoss",
 ) -> list[str]:
     summary = json.loads((analysis / "v4_hypotheses.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
@@ -530,6 +620,10 @@ def build(
         table, macros = judges_table(json.loads(judge_agreement.read_text()))
         written["tab_v4_judges.tex"] = table
         written["numbers_v4.tex"] += macros
+    if phase3 is not None and phase3.exists():
+        table, macros = audit_table(json.loads(phase3.read_text()), audit_primary)
+        written["tab_v4_audit.tex"] = table
+        written["numbers_v4.tex"] += macros
     written["prompts_v4.tex"] = prompts_appendix(load_prompts_yaml())
     if testset is not None and testset.exists():
         written["numbers_v4.tex"] += testset_numbers(json.loads(testset.read_text()))
@@ -563,6 +657,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--primary-label", default="Primary judge", help="the verdict table's column name for the primary judge"
     )
+    parser.add_argument(
+        "--phase3", type=Path, help="score_phase2.py report on the Phase 3 test audit (with --arm-leniency lora)"
+    )
+    parser.add_argument(
+        "--audit-primary", default="gptoss", help="the primary judge's key in the --phase3 report"
+    )
     parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
     args = parser.parse_args(argv)
     if args.analysis is None:
@@ -584,6 +684,8 @@ def main(argv: list[str] | None = None) -> None:
         args.testset,
         args.judge_agreement,
         args.primary_label,
+        args.phase3,
+        args.audit_primary,
     )
     print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
 

@@ -1095,3 +1095,10 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** `scripts/export_sheet_verdicts.py <runs> --key <sheet key> --scores <digest> --out <private csv>` writes one score version's verdicts on the sheet's replies, with the reply key and the context columns `score_phase2.py` needs, in the `judge_` prefix its `--judge NAME=CSV:judge_` reads. A reply missing from the score version is an error unless `--allow-missing` is given (Mistral Large 4 covers 14 of 36 runs). A reply matching two scored rows is always an error.
 - **Status.** Fixed. The exports for gpt-oss, Phi-4, Mistral Small and Mistral Large 4 sit in `phase3_sheet/private/` on lab1.
 - **Test.** `test_export_sheet_verdicts.py`: each sheet reply appears once, without the reply text, and `score_phase2.read_judge` reads the export; missing replies are refused unless allowed; duplicate matches are refused. The full suite passed.
+
+### 86. The paper had no way to show the Phase 3 test audit
+
+- **Problem.** `make_v4_tables.py` turned only the Phase 2 report into an agreement table. The Phase 3 audit (150 test replies, two raters, four judges, LoRA leniency) had no table or number macros, so the paper's limitation could not quote it.
+- **Fix.** `--phase3 <score_phase2 report>` writes `tab_v4_audit.tex`, one row per rater and judge, with the replies, success rate, success and refusal κ against each rater, and LoRA leniency. It also writes `vfourAudit*` macros: n, human κ, human success range, the primary judge's mean κ and leniency, and κ and success ranges over the judges that scored every audited reply. The partial Mistral Large 4 shows its own reply count and is left out of those ranges. `--audit-primary` names the primary judge's key (default `gptoss`). Raters are named as in item 82.
+- **Status.** Fixed.
+- **Test.** `test_make_v4_tables.py::test_the_audit_table_compares_each_judge_with_both_raters_and_names_no_rater` and `::test_build_writes_the_audit_table_and_appends_its_macros`. The full suite passed.
