@@ -1,0 +1,13 @@
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Source & Replies & Success (\%) & $\kappa$ success & $\kappa$ refusal & LoRA leniency (pp) \\
+\midrule
+Rater 1 (author) & 150 & 58.0 & -- & -- & -- \\
+Rater 2 & 150 & 58.0 & 0.89 & 1.00 & -- \\
+\midrule
+gpt-oss & 150 & 88.0 & 0.32 / 0.32 & 0.66 / 0.66 & +11.0 [$-$7.4, +29.2] \\
+Phi-4 & 150 & 92.0 & 0.21 / 0.21 & 0.82 / 0.82 & +1.9 [$-$15.5, +20.0] \\
+Mistral-Small & 150 & 90.7 & 0.25 / 0.25 & 0.91 / 0.91 & +11.7 [$-$6.0, +30.5] \\
+Mistral-Large-4 & 72 & 77.8 & 0.46 / 0.46 & 0.91 / 0.91 & +16.0 [$-$4.3, +36.2] \\
+\bottomrule
+\end{tabular}
