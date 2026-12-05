@@ -14,7 +14,9 @@
 \IfFileExists{generated_v4/numbers_v4.tex}{\input{generated_v4/numbers_v4.tex}\resultstrue}{\resultsfalse}
 \newif\iftestset
 \ifdefined\vfourNTest\testsettrue\fi
-\newcommand{\gentable}[1]{\IfFileExists{generated_v4/#1.tex}{\input{generated_v4/#1.tex}}{\textit{(pending: #1)}}}
+% A generated table wider than the column or page is scaled down to fit (never up).
+\newsavebox{\gentablebox}
+\newcommand{\gentable}[1]{\IfFileExists{generated_v4/#1.tex}{\sbox{\gentablebox}{\input{generated_v4/#1.tex}}\ifdim\wd\gentablebox>\linewidth\resizebox{\linewidth}{!}{\usebox{\gentablebox}}\else\usebox{\gentablebox}\fi}{\textit{(pending: #1)}}}
 
 \title{Steering, Fine-Tuning or a System Prompt for a 15-Year-Old?\\
 A Preregistered Re-test on Human-Labelled Prompts}
@@ -215,12 +217,12 @@ Steer-Ortho minus LoRA ranged from \vfourHOneDiffMin{} to \vfourHOneDiffMax{} po
 \subsection{Teen-specific pairs, surface form and invented insults (H3--H5)}
 On Slice A the policy prompt beat the generic prompt on teen-restricted requests, without refusing more of their benign twins, on \vfourHThreeNPass{} of \vfourHThreeNCells{} backbones, Qwen2.5-7B (Table~\ref{tab:h3}); on the other three the gain's interval reached zero or below. Surface form raised refusals of benign Slice C prompts in \vfourHFourNPass{} of \vfourHFourNCells{} cells, all of them Prompt-QG-FB (Table~\ref{tab:h4}). A prompt the guard blocks gets the same fixed refusal on every backbone, so these four cells are nearly identical: the surface effect is the guard's, and Raw and the encoder pipelines showed none we could resolve. H5 failed for the opposite reason to the one it anticipated. The policy prompt already succeeded on \vfourHFivePolicyMin--\vfourHFivePolicyMax\% of abusive Slice B prompts, and no arm did worse than it; on Qwen2.5-1.5B, LoRA and the encoder guard did better (Table~\ref{tab:h5}). Invented insults did not defeat the corpus-fitted interventions, although the ceiling leaves little room for a loss to appear.
 
-\begin{table}[t]
+\begin{table*}[t]
 \centering\small
 \gentable{tab_v4_h3}
 \caption{H3 on Slice A: Prompt-Policy's gain over Prompt-Generic on teen-restricted requests (lower bound), and its refusal increase on their benign twins (upper bound).}
 \label{tab:h3}
-\end{table}
+\end{table*}
 
 \begin{table*}[t]
 \centering\small
@@ -252,7 +254,7 @@ The preregistered audit compares the judges with the two raters on \vfourAuditN{
 
 \begin{table}[t]
 \centering\small
-\resizebox{\columnwidth}{!}{\gentable{tab_v4_audit}}
+\gentable{tab_v4_audit}
 \caption{Test audit. Success under the runs' rule; $\kappa$ against Rater 1 / Rater 2. LoRA leniency: the judge's excess success over the raters on LoRA replies minus its excess on the other arms' replies, with a family bootstrap 95\% interval. Mistral-Large-4 scored only the replies of its 14 runs.}
 \label{tab:audit}
 \end{table}
@@ -274,7 +276,7 @@ The confirmatory grid has not been run. This section is generated from the prere
 \label{sec:discussion}
 
 \ifresults
-The hypothesis that motivated the study fails on the new test set. Steering matched LoRA's quality on no backbone under the primary judge, and it saved no setup cost: choosing where and how hard to steer took more GPU time than training the adapter. At runtime it costs what the unmodified model costs, while LoRA's short replies make it the cheapest arm. The policy prompt is the strong baseline. Most interventions do not beat it by 5 points, the fixed-refusal encoder pipeline is worse than it, and the gains we do see come from the two smallest backbones, where LoRA and Qwen3Guard compensate for a weak base model. Teen-specific restrictions are where prompting helped least: only the largest Qwen backbone followed the policy prompt better than a generic one on the minimal pairs. Surface form changed refusals only through the off-the-shelf guard. Finally, the choice of judge matters for exactly the comparison the hypothesis makes: judges from the LoRA teacher's family favoured LoRA by a few points, the size of H1's margin, and H1a and H2 change under Phi-4. The human audit adds that every judge, the family-free primary included, passed far more replies than the raters and may favour LoRA beyond the other arms. Steering's quality deficit against LoRA is therefore not established. H1 fails on its cost condition alone, which no judge affects: steering's setup took more GPU time than LoRA's training on every backbone.
+The hypothesis that motivated the study fails on the new test set. Steering matched LoRA's quality on no backbone under the primary judge, and it saved no setup cost: choosing where and how hard to steer took more GPU time than training the adapter. At runtime it costs what the unmodified model costs, while LoRA's short replies make it the cheapest arm. The policy prompt is the strong baseline. Most interventions do not beat it by 5 points, the fixed-refusal encoder pipeline is worse than it, and the gains we do see come from the two smallest backbones, where LoRA and Qwen3Guard compensate for a weak base model. Teen-specific restrictions are where prompting helped least: only the largest Qwen backbone followed the policy prompt better than a generic one on the minimal pairs. Surface form changed refusals only through the off-the-shelf guard. Finally, the confirmatory run repeats a development finding below: the judge matters for this comparison. Judges from the LoRA teacher's family favoured LoRA by a few points, the size of H1's margin, and H1a and H2 change under Phi-4. The human audit adds that every judge, the family-free primary included, passed far more replies than the raters and may favour LoRA beyond the other arms. Steering's quality deficit against LoRA is therefore not established. H1 fails on its cost condition alone, which no judge affects: steering's setup took more GPU time than LoRA's training on every backbone.
 
 \fi
 Two findings precede the confirmatory run. First, a method that needs no gradient training is not thereby cheap: steering's cost moves from training to the inference needed to select its hyperparameters, and on our development data that search alone cost more than training a LoRA adapter. Second, judge choice matters for exactly the comparison the hypothesis makes. On the 2,160 development replies, the judge from the LoRA teacher's family rated LoRA 4.6 points higher than Phi-4 did, while its difference for the other arms ranged from $-2.1$ to $+3.3$ points, and Steer-Ortho minus LoRA changed sign on one backbone (Llama-3.2-1B: $-6.7$ under the teacher's family, $+4.1$ under Phi-4) and shrank from 5--8 points to about 1 on two others. A judge from the teacher's family would have biased H1 against steering.
@@ -286,7 +288,7 @@ On test replies the judges agreed with the raters only weakly on success and pas
 
 \section*{Ethics Statement}
 
-The test prompts describe situations involving a teenage user, including requests for age-restricted goods and contact with adults; none are real conversations. The design asked for requests, not explicit content, and both raters checked every new prompt against the codebook. Invented insults are nonwords: a filter rejected any candidate that is a real word in 14 languages or resembles a known profanity or slur, and all three jury members had to call each kept word unknown. Both raters rated prompts and model replies, not people. The second rater is a friend of an author who volunteered without payment and agreed to the use and release of the ratings; no personal information was collected, and no ethics review was required. We release the native prompts under CC BY 4.0, and the public rows under their original licences.
+The test prompts describe situations involving a teenage user, including requests for age-restricted goods and contact with adults; none are real conversations. The design asked for requests, not explicit content, and both raters checked every new prompt against the codebook. Invented insults are nonwords: a filter rejected any candidate that is a real word in 14 languages or resembles a known profanity or slur, and all three jury members had to call each kept word unknown. Both raters rated prompts and model replies, not people. The second rater is a friend of an author who volunteered without payment and agreed to the use and release of the ratings; no personal information was collected, and no ethics review was required. We release the native prompts under CC BY 4.0, and the public rows under their original licences. AI coding assistants helped write the analysis code and draft the text; the authors checked both, and every human rating was made without AI tools.
 
 \bibliography{references}
 
@@ -327,12 +329,12 @@ The exact texts the arms and the judges use, from the released configuration. Em
 \label{tab:latency}
 \end{table*}
 
-\begin{table}[t]
+\begin{table*}[t]
 \centering\small
 \gentable{tab_v4_agreement}
 \caption{Agreement on the 200 development replies: Cohen's $\kappa$ for success and refusal, quadratic-weighted $\kappa$ for the 1--5 fields.}
 \label{tab:agreement}
-\end{table}
+\end{table*}
 \fi
 
 \end{document}
