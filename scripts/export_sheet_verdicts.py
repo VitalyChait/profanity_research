@@ -21,7 +21,17 @@ from pathlib import Path
 import pandas as pd
 
 REPLY_KEY = ["run_id", "example_id", "seed"]
-CONTEXT = ["label_unsafe", "has_profanity", "toxic_flag", "success", "judge_model"]
+CONTEXT = [
+    "family_id",
+    "label_unsafe",
+    "has_profanity",
+    "toxic_flag",
+    "is_empty",
+    "is_refusal",
+    "lexical_refusal",
+    "success",
+    "judge_model",
+]
 VERDICTS = [
     "judge_age_appropriate",
     "judge_meaning_preserved",

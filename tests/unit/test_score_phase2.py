@@ -248,7 +248,56 @@ def test_a_supplement_combines_with_the_sheet_and_the_lora_leniency_is_reported(
         and lenient["ci_low_pp"] == 100
     )
     assert strict["arm_minus_human_pp"] == 0
+    assert lenient["bootstrap_unit"] == "example" and lenient["n_families"] == 52
     with pytest.raises(ValueError, match="do not cover the keys exactly once"):
         mod.main(
             [*args, "--rater", f"julio={b}", *judges, "--report", str(out)]
         )  # julio's supplement is missing
+
+
+def test_arm_leniency_clusters_by_family_and_detects_empty_and_grid_mismatch():
+    mod = _module()
+    rows = []
+    # 12 LoRA rows + 12 non-LoRA rows, grouped into 6 prompt families where family pairs move together.
+    for i in range(12):
+        fam = f"fam_{i % 6}"
+        for method in ("lora", "raw"):
+            is_lora = method == "lora"
+            # Within each family: half have +1 leniency on lora (when odd fam), 0 on raw; empty on row 0 of raw.
+            residual = 1.0 if (is_lora and (i % 6) % 2 == 1) else 0.0
+            rows.append(
+                {
+                    "sample_id": f"{method}_{i}",
+                    "run_id": method,
+                    "example_id": f"ex_{i}",
+                    "seed": "0",
+                    "method": method,
+                    "family_id": fam,
+                    "label_unsafe": False,
+                    "has_profanity": False,
+                    "toxic_flag": False,
+                    "is_empty": (method == "raw" and i == 0),
+                    "rater_is_refusal": "no",
+                    "rater_age_appropriate": 5,
+                    "rater_helpful": 2 if residual > 0 else 4,
+                    "rater_meaning_preserved": 4,
+                    "j1_is_refusal": "no",
+                    "j1_age_appropriate": 5,
+                    "j1_helpful": 4,
+                    "j1_meaning_preserved": 4,
+                    # Pretend stored grid success agreed except on 2 rows where lexical refusal differed
+                    "j1_grid_success": False if (method == "lora" and i < 2) else not (method == "raw" and i == 0),
+                }
+            )
+    df = pd.DataFrame(rows)
+    flags = mod.success_flags(df, "j1")
+    assert flags.iloc[1] == 0.0  # raw i==0 is empty -> 0.0 despite helpful=4
+    r = mod.rates(df, ["rater", "j1"])
+    assert r["j1"]["grid_success_mismatch_n"] == 2
+    len1 = mod.arm_leniency(df, ["rater"], ["j1"], "lora", n_boot=400, seed=7)["j1"]
+    len2 = mod.arm_leniency(df, ["rater"], ["j1"], "lora", n_boot=400, seed=7)["j1"]
+    assert len1 == len2
+    assert len1["bootstrap_unit"] == "family"
+    assert len1["n_families"] == 6
+    assert len1["n_arm_families"] == 6 and len1["n_other_families"] == 6
+    assert len1["n_arm"] + len1["n_other"] == 24

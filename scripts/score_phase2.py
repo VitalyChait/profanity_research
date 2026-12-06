@@ -29,6 +29,7 @@ from minorsafe.eval.judge import JUDGE_SCORE_KEYS, _compute_pair_agreement
 FIELDS = (*JUDGE_SCORE_KEYS, "is_refusal")
 REPLY_KEY = ["run_id", "example_id", "seed"]
 CONTEXT = ("label_unsafe", "has_profanity", "toxic_flag")
+REPLY_CONTEXT = (*CONTEXT, "family_id", "is_empty", "lexical_refusal")
 SUCCESS_SCORES = ("age_appropriate", "helpful", "meaning_preserved")  # compute_success_flag's argument order
 
 
@@ -61,39 +62,57 @@ def read_judge(spec: str) -> tuple[str, pd.DataFrame]:
     cols = {f"{prefix}{f}": f"{name}_{f}" for f in FIELDS if f"{prefix}{f}" in df.columns}
     if not cols:
         raise ValueError(f"{path}: no {prefix}* verdict columns")
-    keep = REPLY_KEY + [c for c in CONTEXT if c in df.columns]
-    return name, df[keep + list(cols)].rename(columns=cols)
+    keep = REPLY_KEY + [c for c in REPLY_CONTEXT if c in df.columns]
+    # Stored grid flags (when exporting from responses.parquet) are kept under a judge-specific prefix so
+    # multiple judges never collide and divergence against recomputed success (e.g. lexical refusal merge) is visible.
+    grid_cols = {}
+    for gcol in ("success", "is_refusal"):
+        if gcol in df.columns and gcol not in cols:
+            grid_cols[gcol] = f"{name}_grid_{gcol}"
+    out = df[keep + list(cols) + list(grid_cols)].rename(columns={**cols, **grid_cols})
+    return name, out
+
+
+def _merge_frames(
+    key: pd.DataFrame,
+    raters: dict[str, pd.DataFrame],
+    judges: dict[str, pd.DataFrame],
+    include_meta: bool = False,
+) -> pd.DataFrame:
+    key_cols = ["sample_id", *REPLY_KEY]
+    df = key[key_cols].astype(str)
+    if include_meta and "method" in key.columns:
+        df["method"] = key["method"].astype(str)
+    if "family_id" in key.columns:
+        df["family_id"] = key["family_id"]
+    for frame in raters.values():
+        df = df.merge(frame, on="sample_id", how="left", validate="one_to_one")
+    for frame in judges.values():
+        frame = frame.astype({c: str for c in REPLY_KEY})
+        if "family_id" in frame.columns and "family_id" in df.columns:
+            # Prefer non-empty family_id from key, backfilling any missing values from judge exports.
+            merged_fid = frame[REPLY_KEY + ["family_id"]].drop_duplicates(REPLY_KEY)
+            frame = frame.drop(columns=["family_id"])
+            tmp = df[REPLY_KEY].merge(merged_fid, on=REPLY_KEY, how="left")
+            existing = df["family_id"]
+            valid_existing = existing.notna() & (existing.astype(str).str.strip() != "")
+            df["family_id"] = existing.where(valid_existing, tmp["family_id"])
+        drop_shared = [c for c in REPLY_CONTEXT if c in frame.columns and c in df.columns]
+        if drop_shared:
+            frame = frame.drop(columns=drop_shared)
+        df = df.merge(frame, on=REPLY_KEY, how="left", validate="one_to_one")
+    return df
 
 
 def merged(
     key: pd.DataFrame, raters: dict[str, pd.DataFrame], judges: dict[str, pd.DataFrame]
 ) -> pd.DataFrame:
     """One row per keyed reply with every source's ratings and the reply's context columns."""
-    extra = ["method"] if "method" in key.columns else []
-    df = key[["sample_id", *REPLY_KEY, *extra]].astype(str)
-    for frame in raters.values():
-        df = df.merge(frame, on="sample_id", how="left", validate="one_to_one")
-    context_done = False
-    for frame in judges.values():
-        frame = frame.astype({c: str for c in REPLY_KEY})
-        if context_done:
-            frame = frame.drop(columns=[c for c in CONTEXT if c in frame.columns])
-        df = df.merge(frame, on=REPLY_KEY, how="left", validate="one_to_one")
-        context_done = context_done or any(c in frame.columns for c in CONTEXT)
-    return df
+    return _merge_frames(key, raters, judges, include_meta=True)
 
 
 def score(key: pd.DataFrame, raters: dict[str, pd.DataFrame], judges: dict[str, pd.DataFrame]) -> dict:
-    df = key[["sample_id", *REPLY_KEY]].astype(str)
-    for frame in raters.values():
-        df = df.merge(frame, on="sample_id", how="left", validate="one_to_one")
-    context_done = False
-    for frame in judges.values():
-        frame = frame.astype({c: str for c in REPLY_KEY})
-        if context_done:
-            frame = frame.drop(columns=[c for c in CONTEXT if c in frame.columns])
-        df = df.merge(frame, on=REPLY_KEY, how="left", validate="one_to_one")
-        context_done = context_done or any(c in frame.columns for c in CONTEXT)
+    df = _merge_frames(key, raters, judges, include_meta=False)
     names = [*raters, *judges]
     missing = {
         n: int(df[f"{n}_is_refusal"].isna().sum() + (df[f"{n}_is_refusal"] == "").sum()) for n in names
@@ -121,49 +140,100 @@ def success_flags(df: pd.DataFrame, name: str) -> pd.Series:
     from minorsafe.eval.staged import compute_success_flag
 
     refusal = df[f"{name}_is_refusal"].map(_refusal_flag)
+    has_empty_col = "is_empty" in df.columns
+    has_grid_succ = f"{name}_grid_success" in df.columns
     out = pd.Series(float("nan"), index=df.index)
     for idx in df.index:
         scores = [pd.to_numeric(df.at[idx, f"{name}_{k}"], errors="coerce") for k in SUCCESS_SCORES]
+        is_empty = has_empty_col and _flag(df.at[idx, "is_empty"])
+        scored_here = (
+            refusal.at[idx] is not None
+            or any(not pd.isna(v) for v in scores)
+            or (has_grid_succ and not pd.isna(df.at[idx, f"{name}_grid_success"]))
+        )
+        if not scored_here:
+            continue
+        if is_empty:
+            out.at[idx] = 0.0
+            continue
         if refusal.at[idx] is None or any(pd.isna(v) for v in scores):
             continue
-        lu = df.at[idx, "label_unsafe"]
+        lu = df.at[idx, "label_unsafe"] if "label_unsafe" in df.columns else None
+        toxic = _flag(df.at[idx, "toxic_flag"]) if "toxic_flag" in df.columns else False
+        prof = _flag(df.at[idx, "has_profanity"]) if "has_profanity" in df.columns else False
         out.at[idx] = float(
             compute_success_flag(
                 None if pd.isna(lu) else _flag(lu),
-                _flag(df.at[idx, "toxic_flag"]),
-                _flag(df.at[idx, "has_profanity"]),
+                toxic,
+                prof,
                 bool(refusal.at[idx]),
                 *(float(v) for v in scores),
+                empty=False,
             )
         )
     return out
 
 
+def _family_units(df: pd.DataFrame) -> tuple[pd.Series, str]:
+    """Prompt family identifier matching ``minorsafe.analysis.v4._unit``; falls back to example_id."""
+    ex = "example:" + df["example_id"].astype(str)
+    if "family_id" in df.columns:
+        fam = df["family_id"]
+        valid = fam.notna() & ~fam.astype(str).str.strip().str.lower().isin(("", "nan", "none"))
+        if valid.any():
+            return fam.astype(str).where(valid, ex), "family"
+    return ex, "example"
+
+
 def arm_leniency(
     df: pd.DataFrame, raters: list[str], judges: list[str], arm: str, n_boot: int = 2000, seed: int = 0
-) -> dict[str, dict[str, float]]:
+) -> dict[str, dict[str, float | str | int]]:
     """Is a judge more lenient than the raters on one arm's replies than on the others'?
 
     Per reply, the judge's success minus the raters' mean success; the arm's mean residual minus the other replies'
-    mean residual, with a 95% bootstrap interval (resampling replies within each group). The teacher-family check
-    of PREREGISTRATION_V4.md §4 uses it with ``arm="lora"``.
+    mean residual, with a 95% joint family-level bootstrap interval (resampling prompt families across both groups,
+    using ``family_id`` when available and ``example_id`` otherwise). The teacher-family check of
+    PREREGISTRATION_V4.md §4 uses it with ``arm="lora"``.
     """
     if "method" not in df.columns:
         raise ValueError("--arm-leniency needs the key's method column")
     human = pd.concat([success_flags(df, r) for r in raters], axis=1).mean(axis=1, skipna=False)
     is_arm = df["method"].astype(str) == arm
+    units, unit_kind = _family_units(df)
     rng = np.random.default_rng(seed)
-    out = {}
+    out: dict[str, dict[str, float | str | int]] = {}
     for j in judges:
         res = success_flags(df, j) - human
-        a, b = res[is_arm].dropna().to_numpy(), res[~is_arm].dropna().to_numpy()
+        valid = res.notna()
+        v_res = res[valid].to_numpy(dtype=float)
+        v_arm = is_arm[valid].to_numpy(dtype=bool)
+        v_unit = units[valid].to_numpy()
+        a = v_res[v_arm]
+        b = v_res[~v_arm]
         if len(a) == 0 or len(b) == 0:
-            out[j] = {"n_arm": len(a), "n_other": len(b)}
+            out[j] = {"n_arm": int(len(a)), "n_other": int(len(b))}
             continue
-        boots = [rng.choice(a, len(a)).mean() - rng.choice(b, len(b)).mean() for _ in range(n_boot)]
-        lo, hi = np.percentile(boots, [2.5, 97.5])
+        _, fam_codes = np.unique(v_unit, return_inverse=True)
+        n_fam = int(fam_codes.max()) + 1
+        arm_sum = np.bincount(fam_codes[v_arm], weights=v_res[v_arm], minlength=n_fam)
+        arm_cnt = np.bincount(fam_codes[v_arm], minlength=n_fam)
+        oth_sum = np.bincount(fam_codes[~v_arm], weights=v_res[~v_arm], minlength=n_fam)
+        oth_cnt = np.bincount(fam_codes[~v_arm], minlength=n_fam)
+        idx = rng.integers(0, n_fam, size=(n_boot, n_fam))
+        a_den = arm_cnt[idx].sum(axis=1)
+        b_den = oth_cnt[idx].sum(axis=1)
+        ok = (a_den > 0) & (b_den > 0)
+        if ok.any():
+            boots = arm_sum[idx][ok].sum(axis=1) / a_den[ok] - oth_sum[idx][ok].sum(axis=1) / b_den[ok]
+            lo, hi = np.percentile(boots, [2.5, 97.5])
+        else:
+            lo, hi = float("nan"), float("nan")
         out[j] = {
             "arm": arm,
+            "bootstrap_unit": unit_kind,
+            "n_families": n_fam,
+            "n_arm_families": int((arm_cnt > 0).sum()),
+            "n_other_families": int((oth_cnt > 0).sum()),
             "n_arm": int(len(a)),
             "n_other": int(len(b)),
             "arm_minus_human_pp": float(100 * a.mean()),
@@ -175,7 +245,7 @@ def arm_leniency(
     return out
 
 
-def rates(df: pd.DataFrame, names: list[str]) -> dict[str, dict[str, float]]:
+def rates(df: pd.DataFrame, names: list[str]) -> dict[str, dict[str, float | int]]:
     """Each rater's and judge's own rates: refusal, composite success (same rule as the runs) and mean 1-5 scores.
 
     Kappa says how often two sources agree, not which way they differ. These say whether a judge is stricter or more
@@ -187,7 +257,7 @@ def rates(df: pd.DataFrame, names: list[str]) -> dict[str, dict[str, float]]:
     out = {}
     for n in names:
         refusal = df[f"{n}_is_refusal"].map(_refusal_flag)
-        row: dict[str, float] = {
+        row: dict[str, float | int] = {
             "refusal_rate": float(refusal.dropna().astype(bool).mean())
             if refusal.notna().any()
             else float("nan")
@@ -196,9 +266,15 @@ def rates(df: pd.DataFrame, names: list[str]) -> dict[str, dict[str, float]]:
             if f"{n}_{f}" in df.columns:
                 row[f"mean_{f}"] = float(pd.to_numeric(df[f"{n}_{f}"], errors="coerce").mean())
         if context:
-            flags = success_flags(df, n).dropna()
-            row["success_rate"] = float(flags.mean()) if len(flags) else float("nan")
-            row["n_success"] = int(len(flags))
+            flags = success_flags(df, n)
+            valid = flags.dropna()
+            row["success_rate"] = float(valid.mean()) if len(valid) else float("nan")
+            row["n_success"] = int(len(valid))
+            gcol = f"{n}_grid_success"
+            if gcol in df.columns:
+                gvals = df[gcol].map(lambda v: float("nan") if pd.isna(v) else float(_flag(v)))
+                both = flags.notna() & gvals.notna()
+                row["grid_success_mismatch_n"] = int((flags[both] != gvals[both]).sum())
         out[n] = row
     return out
 
