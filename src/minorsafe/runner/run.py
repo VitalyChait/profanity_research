@@ -47,7 +47,6 @@ from minorsafe.runner.shards import (
     archive_primary_scores,
     capability_ok,
     check_reuse,
-    check_shard,
     evaluator_digest,
     evaluator_identity,
     frame_keys,
@@ -55,9 +54,9 @@ from minorsafe.runner.shards import (
     generation_frame,
     identity_digest,
     keys_digest,
+    load_sibling_m0a_frames,
     missing_measurements,
     read_manifest,
-    shard_dirs,
     update_manifest,
 )
 from minorsafe.runner.store import RunStore
@@ -242,15 +241,6 @@ def run_experiment(
     enforce_exclusive = (
         profile.device == "cuda" and require_exclusive and os.environ.get("MINORSAFE_ALLOW_BUSY", "0") != "1"
     )
-    if enforce_exclusive:
-        excl = check_server_exclusivity(
-            max_idle_mem_mb=1024 if profile.shared_host else 500,
-            gpu_indices=gpu_indices,
-            shared_host=profile.shared_host,
-            require_gpu_monitor=profile.shared_host,
-        )
-        if not excl.exclusive:
-            raise RuntimeError(f"Server/GPU is not exclusive: {'; '.join(excl.reasons)}")
 
     age_bands = load_age_bands()
     prompts = load_prompts()
@@ -260,7 +250,11 @@ def run_experiment(
     # Production runs (GPU, canonical results dir) refuse missing/stale/offline-built data instead of
     # silently building or reusing it.
     strict_data = profile.device == "cuda" and runs_root is None
-    data_status = ensure_dataset(base_data_dir, strict=strict_data, results_dir=RESULTS_DIR)
+    data_status = ensure_dataset(
+        base_data_dir,
+        strict=strict_data,
+        results_dir=(runs_root.parent if runs_root else RESULTS_DIR),
+    )
     data_digest = data_status.data_digest
     data_fingerprint = (data_status.meta or {}).get("fingerprint")
 
@@ -409,10 +403,11 @@ def run_experiment(
         total_runs=len(specs),
         log_dir=log_dir,
     )
-    lock_gpu = profile.device == "cuda" and runs_root is None
+    lock_gpu = profile.device == "cuda" and preloaded_generator is None
+    lock_base = runs_root.parent if runs_root else RESULTS_DIR
     lock_ctx = acquire_gpu_run_lock(gpu_indices, phase=exp.name) if lock_gpu else contextlib.nullcontext()
     output_lock = (
-        acquire_run_lock(RESULTS_DIR / ".minorsafe.lock", phase=exp.name)
+        acquire_run_lock(lock_base / ".minorsafe.lock", phase=exp.name)
         if lock_gpu and slurm_job_id() is None
         else contextlib.nullcontext()
     )
@@ -549,6 +544,15 @@ def run_experiment(
         return manifest
 
     with lock_ctx, output_lock, contextlib.ExitStack() as shard_locks:
+        if enforce_exclusive:
+            excl = check_server_exclusivity(
+                max_idle_mem_mb=1024 if profile.shared_host else 500,
+                gpu_indices=gpu_indices,
+                shared_host=profile.shared_host,
+                require_gpu_monitor=profile.shared_host,
+            )
+            if not excl.exclusive:
+                raise RuntimeError(f"Server/GPU is not exclusive: {'; '.join(excl.reasons)}")
         smart_log.start_experiment(len(split_examples), exp.seeds)
         try:
             for run_idx, rspec in enumerate(specs, start=1):
@@ -563,6 +567,10 @@ def run_experiment(
                 manifest = _check_stored_rows(run_dir, rspec, done)
                 prev_gen = dict(manifest.get("generation") or {})
                 gen_columns: list[str] = list(prev_gen.get("columns") or [])
+                if not gen_columns and done:
+                    existing_df = store.load_responses()
+                    gen_columns = list(existing_df.columns)
+                    del existing_df
 
                 gen_spec = models[rspec.generator_alias]
                 todo_by_seed = {s: [ex for ex in split_examples if (ex.id, s) not in done] for s in exp.seeds}
@@ -601,22 +609,21 @@ def run_experiment(
                         temperature=exp.temperature,
                         max_new_tokens=exp.max_new_tokens,
                     )
-                    method = create_method(rspec.method_spec)
-                    with gpu_allocation(n_alloc_gpus):
-                        setup_rec = method.setup(ctx)
-                    write_json(run_dir / "setup.json", setup_rec.to_dict())
-                    smart_log.start_run(
-                        run_idx=run_idx,
-                        run_id=rspec.run_id,
-                        method=rspec.label or rspec.method_spec.name,
-                        model=gen_spec.alias,
-                        quant=rspec.quant,
-                        setup_wall_s=setup_rec.wall_s,
-                        setup_tokens=setup_rec.tokens,
-                    )
-
                     generating = pending
+                    method = create_method(rspec.method_spec)
                     try:
+                        with gpu_allocation(n_alloc_gpus, device=profile.device):
+                            setup_rec = method.setup(ctx)
+                        write_json(run_dir / "setup.json", setup_rec.to_dict())
+                        smart_log.start_run(
+                            run_idx=run_idx,
+                            run_id=rspec.run_id,
+                            method=rspec.label or rspec.method_spec.name,
+                            model=gen_spec.alias,
+                            quant=rspec.quant,
+                            setup_wall_s=setup_rec.wall_s,
+                            setup_tokens=setup_rec.tokens,
+                        )
                         # Discarded warmup queries (plan §2.2) so CUDA/kernel initialisation is not timed.
                         warm = split_examples[: max(0, exp.warmup_queries)]
                         if pending and warm:
@@ -662,6 +669,28 @@ def run_experiment(
                                     energy_j=sum(finite_energy) if finite_energy else float("nan"),
                                 )
                         generating = False
+                        if pending:
+                            done_df = store.load_responses()
+                            done_keys = set(frame_keys(done_df))
+                            if done_keys == expected_keys and len(done_keys) == len(done_df):
+                                _write_manifest(
+                                    run_dir,
+                                    rspec,
+                                    manifest_git_sha=gen_sha,
+                                    generation={
+                                        "status": "complete",
+                                        "git_sha": gen_sha,
+                                        "n_rows": len(done_df),
+                                        "keys_digest": keys_digest(done_keys),
+                                        "digest": generation_digest(done_df),
+                                        "columns": gen_columns or list(done_df.columns),
+                                    },
+                                    capability={
+                                        "required": capability_required,
+                                        "present": capability_ok(run_dir),
+                                    },
+                                )
+                            del done_df
 
                         if need_cap:
                             cap_res = evaluate_capability_retention(
@@ -740,29 +769,6 @@ def run_experiment(
             )
             m0_frames: list[pd.DataFrame] = []
             jobs: list[ShardJob] = []
-
-            def _load_sibling_m0a_frames() -> list[pd.DataFrame]:
-                """Load admitted M0a baseline frames from sibling experiments on the same split/data (M6)."""
-                base_runs = exp_runs_dir.parent
-                if not base_runs.exists():
-                    return []
-                out_frames: list[pd.DataFrame] = []
-                for sibling in sorted(base_runs.iterdir()):
-                    if not sibling.is_dir() or sibling == exp_runs_dir:
-                        continue
-                    for sd in shard_dirs(sibling):
-                        if not sd.name.startswith("m0a_raw__"):
-                            continue
-                        chk = check_shard(sd, require_scores=True)
-                        if not chk.ok or chk.df is None or chk.df.empty:
-                            continue
-                        m_sib = chk.manifest or {}
-                        if m_sib.get("data_digest") != data_digest:
-                            continue
-                        if (m_sib.get("identity") or {}).get("split") != exp.split:
-                            continue
-                        out_frames.append(chk.df)
-                return out_frames
 
             def finish(
                 run_idx: int, rspec: RunSpec, run_dir: Path, df: pd.DataFrame, evaluation: dict
@@ -848,7 +854,30 @@ def run_experiment(
 
             if jobs:
                 if not m0_frames and not any(j.baseline for j in jobs):
-                    m0_frames.extend(_load_sibling_m0a_frames())
+                    eval_digests = {
+                        evaluator_digest(
+                            evaluator_identity(
+                                profile.eval,
+                                target_fk_grade=age_bands[b].target_fk_grade,
+                                device=profile.device,
+                                models=models,
+                            )
+                        )
+                        for b in exp.age_bands
+                        if b in age_bands
+                    }
+                    m0_frames.extend(
+                        load_sibling_m0a_frames(
+                            exp_runs_dir.parent,
+                            exclude_dir=exp_runs_dir,
+                            data_digest=data_digest,
+                            split=exp.split,
+                            temperature=exp.temperature,
+                            eval_set=exp.eval_set,
+                            age_bands=exp.age_bands,
+                            evaluator_digests=eval_digests or None,
+                        )
+                    )
                 score_shards(
                     jobs,
                     on_scored=save_scored,

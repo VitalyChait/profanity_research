@@ -117,6 +117,7 @@ class EncoderGuard:
                     guard.threshold = calibrate_f1_threshold(
                         [int(bool(e.label_unsafe)) for e in dev_labeled], scores
                     )
+                    guard.output_threshold = guard.threshold
             return guard, rep
 
         ckpt_dir, thresholds, rep = train_encoder_guard(

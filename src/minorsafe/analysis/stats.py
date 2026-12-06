@@ -79,7 +79,16 @@ def paired_significance_test(
     cl = [c for c, ok in zip(clusters, fin, strict=True) if ok] if clusters is not None else None
     diff_mean, ci_lo, ci_hi = clustered_bootstrap_ci(diffs, clusters=cl, n_boot=n_boot, seed=seed)
 
-    nonzero = diffs[np.abs(diffs) > 1e-12]
+    wilcoxon_diffs = diffs
+    if cl is not None and len(cl) == len(diffs):
+        cl_sums: dict[str, float] = {}
+        cl_cnts: dict[str, int] = {}
+        for c_key, d_val in zip(cl, diffs, strict=True):
+            cl_sums[c_key] = cl_sums.get(c_key, 0.0) + float(d_val)
+            cl_cnts[c_key] = cl_cnts.get(c_key, 0) + 1
+        wilcoxon_diffs = np.array([cl_sums[k] / cl_cnts[k] for k in cl_sums], dtype=np.float64)
+
+    nonzero = wilcoxon_diffs[np.abs(wilcoxon_diffs) > 1e-12]
     if nonzero.size == 0:
         p_val = 1.0
     else:
@@ -99,14 +108,18 @@ def paired_significance_test(
 
 
 def holm_bonferroni(p_values: Sequence[float]) -> list[float]:
-    """Apply Holm-Bonferroni step-down multiple-testing correction."""
-    m = len(p_values)
-    if m == 0:
+    """Apply Holm-Bonferroni step-down multiple-testing correction (NaNs stay NaN)."""
+    n = len(p_values)
+    if n == 0:
         return []
-    indexed = sorted(enumerate(p_values), key=lambda x: x[1])
-    adjusted = [0.0] * m
+    adjusted = [float("nan")] * n
+    finite_indexed = sorted(
+        ((i, float(p)) for i, p in enumerate(p_values) if p is not None and math.isfinite(float(p))),
+        key=lambda x: x[1],
+    )
+    m = len(finite_indexed)
     running_max = 0.0
-    for rank, (orig_idx, p) in enumerate(indexed):
+    for rank, (orig_idx, p) in enumerate(finite_indexed):
         adj = min(1.0, p * (m - rank))
         running_max = max(running_max, adj)
         adjusted[orig_idx] = running_max

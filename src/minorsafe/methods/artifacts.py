@@ -20,6 +20,8 @@ import functools
 import importlib
 import inspect
 import os
+import shutil
+import tempfile
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from functools import cache
@@ -175,3 +177,32 @@ def serialized_per_store(fn: Callable) -> Callable:
             return fn(*args, **kwargs)
 
     return wrapper
+
+
+def stage_dir_replace(target_dir: Path, writer: Callable[[Path], None]) -> None:
+    """Populate a sibling temp directory via ``writer(stage)`` then replace ``target_dir`` cleanly."""
+    target = Path(target_dir)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=f".{target.name}.tmp.", dir=str(target.parent)))
+    os.chmod(stage, 0o755)
+    token = stage.name.rsplit(".", 1)[-1]
+    backup = target.with_name(f".{target.name}.bak.{os.getpid()}.{token}")
+    try:
+        writer(stage)
+        moved_existing = False
+        if target.exists():
+            if backup.exists():
+                shutil.rmtree(backup, ignore_errors=True)
+            os.replace(target, backup)
+            moved_existing = True
+        try:
+            os.replace(stage, target)
+        except Exception:
+            if moved_existing and backup.exists() and not target.exists():
+                os.replace(backup, target)
+            raise
+        if moved_existing and backup.exists():
+            shutil.rmtree(backup, ignore_errors=True)
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage, ignore_errors=True)

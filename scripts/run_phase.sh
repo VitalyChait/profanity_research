@@ -98,9 +98,17 @@ GPU_MON_PID=""
 cleanup_gpu_mon() {
     if [[ -n "${GPU_MON_PID}" ]]; then
         kill "${GPU_MON_PID}" 2>/dev/null || true
+        wait "${GPU_MON_PID}" 2>/dev/null || true
+        GPU_MON_PID=""
     fi
 }
-trap cleanup_gpu_mon EXIT INT TERM
+on_signal_phase() {
+    cleanup_gpu_mon
+    exit "$1"
+}
+trap cleanup_gpu_mon EXIT
+trap 'on_signal_phase 130' INT
+trap 'on_signal_phase 143' TERM
 
 if command -v nvidia-smi >/dev/null 2>&1; then
     GPU_CSV="${LOG_FILE%.log}.gpu.csv"
@@ -108,11 +116,15 @@ if command -v nvidia-smi >/dev/null 2>&1; then
     # New fields go last so older readers keep their column positions.
     echo "timestamp,index,utilization.gpu,memory.used,temperature.gpu,clocks.current.sm,clocks_throttle_reasons.hw_thermal_slowdown,power.draw,clocks_throttle_reasons.sw_thermal_slowdown,clocks_throttle_reasons.sw_power_cap" > "${GPU_CSV}"
     (
+        SLEEP_PID=""
+        trap 'kill "${SLEEP_PID}" 2>/dev/null || true; exit 0' TERM INT
         while true; do
             nvidia-smi --query-gpu=timestamp,index,utilization.gpu,memory.used,temperature.gpu,clocks.current.sm,clocks_throttle_reasons.hw_thermal_slowdown,power.draw,clocks_throttle_reasons.sw_thermal_slowdown,clocks_throttle_reasons.sw_power_cap --format=csv,noheader >> "${GPU_CSV}" 2>/dev/null || true
-            sleep 15
+            sleep 15 &
+            SLEEP_PID=$!
+            wait "${SLEEP_PID}" 2>/dev/null || true
         done
-    ) &
+    ) </dev/null >/dev/null 2>&1 &
     GPU_MON_PID=$!
 fi
 

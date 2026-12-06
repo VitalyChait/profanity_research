@@ -68,14 +68,11 @@ else
     fi
 fi
 
-if [[ -f "${ENV_FILE}" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "${ENV_FILE}"
-    set +a
-fi
-
 echo "=== [2/4] Local Python Environment & Preflight ==="
+if [[ -f "${REPO_ROOT}/scripts/env_sandbox.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "${REPO_ROOT}/scripts/env_sandbox.sh"
+fi
 if [[ "${MODE}" != "check" ]]; then
     if [[ "${DRY}" == "1" ]]; then
         echo "[setup] DRY_RUN: ensure uv installed and .venv synced"
@@ -113,6 +110,13 @@ fi
 if [[ "${MODE}" == "local" ]]; then
     echo "[setup] Local setup complete (--local)."
     exit 0
+fi
+
+if [[ -f "${ENV_FILE}" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "${ENV_FILE}"
+    set +a
 fi
 
 HOST_VAL="${REMOTE_HOST:-}"

@@ -15,10 +15,18 @@ from typing import Any
 
 import numpy as np
 
+def _default_config_dir() -> Path:
+    if os.environ.get("MINORSAFE_CONFIG_DIR"):
+        return Path(os.environ["MINORSAFE_CONFIG_DIR"])
+    repo_cfg = REPO_ROOT / "configs"
+    pkg_cfg = Path(__file__).resolve().parent / "_configs"
+    return repo_cfg if repo_cfg.is_dir() else pkg_cfg
+
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CONFIG_DIR = Path(os.environ.get("MINORSAFE_CONFIG_DIR", REPO_ROOT / "configs"))
-DATA_DIR = Path(os.environ.get("MINORSAFE_DATA_DIR", REPO_ROOT / "data"))
-RESULTS_DIR = Path(os.environ.get("MINORSAFE_RESULTS_DIR", REPO_ROOT / "results"))
+CONFIG_DIR = _default_config_dir()
+DATA_DIR = Path(os.environ.get("MINORSAFE_DATA_DIR") or (REPO_ROOT / "data"))
+RESULTS_DIR = Path(os.environ.get("MINORSAFE_RESULTS_DIR") or (REPO_ROOT / "results"))
 
 
 def get_logger(name: str = "minorsafe") -> logging.Logger:
@@ -84,14 +92,43 @@ def write_json(path: str | Path, obj: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = unique_tmp_path(path)
     try:
-        tmp.write_text(json.dumps(obj, indent=2, default=str, ensure_ascii=False))
+        tmp.write_text(json.dumps(obj, indent=2, default=str, ensure_ascii=False), encoding="utf-8")
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
 
 
 def read_json(path: str | Path) -> Any:
-    return json.loads(Path(path).read_text())
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def coerce_bool(val: object, default: bool = False) -> bool:
+    """Parse booleans safely across Python, NumPy/Pandas NA, and CSV string values."""
+    if isinstance(val, (bool, np.bool_)):
+        return bool(val)
+    if val is None:
+        return default
+    if isinstance(val, (float, np.floating)):
+        return default if np.isnan(val) else bool(val)
+    if isinstance(val, (int, np.integer)):
+        return bool(val)
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s in ("true", "1", "yes", "y", "t"):
+            return True
+        if s in ("false", "0", "no", "n", "f"):
+            return False
+        if s in ("", "nan", "none", "null", "na", "<na>"):
+            return default
+        return default
+    try:
+        import pandas as pd
+
+        if pd.isna(val):  # type: ignore[call-overload]
+            return default
+    except Exception:
+        pass
+    return bool(val)
 
 
 # Written by scripts/remote.sh at sync time: the remote copy has no .git (D7).
@@ -192,3 +229,41 @@ def extract_json_object(text: str) -> dict | None:
                     break
         start = text.find("{", start + 1)
     return None
+
+
+def iter_json_objects(text: str) -> list[dict]:
+    """Return all parseable top-level JSON objects embedded in ``text``."""
+    objs: list[dict] = []
+    start = text.find("{")
+    while start != -1:
+        depth = 0
+        in_str = False
+        esc = False
+        matched_end = -1
+        for i in range(start, len(text)):
+            ch = text[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        obj = json.loads(text[start : i + 1])
+                        if isinstance(obj, dict):
+                            objs.append(obj)
+                            matched_end = i + 1
+                    except json.JSONDecodeError:
+                        pass
+                    break
+        start = text.find("{", matched_end if matched_end != -1 else start + 1)
+    return objs

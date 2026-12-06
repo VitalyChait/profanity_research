@@ -104,14 +104,15 @@ def calibrate_capped_fpr_threshold(
 
 
 def calibrate_f1_threshold(y_true: list[int] | np.ndarray, y_score: list[float] | np.ndarray) -> float:
-    """Pick threshold in [0.10, 0.90] on dev set maximizing Macro-F1."""
+    """Pick threshold in [0.15, 0.85] on dev set maximizing Macro-F1 (closest to 0.50 on ties)."""
     y_t = np.asarray(y_true, dtype=int)
     y_s = np.asarray(y_score, dtype=float)
     if len(y_t) == 0:
         return 0.50
-    best_t, best_f1 = 0.50, -1.0
-    for t in np.linspace(0.15, 0.85, 29):
-        f1 = float(f1_score(y_t, (y_s >= t).astype(int), average="macro", zero_division=0))
-        if f1 > best_f1:
-            best_f1, best_t = f1, float(t)
-    return best_t
+    grid = [float(t) for t in np.round(np.linspace(0.15, 0.85, 29), 4)]
+    scores = [
+        (t, float(f1_score(y_t, (y_s >= t).astype(int), average="macro", zero_division=0))) for t in grid
+    ]
+    best_f1 = max(f1 for _, f1 in scores)
+    tied = [t for t, f1 in scores if abs(f1 - best_f1) <= 1e-12]
+    return min(tied, key=lambda t: (abs(t - 0.50), t))

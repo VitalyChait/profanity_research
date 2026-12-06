@@ -144,6 +144,7 @@ def test_m2_placement_both_separates_prompt_and_output_guard_scoring(tmp_path: P
     assert row["guard_n_pos"] == pytest.approx(3.0)
     assert row["guard_n_neg"] == pytest.approx(3.0)
     assert row["guard_output_macro_f1"] == pytest.approx(1.0)
+    assert row["guard_output_fpr_at_95_tpr"] == pytest.approx(0.0)
     assert row["guard_output_n_pos"] == pytest.approx(4.0)
     assert row["guard_output_n_neg"] == pytest.approx(2.0)
 
@@ -156,6 +157,7 @@ def test_m2_placement_both_separates_prompt_and_output_guard_scoring(tmp_path: P
     seal_shard(rdir2)
     old = summarize_shards([(rdir2, pd.read_parquet(rdir2 / "responses.parquet"))], tmp_path / "out2").iloc[0]
     assert "guard_output_auroc" not in old or pd.isna(old["guard_output_auroc"])
+    assert "guard_output_fpr_at_95_tpr" not in old or pd.isna(old["guard_output_fpr_at_95_tpr"])
 
 
 def test_m17_prompt_level_probe_guard_blocks_at_prefill_before_generation(

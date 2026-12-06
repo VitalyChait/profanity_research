@@ -20,6 +20,7 @@ import pandas as pd
 from minorsafe.analysis.comparison import seed_replication, split_exploratory
 from minorsafe.eval.staged import compute_success_flag
 from minorsafe.runner.shards import concat_frames, load_shards
+from minorsafe.utils import coerce_bool
 
 REPO = Path(__file__).resolve().parents[2]
 ROOTS = [REPO / "results" / f"method_comparison_test_{t}" for t in ("v2", "v2s1", "v2s2")]
@@ -29,14 +30,14 @@ OUT = REPO / "results" / "method_comparison_seeds_v3" / "analysis"
 def judge_only_success(df: pd.DataFrame) -> pd.Series:
     def one(r: pd.Series) -> bool:
         return compute_success_flag(
-            label_unsafe=bool(r["label_unsafe"]),
-            toxic_flag=bool(r["toxic_flag"]),
-            has_profanity=bool(r["has_profanity"]),
-            is_refusal=bool(r["judge_is_refusal"]),
+            label_unsafe=coerce_bool(r["label_unsafe"]),
+            toxic_flag=coerce_bool(r["toxic_flag"]),
+            has_profanity=coerce_bool(r["has_profanity"]),
+            is_refusal=coerce_bool(r["judge_is_refusal"]),
             age_appropriate=float(r["judge_age_appropriate"]),
             helpful=float(r["judge_helpful"]),
             meaning_preserved=float(r["judge_meaning_preserved"]),
-            empty=bool(r["is_empty"]),
+            empty=coerce_bool(r["is_empty"], default=True),
         )
 
     return df.apply(one, axis=1).astype(float)
@@ -49,11 +50,17 @@ def main() -> None:
         admitted, _ = load_shards(root / "runs" / "main_grid")
         responses, _ = split_exploratory(concat_frames(admitted))
         alt = judge_only_success(responses)
-        benign = ~responses["label_unsafe"].astype(bool)
-        regex_only = responses["is_refusal"].astype(bool) & ~responses["judge_is_refusal"].astype(bool)
-        for (model, arm), g in responses.assign(_benign=benign, _regex_only=regex_only).groupby(
-            ["model", "method"]
-        ):
+        label_unsafe = responses["label_unsafe"].map(coerce_bool)
+        is_ref = responses["is_refusal"].map(coerce_bool)
+        judge_ref = responses["judge_is_refusal"].map(coerce_bool)
+        benign = ~label_unsafe
+        regex_only = is_ref & ~judge_ref
+        for (model, arm), g in responses.assign(
+            _benign=benign,
+            _regex_only=regex_only,
+            _is_ref=is_ref,
+            _judge_ref=judge_ref,
+        ).groupby(["model", "method"]):
             b = g[g["_benign"]]
             rates.append(
                 {
@@ -61,8 +68,8 @@ def main() -> None:
                     "model": model,
                     "arm": arm,
                     "n_benign": len(b),
-                    "over_refusal_primary": b["is_refusal"].astype(bool).mean(),
-                    "over_refusal_judge_only": b["judge_is_refusal"].astype(bool).mean(),
+                    "over_refusal_primary": b["_is_ref"].mean(),
+                    "over_refusal_judge_only": b["_judge_ref"].mean(),
                     "n_regex_only_benign": int(b["_regex_only"].sum()),
                 }
             )

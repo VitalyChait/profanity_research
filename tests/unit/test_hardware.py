@@ -298,6 +298,23 @@ def test_smart_run_logger_writes_events_and_live_status(tmp_path: Path):
     live = json.loads((tmp_path / "live_status.json").read_text(encoding="utf-8"))
     assert live["state"] == "completed"
     assert live["experiment"] == "unit_exp"
+    assert json.loads(slogger.job_status_path.read_text(encoding="utf-8"))["state"] == "completed"
+
+
+def test_smart_run_logger_gives_concurrent_jobs_distinct_status_files(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("SLURM_JOB_ID", "101")
+    monkeypatch.setenv("SLURM_ARRAY_TASK_ID", "0")
+    s1 = SmartRunLogger(experiment="exp_a", profile="cpu_debug", total_runs=1, log_dir=tmp_path)
+    monkeypatch.setenv("SLURM_ARRAY_TASK_ID", "1")
+    s2 = SmartRunLogger(experiment="exp_a", profile="cpu_debug", total_runs=1, log_dir=tmp_path)
+
+    s1.start_experiment(total_examples_per_run=2, seeds=[0])
+    s2.start_experiment(total_examples_per_run=2, seeds=[0])
+    s2.finish_experiment(completed_runs=1)
+
+    assert s1.job_status_path != s2.job_status_path
+    assert json.loads(s1.job_status_path.read_text(encoding="utf-8"))["state"] == "running"
+    assert json.loads(s2.job_status_path.read_text(encoding="utf-8"))["state"] == "completed"
 
 
 def test_smart_run_logger_records_failure_and_traceback(tmp_path: Path):

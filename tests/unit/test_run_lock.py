@@ -20,35 +20,59 @@ pytestmark = pytest.mark.unit
 IDLE_GPU = "0, NVIDIA A100, 81920, 4, 0, 32\n"
 OTHER_USER = "root pts/0 2026-11-19 10:00\nbob pts/1 2026-11-19 10:02\n"
 
-# A MinorSafe run: wait for a shared start time, check exclusivity and take the lock like run_experiment.
+# A MinorSafe run: signal ready, wait for the shared barrier file, check exclusivity and take the lock.
 _RUN = textwrap.dedent(
     """
     import sys, time
     from pathlib import Path
     from minorsafe.hardware import acquire_gpu_run_lock, check_server_exclusivity, visible_gpu_indices
-    root, start = Path(sys.argv[1]), float(sys.argv[2])
-    time.sleep(max(0.0, start - time.time()))
+    root, idx, n_procs = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+    sync = root / ".test_sync"
+    (sync / "ready" / idx).write_text("1")
+    deadline = time.monotonic() + 20.0
+    while not (sync / "go").exists():
+        if time.monotonic() > deadline:
+            raise TimeoutError("Timed out waiting for go barrier")
+        time.sleep(0.01)
     indices = visible_gpu_indices()
     rep = check_server_exclusivity(current_user="root", repo_root=root, gpu_indices=indices, _nvidia_gpu_out={idle!r},
                                    _nvidia_apps_out="", _who_out={who!r})
     try:
         with acquire_gpu_run_lock(indices, phase="p", repo_root=root):
+            (sync / "done" / idx).write_text("won")
             print("won", rep.exclusive, flush=True)
-            time.sleep(1.5)
+            while len(list((sync / "done").iterdir())) < n_procs:
+                if time.monotonic() > deadline:
+                    break
+                time.sleep(0.01)
     except RuntimeError:
+        (sync / "done" / idx).write_text("lost")
         print("lost", rep.exclusive, flush=True)
     """
 ).format(idle=IDLE_GPU, who=OTHER_USER)
 
 
 def _run_together(root: Path, envs: list[dict[str, str]]) -> list[tuple[str, bool]]:
-    start = time.time() + 1.5  # imports finish first, then all processes race for the lock
+    sync = root / ".test_sync"
+    (sync / "ready").mkdir(parents=True, exist_ok=True)
+    (sync / "done").mkdir(parents=True, exist_ok=True)
     procs = [
         subprocess.Popen(
-            [sys.executable, "-c", _RUN, str(root), str(start)], env=env, stdout=subprocess.PIPE, text=True
+            [sys.executable, "-c", _RUN, str(root), str(i), str(len(envs))],
+            env=env,
+            stdout=subprocess.PIPE,
+            text=True,
         )
-        for env in envs
+        for i, env in enumerate(envs)
     ]
+    deadline = time.monotonic() + 20.0
+    while len(list((sync / "ready").iterdir())) < len(envs):
+        if time.monotonic() > deadline:
+            for p in procs:
+                p.kill()
+            raise TimeoutError("Child processes did not reach barrier")
+        time.sleep(0.01)
+    (sync / "go").write_text("1")
     out = []
     for p in procs:
         word, exclusive = p.communicate(timeout=60)[0].split()

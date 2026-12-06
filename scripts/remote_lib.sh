@@ -15,7 +15,7 @@
 #   4. A detached launch is refused while the same launch is still running; it never kills it.
 
 MS_MARKER_NAME=".minorsafe_project"
-MS_PROC_PATTERN='[r]un_autopilot\.sh|[m]inorsafe\.cli|[r]un_msba\.sh|[r]un_all_tests\.sh|[r]un_phase\.sh|[r]un_comparison\.sh|[l]aunch_comparison\.py|[V]LLM::EngineCore|[v]llm\.worker'
+MS_PROC_PATTERN='[r]un_autopilot\.sh|[m]inorsafe\.cli|[r]un_msba\.sh|[r]un_all_tests\.sh|[r]un_phase\.sh|[r]un_comparison\.sh|[l]aunch_comparison\.py|[d]ownload_models\.py|[V]LLM::EngineCore|[v]llm\.worker'
 
 ms_check_dir_path() {
     local dir="$1" home="${2%/}"

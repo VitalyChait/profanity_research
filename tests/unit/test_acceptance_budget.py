@@ -24,6 +24,8 @@ from minorsafe.methods.budget import (
 )
 from minorsafe.methods.guards.train_encoder import encoder_calib_selection
 
+pytestmark = pytest.mark.unit
+
 REPO = Path(__file__).resolve().parents[2]
 
 

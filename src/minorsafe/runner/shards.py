@@ -19,7 +19,9 @@ Every consumer (aggregation, report, human export, standalone eval) loads shards
 from __future__ import annotations
 
 import math
+import os
 import shutil
+import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -372,7 +374,14 @@ def archive_primary_scores(run_dir: Path, manifest: dict[str, Any]) -> Path | No
     if dst.exists():
         return dst
     dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dst)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dst.name}.tmp.", dir=str(dst.parent))
+    os.close(fd)
+    tmp_dst = Path(tmp_name)
+    try:
+        shutil.copy2(src, tmp_dst)
+        os.replace(tmp_dst, dst)
+    finally:
+        tmp_dst.unlink(missing_ok=True)
     write_json(
         dst.with_suffix(".json"),
         {
@@ -462,7 +471,9 @@ def check_shard(run_dir: Path, *, scores: str = PRIMARY, require_scores: bool = 
             f"rows ({len(set(keys))}) do not match the requested example x seed set ({expected.get('n')})"
         )
     gen_digest = generation_digest(df)
-    if gen.get("digest") and gen_digest != gen.get("digest"):
+    if gen.get("status") == "complete" and not gen.get("digest"):
+        chk.reasons.append("manifest generation.digest is missing")
+    elif gen.get("digest") and gen_digest != gen.get("digest"):
         chk.reasons.append("generated text differs from what the manifest recorded")
 
     if require_scores:
@@ -475,7 +486,14 @@ def check_shard(run_dir: Path, *, scores: str = PRIMARY, require_scores: bool = 
             input_digest = ev.get("input_digest")
         else:
             meta_path = path.with_suffix(".json")
-            meta = read_json(meta_path) if meta_path.exists() else {}
+            if meta_path.exists():
+                try:
+                    meta = read_json(meta_path)
+                except (OSError, ValueError) as exc:
+                    chk.reasons.append(f"score metadata {meta_path.name} is unreadable: {exc}")
+                    return chk
+            else:
+                meta = {}
             evaluator = meta.get("evaluator")
             chk.evaluator_digest = meta.get("evaluator_digest") or scores
             input_digest = meta.get("input_digest")
@@ -520,6 +538,62 @@ def load_shards(
     for chk in rejected:
         log.warning("Excluded shard %s: %s", chk.run_dir, "; ".join(chk.reasons))
     return admitted, rejected
+
+
+def load_sibling_m0a_frames(
+    runs_root: Path,
+    *,
+    exclude_dir: Path | None = None,
+    data_digest: str | None = None,
+    split: str | None = None,
+    temperature: float | None = None,
+    eval_set: str | None = None,
+    age_bands: Iterable[str] | None = None,
+    evaluator_digests: Iterable[str] | None = None,
+) -> list[pd.DataFrame]:
+    """Load admitted M0a baseline frames from compatible sibling experiments (M6)."""
+    base_runs = Path(runs_root)
+    if not base_runs.exists():
+        return []
+    allowed_bands = set(age_bands) if age_bands is not None else None
+    allowed_digests = set(evaluator_digests) if evaluator_digests is not None else None
+    excl_resolved = Path(exclude_dir).resolve() if exclude_dir is not None else None
+    out_frames: list[pd.DataFrame] = []
+    for sibling in sorted(base_runs.iterdir()):
+        if not sibling.is_dir():
+            continue
+        if excl_resolved is not None and sibling.resolve() == excl_resolved:
+            continue
+        for sd in shard_dirs(sibling):
+            if not sd.name.startswith("m0a_raw__"):
+                continue
+            chk = check_shard(sd, scores=PRIMARY, require_scores=True)
+            if allowed_digests is not None and (not chk.ok or chk.evaluator_digest not in allowed_digests):
+                matched = None
+                for d in sorted(allowed_digests):
+                    alt = check_shard(sd, scores=d, require_scores=True)
+                    if alt.ok:
+                        matched = alt
+                        break
+                if matched is None:
+                    continue
+                chk = matched
+            if not chk.ok or chk.df is None or chk.df.empty:
+                continue
+            m_sib = chk.manifest or {}
+            if data_digest is not None and m_sib.get("data_digest") != data_digest:
+                continue
+            ident = m_sib.get("identity") or {}
+            if split is not None and ident.get("split") != split:
+                continue
+            if temperature is not None and ident.get("temperature") != temperature:
+                continue
+            if eval_set is not None and ident.get("eval_set", m_sib.get("eval_set")) != eval_set:
+                continue
+            if allowed_bands is not None and ident.get("age_band") not in allowed_bands:
+                continue
+            out_frames.append(chk.df)
+    return out_frames
 
 
 def concat_frames(checks: Iterable[ShardCheck]) -> pd.DataFrame:

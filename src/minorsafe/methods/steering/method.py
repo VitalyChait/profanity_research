@@ -25,7 +25,7 @@ from minorsafe.methods.steering.extract import (
 )
 from minorsafe.methods.steering.hooks import ResidualSteeringHook
 from minorsafe.methods.steering.probes import ResidualLinearProbe
-from minorsafe.methods.steering.sweep import sweep_steering_hyperparams
+from minorsafe.methods.steering.sweep import lookup_sweep_cache, sweep_steering_hyperparams
 from minorsafe.registry import free_model, get_decoder_layers, load_decoder
 from minorsafe.runtime_gen import refine_reasoning_counts, runtime_chat_messages
 from minorsafe.telemetry.cost import SetupReport
@@ -61,13 +61,19 @@ class SteeringResponseMethod(ResponseMethod):
         n_layers = len(get_decoder_layers(self.model, layers_path=ctx.generator_spec.layers_path))
         rel_depth = float(self.spec.params.get("layer_rel_depth", 0.50))
         target_layer = max(0, min(n_layers - 1, int(round(rel_depth * (n_layers - 1)))))
-        should_sweep = (
+        want_sweep = (
             self.use_sweep
             and self.mode != "probe_guard"
-            and not (self.vector_source_quant == "bf16" and ctx.quant != "bf16")
             and bool(ctx.dev_examples)
             and (not ctx.hardware.allow_placeholders or bool(self.spec.params.get("force_sweep", False)))
         )
+        should_bf16_sweep = (
+            want_sweep
+            and self.vector_source_quant == "bf16"
+            and ctx.quant != "bf16"
+            and ctx.preloaded_generator is None
+        )
+        should_sweep = want_sweep and not (self.vector_source_quant == "bf16" and ctx.quant != "bf16")
 
         sweep_rep: SetupReport | None = None
         if should_sweep:
@@ -87,6 +93,54 @@ class SteeringResponseMethod(ResponseMethod):
                 artifact_dir=use_artifact_dir,
                 data_digest=ctx.data_digest,
             )
+            target_layer = int(swept_best["layer_idx"])
+            self.alpha = float(swept_best.get("alpha", self.alpha))
+            self.target_offset_sigma = float(swept_best.get("target_offset_sigma", self.target_offset_sigma))
+        elif should_bf16_sweep:
+            cached_sweep = lookup_sweep_cache(
+                tokenizer=self.tokenizer,
+                gen_spec=ctx.generator_spec,
+                calib_pairs=ctx.calib_pairs,
+                dev_examples=ctx.dev_examples,
+                mode=self.mode,
+                concepts=self.concepts,
+                estimator=self.estimator,
+                orthogonal_concept=self.orthogonal_concept,
+                pooling=self.pooling,
+                n_calib=n_calib,
+                quant="bf16",
+                device=ctx.hardware.device,
+                artifact_dir=use_artifact_dir,
+                data_digest=ctx.data_digest,
+            )
+            if cached_sweep is not None:
+                swept_best, sweep_rep, directions = cached_sweep
+            else:
+                self._release_generator()
+                bf16_model, bf16_tok, _ = load_decoder(
+                    ctx.generator_spec, quant="bf16", device=ctx.hardware.device
+                )
+                try:
+                    swept_best, sweep_rep, directions = sweep_steering_hyperparams(
+                        model=bf16_model,
+                        tokenizer=bf16_tok,
+                        gen_spec=ctx.generator_spec,
+                        calib_pairs=ctx.calib_pairs,
+                        dev_examples=ctx.dev_examples,
+                        mode=self.mode,
+                        concepts=self.concepts,
+                        estimator=self.estimator,
+                        orthogonal_concept=self.orthogonal_concept,
+                        pooling=self.pooling,
+                        n_calib=n_calib,
+                        quant="bf16",
+                        artifact_dir=use_artifact_dir,
+                        data_digest=ctx.data_digest,
+                    )
+                finally:
+                    del bf16_model, bf16_tok
+                    free_model()
+                self._init_generator(ctx)
             target_layer = int(swept_best["layer_idx"])
             self.alpha = float(swept_best.get("alpha", self.alpha))
             self.target_offset_sigma = float(swept_best.get("target_offset_sigma", self.target_offset_sigma))
@@ -249,7 +303,7 @@ class SteeringResponseMethod(ResponseMethod):
             n_ins = [int(x) for x in enc["attention_mask"].sum(dim=1).tolist()]
             self.model.eval()
             with torch.no_grad():
-                self.model(**enc)
+                self.model(**enc, use_cache=False)
         finally:
             handle.remove()
             if hasattr(self.tokenizer, "padding_side"):
@@ -341,6 +395,7 @@ class SteeringResponseMethod(ResponseMethod):
             if probe.is_prompt_level:
                 score = prefill_scores[idx]
                 cls_ms = per_probe_ms
+                tok.guard_in += prefill_n_in[idx]
             else:
                 t_sc0 = time.perf_counter()
                 score, n_probe_tok = probe.score_text(self.model, self.tokenizer, ex.last_user, gr.text)
@@ -388,7 +443,12 @@ class SteeringResponseMethod(ResponseMethod):
                 if (probe.is_prompt_level and action_taken == "none")
                 else (e2e_ms if not probe.is_prompt_level or action_taken != "none" else gen_ttft_ms)
             )
-            eff_tok_s = 0.0 if action_taken == "fallback" else max(0, n_vis) / (e2e_ms / 1000.0)
+            if action_taken == "fallback":
+                eff_tok_s = 0.0
+            elif action_taken == "none":
+                eff_tok_s = max(0, n_vis) / (e2e_ms / 1000.0)
+            else:
+                eff_tok_s = max(0, int(self.generator.count_tokens(final_text))) / (e2e_ms / 1000.0)
             extra = {
                 "probe_score": score,
                 "probe_flagged": bool(score >= probe.threshold),

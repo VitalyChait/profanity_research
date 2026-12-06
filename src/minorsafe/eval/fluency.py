@@ -78,6 +78,7 @@ def load_ppl_lm(ppl_model: str, device: str | None = None) -> tuple:
     return model, tok
 
 
+@torch.no_grad()
 def compute_ppl_batch(
     texts: list[str],
     ppl_model: str,

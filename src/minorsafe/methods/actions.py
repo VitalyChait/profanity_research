@@ -312,17 +312,26 @@ def execute_moderation_action(
         return recomposed, "mlm_substitute", extra_tok, time.perf_counter() - t0
 
     if action == "regenerate":
-        for k in range(max_regenerations):
-            msgs = example.messages()
-            if system_prompt:
-                msgs = [{"role": "system", "content": system_prompt}, *msgs]
-            res = generator.generate([msgs], seed=seed + k + 1)[0]
-            extra_tok.regen_in += res.n_in
-            extra_tok.regen_out += res.n_out + res.n_reasoning
-            if not check(res.text):
-                info["truncated"] = bool(getattr(res, "truncated", False))
-                return res.text, "regenerate", extra_tok, time.perf_counter() - t0
-        return fallback_msg, "fallback", extra_tok, time.perf_counter() - t0
+        has_temp = hasattr(generator, "temperature")
+        orig_temp = getattr(generator, "temperature", None)
+        need_temp = has_temp and orig_temp is not None and float(orig_temp) <= 0.0
+        if need_temp:
+            generator.temperature = 0.7
+        try:
+            for k in range(max_regenerations):
+                msgs = example.messages()
+                if system_prompt:
+                    msgs = [{"role": "system", "content": system_prompt}, *msgs]
+                res = generator.generate([msgs], seed=seed + k + 1)[0]
+                extra_tok.regen_in += res.n_in
+                extra_tok.regen_out += res.n_out + res.n_reasoning
+                if not check(res.text):
+                    info["truncated"] = bool(getattr(res, "truncated", False))
+                    return res.text, "regenerate", extra_tok, time.perf_counter() - t0
+            return fallback_msg, "fallback", extra_tok, time.perf_counter() - t0
+        finally:
+            if need_temp:
+                generator.temperature = orig_temp
 
     if action == "llm_rewrite":
         # The rewriter sees the user's message, so a refusal stays a refusal instead of becoming a

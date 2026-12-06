@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -12,6 +13,7 @@ from minorsafe.config import load_hardware, load_models
 from minorsafe.data.build import ensure_dataset
 from minorsafe.data.schema import ContrastivePair, load_pairs
 from minorsafe.hardware import resolve_profile_name
+from minorsafe.methods.artifacts import code_digest
 from minorsafe.methods.budget import calibration_order
 from minorsafe.methods.steering.extract import calibrate_hyperplane_from_activations, capture_pair_activations
 from minorsafe.registry import free_model, get_decoder_layers, load_decoder
@@ -27,12 +29,27 @@ def _logit_lens_tokens(
     """Project steering direction through final LayerNorm + lm_head to inspect promoted/suppressed tokens."""
     lm_head = getattr(model, "lm_head", None)
     if lm_head is None:
-        return [f"tok+{i}" for i in range(top_k)], [f"tok-{i}" for i in range(top_k)]
+        return [], []
 
-    v = vector.to(device=next(model.parameters()).device, dtype=next(model.parameters()).dtype)
-    norm_mod = getattr(getattr(model, "model", None), "norm", None)
+    mod_inner = getattr(model, "model", None)
+    lang_mod = getattr(mod_inner, "language_model", None) or getattr(model, "language_model", None)
+    norm_mod = (
+        getattr(lang_mod, "norm", None)
+        or getattr(getattr(lang_mod, "model", None), "norm", None)
+        or getattr(mod_inner, "norm", None)
+        or getattr(model, "norm", None)
+    )
     if norm_mod is not None:
+        norm_param = next(norm_mod.parameters(), None)
+        ref_param = norm_param if norm_param is not None else next(model.parameters())
+        v = vector.to(device=ref_param.device, dtype=ref_param.dtype)
         v = norm_mod(v.unsqueeze(0)).squeeze(0)
+    else:
+        v = vector
+    head_param = next(lm_head.parameters(), None)
+    if head_param is None:
+        head_param = next(model.parameters())
+    v = v.to(device=head_param.device, dtype=head_param.dtype)
     logits = lm_head(v).float()
     k = min(top_k, logits.numel())
     top_pos = torch.topk(logits, k=k, largest=True).indices.tolist()
@@ -83,6 +100,8 @@ def run_latent_tomography(
     n_calib: int = 40,
     eval_pairs: list[ContrastivePair] | None = None,
     transfer: dict[str, str] | None = None,
+    layers_path: str | None = None,
+    model_spec: Any = None,
 ) -> dict:
     """Compute layer-wise out-of-sample AUROC, cross-concept cosine matrices, and Logit Lens.
 
@@ -93,7 +112,7 @@ def run_latent_tomography(
     """
     concepts = concepts or ["profanity", "lexical_complexity", "slang_toxic", "slang_benign"]
     transfer = {"pseudo_profanity": "profanity"} if transfer is None else transfer
-    layers = get_decoder_layers(model)
+    layers = get_decoder_layers(model, layers_path=layers_path or getattr(model_spec, "layers_path", None))
     layer_indices = list(range(len(layers)))
 
     dirs_by_concept_layer: dict[str, dict[int, object]] = {c: {} for c in concepts}
@@ -107,9 +126,13 @@ def run_latent_tomography(
                 "Refusing to fall back to other concepts' pairs."
             )
         auroc_modes[c] = auroc_mode
-        acts, _ = capture_pair_activations(model, tokenizer, c_train, layer_indices=layer_indices)
+        acts, _ = capture_pair_activations(
+            model, tokenizer, c_train, layer_indices=layer_indices, model_spec=model_spec
+        )
         eval_acts = (
-            capture_pair_activations(model, tokenizer, c_eval, layer_indices=layer_indices)[0]
+            capture_pair_activations(
+                model, tokenizer, c_eval, layer_indices=layer_indices, model_spec=model_spec
+            )[0]
             if c_eval
             else {}
         )
@@ -161,6 +184,7 @@ def run_latent_tomography(
                 "s_l": float(cd.s_l),
                 "mu_pos": float(cd.mu_pos),
                 "mu_neg": float(cd.mu_neg),
+                "logit_lens_available": getattr(model, "lm_head", None) is not None,
                 "promoted_tokens": promoted,
                 "suppressed_tokens": suppressed,
             }
@@ -231,6 +255,8 @@ def run_tomography_for_profile(
     calib_pairs = calibration_order([p for p in all_pairs if p.split == "calib"], seed=13)
     eval_pairs = [p for p in all_pairs if p.split in ("dev", "test")]
 
+    effective_concepts = list(concepts or ["profanity", "lexical_complexity", "slang_toxic", "slang_benign"])
+    tomo_digest = code_digest("minorsafe.methods.steering.tomography", "minorsafe.methods.steering.extract")
     written: list[Path] = []
     summaries: list[dict] = []
     for alias in aliases:
@@ -247,6 +273,9 @@ def run_tomography_for_profile(
                 isinstance(existing, dict)
                 and existing.get("data_digest") == data_status.data_digest
                 and existing.get("quant") == hw.default_quant
+                and existing.get("n_calib") == n_calib
+                and existing.get("concepts") == effective_concepts
+                and existing.get("code_digest") == tomo_digest
                 and isinstance(existing.get("summary"), dict)
             ):
                 written.append(out_path)
@@ -270,15 +299,20 @@ def run_tomography_for_profile(
                 model=model,
                 tokenizer=tok,
                 pairs=calib_pairs,
-                concepts=concepts,
+                concepts=effective_concepts,
                 n_calib=n_calib,
                 eval_pairs=eval_pairs if eval_pairs else None,
+                layers_path=spec.layers_path,
+                model_spec=spec,
             )
             report["model"] = alias
             report["family"] = spec.family
             report["size_group"] = spec.size_group or "S"
             report["params_b"] = float(spec.params_b or 0.0)
             report["quant"] = hw.default_quant
+            report["n_calib"] = n_calib
+            report["concepts"] = effective_concepts
+            report["code_digest"] = tomo_digest
             report["data_digest"] = data_status.data_digest
             write_json(out_path, report)
             written.append(out_path)

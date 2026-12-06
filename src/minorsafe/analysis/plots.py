@@ -70,7 +70,7 @@ def generate_all_figures(
         fig, ax = plt.subplots(figsize=(6, 4))
         ax.scatter(d1["tok_total_mean"], d1["success_mean"], s=70, alpha=0.85)
         for _, r in d1.iterrows():
-            ax.annotate(str(r["method"]), (r["tok_total_mean"], r["success_mean"]), fontsize=7)
+            ax.annotate(str(r.get("method", "arm")), (r["tok_total_mean"], r["success_mean"]), fontsize=7)
         ax.set_xlabel("Total Tokens per Query (tok_total_mean)")
         ax.set_ylabel("Age-Appropriate Success Rate")
         ax.set_title("Fig 1: Success vs. Token Budget Pareto Frontier")
@@ -158,8 +158,13 @@ def _figures_5_to_8(df: pd.DataFrame, fig_dir: Path, tomography_dir: Path | None
             if "method" in d5.columns
             else d5
         )
+        labels = (
+            d5_bars["method"].astype(str)
+            if "method" in d5_bars.columns
+            else [f"arm_{i}" for i in range(len(d5_bars))]
+        )
         fig, ax = plt.subplots(figsize=(6, 4))
-        ax.bar(d5_bars["method"].astype(str), d5_bars["e2e_ms_p50"], color="tab:blue", alpha=0.8)
+        ax.bar(labels, d5_bars["e2e_ms_p50"], color="tab:blue", alpha=0.8)
         ax.set_ylabel("Median E2E Latency (ms)")
         ax.set_title("Fig 5: Bidirectional Encoder vs. Decoder Guard Latency")
         plt.setp(ax.get_xticklabels(), rotation=30, ha="right", fontsize=7)

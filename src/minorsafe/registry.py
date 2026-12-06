@@ -139,7 +139,12 @@ def resolved_local_revision(repo_id: str, repo_type: str = "model") -> str | Non
         return None
 
 
-def _hub_load_kwargs(spec_or_path: ModelSpec | str, *, trust_remote_code: bool = False) -> dict:
+def _hub_load_kwargs(
+    spec_or_path: ModelSpec | str,
+    *,
+    trust_remote_code: bool = False,
+    repo_id: str | None = None,
+) -> dict:
     """Strict remote-code & pinned-revision kwargs (O3). Never enables trust_remote_code silently."""
     if isinstance(spec_or_path, ModelSpec):
         allow_remote = bool(trust_remote_code or (spec_or_path.trust_remote_code and spec_or_path.revision))
@@ -148,7 +153,7 @@ def _hub_load_kwargs(spec_or_path: ModelSpec | str, *, trust_remote_code: bool =
                 f"{spec_or_path.alias}: trust_remote_code=True requires a pinned ModelSpec.revision (O3)."
             )
         out: dict = {"trust_remote_code": allow_remote}
-        if spec_or_path.revision:
+        if spec_or_path.revision and (repo_id is None or repo_id == spec_or_path.hf_id):
             out["revision"] = spec_or_path.revision
         return out
     return {"trust_remote_code": bool(trust_remote_code)}
@@ -171,9 +176,8 @@ def pin_template_date(tok, date: str = CHAT_TEMPLATE_DATE):
 def load_tokenizer(spec: ModelSpec, quant: str = "bf16", padding_side: str = "left"):
     from transformers import AutoTokenizer
 
-    tok = pin_template_date(
-        AutoTokenizer.from_pretrained(checkpoint_id(spec, quant), **_hub_load_kwargs(spec))
-    )
+    ckpt = checkpoint_id(spec, quant)
+    tok = pin_template_date(AutoTokenizer.from_pretrained(ckpt, **_hub_load_kwargs(spec, repo_id=ckpt)))
     tok.padding_side = padding_side
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token if tok.eos_token is not None else tok.unk_token
@@ -185,6 +189,7 @@ def load_decoder(spec: ModelSpec, quant: str = "bf16", device: str | None = None
     from transformers import AutoModelForCausalLM
 
     device = device or default_device()
+    ckpt = checkpoint_id(spec, quant)
     if quant == "int8":
         _suppress_bnb_int8_cast_warning()
     t0 = time.perf_counter()
@@ -192,7 +197,7 @@ def load_decoder(spec: ModelSpec, quant: str = "bf16", device: str | None = None
     kwargs = dict(
         dtype=_decoder_load_dtype(spec, quant, device),
         **_quant_kwargs(quant, device),
-        **_hub_load_kwargs(spec),
+        **_hub_load_kwargs(spec, repo_id=ckpt),
     )
     if device == "cuda":
         # O8: on one visible GPU, pin quantized weights to it too. "auto" would silently offload layers to CPU
@@ -200,9 +205,11 @@ def load_decoder(spec: ModelSpec, quant: str = "bf16", device: str | None = None
         # model too large for one card can still shard across the allocation.
         multi = quant in ("int8", "nf4") and torch.cuda.device_count() > 1
         kwargs["device_map"] = "auto" if multi else {"": 0}
-    model = AutoModelForCausalLM.from_pretrained(checkpoint_id(spec, quant), **kwargs)
-    if device == "cpu":
-        model.to("cpu")
+    elif device.startswith("cuda:"):
+        kwargs["device_map"] = {"": int(device.split(":", 1)[1])}
+    model = AutoModelForCausalLM.from_pretrained(ckpt, **kwargs)
+    if "device_map" not in kwargs:
+        model.to(device)
     model.eval()
     tok = load_tokenizer(spec, quant)
     if model.generation_config is not None and model.generation_config.pad_token_id is None:
@@ -255,7 +262,12 @@ def load_encoder_classifier(
         kwargs["num_labels"] = num_labels
     kwargs.update(_quant_kwargs(quant, device))
     model = eager_modernbert(AutoModelForSequenceClassification.from_pretrained(path, **kwargs))
-    if "quantization_config" not in kwargs:
+    on_device_map = (
+        bool(getattr(model, "hf_device_map", None))
+        or bool(getattr(model, "is_loaded_in_8bit", False))
+        or bool(getattr(model, "is_loaded_in_4bit", False))
+    )
+    if not on_device_map:
         model.to(device)
     tok = AutoTokenizer.from_pretrained(path, **hub_kw)
     if tok.pad_token is None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -149,9 +150,12 @@ def expand_experiment_grid(
                         suffix_hash = stable_hash(identity, length=8)
                         # Sweep variants must be distinguishable in results (e.g. the four M1 actions).
                         sweep_suffix = ".".join(f"{k}-{v}" for k, v in zip(sweep_keys, combo, strict=True))
-                        auto_label = f"{base_method.name}.{sweep_suffix}" if sweep_suffix else None
-                        label = group.label or auto_label
-                        label_part = label or base_method.name
+                        if group.label and sweep_suffix:
+                            label = f"{group.label}.{sweep_suffix}"
+                        else:
+                            auto_label = f"{base_method.name}.{sweep_suffix}" if sweep_suffix else None
+                            label = group.label or auto_label
+                        label_part = re.sub(r"[/\\]+", "_", label or base_method.name)
                         run_id = f"{label_part}__{gen_alias}__{quant}__{suffix_hash}"
                         specs.append(
                             RunSpec(

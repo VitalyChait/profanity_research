@@ -59,8 +59,13 @@ class ResidualSteeringHook:
         self.tokens_evaluated += n_eval
         n_steered = n_steered.detach().to(torch.int64)
         rho_sum = rho_sum.detach().to(torch.float64)
-        self._steered_t = n_steered if self._steered_t is None else self._steered_t + n_steered
-        self._rho_sum_t = rho_sum if self._rho_sum_t is None else self._rho_sum_t + rho_sum
+        if self._steered_t is None:
+            self._steered_t = n_steered
+            self._rho_sum_t = rho_sum
+        else:
+            self._steered_t = self._steered_t + n_steered.to(self._steered_t.device)
+            assert self._rho_sum_t is not None
+            self._rho_sum_t = self._rho_sum_t + rho_sum.to(self._rho_sum_t.device)
 
     def attach(self, layer_module: torch.nn.Module) -> ResidualSteeringHook:
         handle = layer_module.register_forward_hook(self)
@@ -74,21 +79,20 @@ class ResidualSteeringHook:
 
     def _apply_direction(
         self, positions: torch.Tensor, cd: ConceptDirection
-    ) -> tuple[torch.Tensor, int, torch.Tensor, torch.Tensor]:
-        """Apply a single concept direction to ``positions`` of shape [N, D].
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Apply a single concept direction to ``positions`` of shape [N, D] in fp32.
 
-        Returns (updated, n_evaluated, n_steered_tensor, rho_sum_tensor); tensors stay on-device.
+        Returns (updated, steered_mask, rho_fp32); tensors stay on-device.
         """
-        v = cd.vector.to(device=positions.device, dtype=positions.dtype)
+        pos_f = positions.float()
+        v = cd.vector.to(device=positions.device, dtype=torch.float32)
         v_norm = v / torch.clamp(torch.norm(v), min=1e-8)
-        rho = torch.matmul(positions, v_norm)  # [N]
-        n_eval = int(rho.numel())
-        rho_total = rho.float().sum()
+        rho = torch.matmul(pos_f, v_norm)  # [N]
 
         if self.mode == "swfc":
             delta = self.alpha * v_norm.unsqueeze(0)
-            n_all = torch.tensor(n_eval, device=positions.device)
-            return (positions + delta).to(positions.dtype), n_eval, n_all, rho_total
+            steered_mask = torch.ones(rho.shape, dtype=torch.bool, device=positions.device)
+            return (pos_f + delta).to(positions.dtype), steered_mask, rho
 
         violation_mask = rho < cd.m_l  # [N]
         if self.mode == "sttp":
@@ -101,10 +105,22 @@ class ResidualSteeringHook:
         # torch.where keeps compliant rows bitwise identical without a data-dependent (syncing) branch.
         updated = torch.where(
             violation_mask.unsqueeze(-1),
-            (positions + shift).to(positions.dtype),
+            (pos_f + shift).to(positions.dtype),
             positions,
         )
-        return updated, n_eval, violation_mask.sum(), rho_total
+        return updated, violation_mask, rho
+
+    def _apply_all_directions(self, flat: torch.Tensor) -> torch.Tensor:
+        steered_any: torch.Tensor | None = None
+        rho_acc: torch.Tensor | None = None
+        for cd in self.directions:
+            flat, mask, rho = self._apply_direction(flat, cd)
+            steered_any = mask if steered_any is None else (steered_any | mask)
+            rho_acc = rho if rho_acc is None else (rho_acc + rho)
+        assert steered_any is not None and rho_acc is not None
+        mean_rho_sum = (rho_acc / float(len(self.directions))).sum()
+        self._accumulate(int(steered_any.numel()), steered_any.sum(), mean_rho_sum)
+        return flat
 
     def __call__(self, module, inputs, output):
         if not self.enabled or not self.directions:
@@ -117,25 +133,13 @@ class ResidualSteeringHook:
 
         h = hidden.clone()
         if h.ndim == 2:
-            flat = h
-            for cd in self.directions:
-                flat, n_ev, n_st, r_sum = self._apply_direction(flat, cd)
-                self._accumulate(n_ev, n_st, r_sum)
-            h = flat
+            h = self._apply_all_directions(h)
         else:
             # Shape [B, T, D]
             if self.prefill or h.shape[1] == 1:
-                flat = h.reshape(-1, h.shape[-1])
-                for cd in self.directions:
-                    flat, n_ev, n_st, r_sum = self._apply_direction(flat, cd)
-                    self._accumulate(n_ev, n_st, r_sum)
-                h = flat.reshape_as(h)
+                h = self._apply_all_directions(h.reshape(-1, h.shape[-1])).reshape_as(h)
             else:
-                last_tok = h[:, -1, :]
-                for cd in self.directions:
-                    last_tok, n_ev, n_st, r_sum = self._apply_direction(last_tok, cd)
-                    self._accumulate(n_ev, n_st, r_sum)
-                h[:, -1, :] = last_tok
+                h[:, -1, :] = self._apply_all_directions(h[:, -1, :])
 
         if is_tuple:
             return (h, *output[1:])

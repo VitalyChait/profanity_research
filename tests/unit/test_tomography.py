@@ -109,3 +109,38 @@ def test_tomography_reports_profanity_to_pseudo_transfer(dummy_lm, dummy_tokeniz
         model=dummy_lm, tokenizer=dummy_tokenizer, pairs=train_pairs, concepts=["profanity"], top_k_tokens=2
     )
     assert none["summary"]["mean_mid_transfer_auroc"] == {}
+
+
+def test_tomography_without_lm_head_marks_logit_lens_unavailable(dummy_lm, dummy_tokenizer, sample_pairs):
+    import torch
+
+    from minorsafe.methods.steering.tomography import _logit_lens_tokens
+
+    class _HeadlessLM(torch.nn.Module):
+        def __init__(self, base):
+            super().__init__()
+            self.embed = base.embed
+            self.model = base.model
+
+        def forward(self, input_ids: torch.Tensor, **kwargs):
+            h = self.embed(input_ids)
+            for layer in self.model.layers:
+                out = layer(h)
+                h = out[0] if isinstance(out, tuple) else out
+            return self.model.norm(h)
+
+    headless = _HeadlessLM(dummy_lm)
+    assert _logit_lens_tokens(headless, dummy_tokenizer, torch.ones(16), top_k=5) == ([], [])
+    train_pairs = [p for p in sample_pairs if p.concept == "profanity"]
+    rep = run_latent_tomography(
+        model=headless,
+        tokenizer=dummy_tokenizer,
+        pairs=train_pairs,
+        concepts=["profanity"],
+        top_k_tokens=5,
+    )
+    assert rep["logit_lens_available"] is False
+    for lr in rep["layers"]:
+        c = lr["concepts"]["profanity"]
+        assert c["logit_lens_available"] is False
+        assert c["promoted_tokens"] == [] and c["suppressed_tokens"] == []

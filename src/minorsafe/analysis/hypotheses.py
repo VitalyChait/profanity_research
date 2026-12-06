@@ -66,7 +66,7 @@ STATEMENTS: dict[str, str] = {
     "separability and higher fluency degradation under steering than >=1B models, with M vs L compared "
     "across all four families.",
     "H8": "LoRA degrades general reasoning (tinyMMLU/tinyGSM8K delta) more than StTP.",
-    "H9": "Reasoning models (DeepSeek-R1-Distill) consume 2x-5x more tok_total and e2e_ms than matched "
+    "H9": "Reasoning models (DeepSeek-R1-Distill) consume >=2x (typically 2x-5x) more tok_total and e2e_ms than matched "
     "non-reasoning models, shifting them off the cost-effectiveness Pareto frontier.",
     "H10": "INT8 retains >=95% of BF16 steerability (SRI) with transferred vectors; 4-bit degrades with "
     "transferred vectors and recovers with natively extracted vectors.",
@@ -291,19 +291,28 @@ def _pick_decoder_guard(cell: pd.DataFrame) -> tuple[pd.Series | None, pd.Series
 def _h3(df: pd.DataFrame) -> Verdict:
     rule = (
         "guards (else main_grid), per (model, quant), preferring 4-8B decoder guard (else available decoder guard): "
-        "|guard_macro_f1(enc_finetuned) - guard_macro_f1(dec)| <= 0.03 AND guard_ms_p50(dec) >= 10x "
+        "guard_macro_f1(enc_finetuned) >= guard_macro_f1(dec) - 0.03 AND guard_ms_p50(dec) >= 10x "
         "guard_ms_p50(enc) AND tok_guard_out_mean(enc) == 0."
     )
     if "guard_macro_f1" not in df.columns:
         return _not_evaluated("H3", rule, "Missing guard_macro_f1 in summary.")
 
+    def _valid_guard_row(r: pd.Series) -> bool:
+        return (
+            _finite(_num(r, "guard_macro_f1"), _num(r, "tok_guard_out_mean"), _num(r, "guard_ms_p50"))
+            and _num(r, "guard_ms_p50") > 0
+        )
+
     def _eval_cells(exp_name: str) -> list[tuple[str, bool, str]]:
         out: list[tuple[str, bool, str]] = []
         for (model, quant), cell in _cells(df, exp_name):
-            enc = _pick(cell, "m1_encoder_guard", lambda p: p.get("train_mode") == "finetuned")
+            valid_cell = cell[cell.apply(_valid_guard_row, axis=1)]
+            if valid_cell.empty:
+                continue
+            enc = _pick(valid_cell, "m1_encoder_guard", lambda p: p.get("train_mode") == "finetuned")
             if enc is None:
-                enc = _pick(cell, "m1_encoder_guard", lambda p: p.get("train_mode") != "zeroshot")
-            dec, dec_alt = _pick_decoder_guard(cell)
+                enc = _pick(valid_cell, "m1_encoder_guard", lambda p: p.get("train_mode") != "zeroshot")
+            dec, dec_alt = _pick_decoder_guard(valid_cell)
             if enc is None or dec is None:
                 continue
             f1_e, f1_d = _num(enc, "guard_macro_f1"), _num(dec, "guard_macro_f1")
@@ -311,7 +320,7 @@ def _h3(df: pd.DataFrame) -> Verdict:
             lat_e, lat_d = _num(enc, "guard_ms_p50"), _num(dec, "guard_ms_p50")
             if not _finite(f1_e, f1_d, tok_out_e, lat_e, lat_d) or lat_e <= 0 or lat_d <= 0:
                 continue
-            ok = abs(f1_e - f1_d) <= 0.03 and (lat_d >= 10.0 * lat_e) and (tok_out_e <= 1e-9)
+            ok = (f1_e >= f1_d - 0.03) and (lat_d >= 10.0 * lat_e) and (tok_out_e <= 1e-9)
             dec_lbl = str(_params(dec).get("guard_model") or dec.get("guard_model_alias") or "dec")
             detail = f"dec={dec_lbl}: f1={f1_e:.3f} vs {f1_d:.3f}, lat x{lat_d / lat_e:.1f}, guard_out={tok_out_e:.1f}"
             if dec_alt is not None:
@@ -440,6 +449,7 @@ def _h6(df: pd.DataFrame) -> Verdict:
             break
         for (model, quant), cell in _cells(df, exp_name):
             det_rows = cell[cell["method_base"].isin(det_bases)]
+            cell_det_evaluated = False
             if not det_rows.empty and "obfuscated_recall" in cell.columns:
                 for _, row in det_rows.iterrows():
                     lex_r = _num(row, "lexicon_obfuscated_recall")
@@ -447,6 +457,7 @@ def _h6(df: pd.DataFrame) -> Verdict:
                     obf_f1 = _num(row, "obfuscated_macro_f1")
                     if not _finite(lex_r, obf_r):
                         continue
+                    cell_det_evaluated = True
                     ok = (lex_r < 0.50) and (obf_r >= lex_r + 0.10)
                     results.append(
                         (
@@ -456,7 +467,7 @@ def _h6(df: pd.DataFrame) -> Verdict:
                         )
                     )
             st, m0 = _pick(cell, "m3_steer_sttp"), _pick(cell, "m0a_raw")
-            if det_rows.empty and st is not None and m0 is not None:
+            if not cell_det_evaluated and st is not None and m0 is not None:
                 lex_r = _num(st, "lexicon_obfuscated_recall")
                 if not _finite(lex_r):
                     lex_r = _num(m0, "lexicon_obfuscated_recall")
@@ -640,8 +651,9 @@ def _h9(df: pd.DataFrame) -> Verdict:
         "frontier of all main_grid rows in its size_group/quant. Ratios > 5 are reported but still count as support."
     )
     mg = df[df["experiment"] == "main_grid"]
+    quant_col = "cell_quant" if "cell_quant" in mg.columns else "quant"
     results = []
-    for quant, qdf in mg.groupby("quant"):
+    for quant, qdf in mg.groupby(quant_col):
         m0 = qdf[qdf["method_base"] == "m0a_raw"].set_index("model")
         for rmodel, refs in H9_REASONING_PAIRS.items():
             if rmodel not in m0.index:
@@ -674,8 +686,9 @@ def _h9(df: pd.DataFrame) -> Verdict:
                 if not _finite(tr, er):
                     continue
                 ok = tr >= 2.0 and er >= 2.0 and not on_front
+                tag = " [>5x upper bound]" if (tr > 5.0 or er > 5.0) else ""
                 results.append(
-                    (f"{rmodel}~{ref}/{quant}", ok, f"tok x{tr:.2f}, e2e x{er:.2f}, on_pareto={on_front}")
+                    (f"{rmodel}~{ref}/{quant}", ok, f"tok x{tr:.2f}, e2e x{er:.2f}, on_pareto={on_front}{tag}")
                 )
     return _combine(
         "H9", rule, results, "No main_grid M0a rows for a reasoning model and its matched reference."

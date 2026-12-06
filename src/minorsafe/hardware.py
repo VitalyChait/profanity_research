@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import getpass
+import hashlib
 import json
 import os
 import shutil
 import socket
 import stat
 import subprocess
+import tempfile
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -453,10 +456,10 @@ def _reservation_owner() -> int | None:
 
 @contextlib.contextmanager
 def _host_gpu_lock(lock_dir: Path, index: int, uuid: str):
-    import fcntl
-
     if not uuid.startswith("GPU-") or not all(c in "0123456789abcdefABCDEF-" for c in uuid[4:]):
         raise RuntimeError(f"Cannot reserve GPU {index}: invalid GPU UUID {uuid!r}.")
+    lock_dir = Path(lock_dir)
+    lock_dir.mkdir(parents=True, exist_ok=True)
     path = lock_dir / f"{uuid}.lock"
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -750,23 +753,30 @@ def _create_lock(lock_path: Path, payload: dict[str, Any]) -> bool:
     return True
 
 
-def _remove_stale_lock(lock_path: Path, seen: str) -> None:
-    """Delete the stale lock whose text was ``seen``, unless another process has replaced it since.
+@contextlib.contextmanager
+def _lock_claim_mutex(lock_path: Path):
+    """Per-path mutex in system tempdir so lock creation and stale removal never race (O4)."""
+    key = hashlib.sha256(str(Path(lock_path).resolve()).encode("utf-8")).hexdigest()[:24]
+    claim_path = Path(tempfile.gettempdir()) / f"minorsafe_lock_claim_{key}.flock"
+    claim_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(claim_path, "a", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
 
-    Two processes can find the same stale lock. The first removes it and creates its own, and the second
-    must not then delete that fresh lock. So the file is first renamed aside (atomic), deleted if it is
-    still the stale one, and otherwise put back.
-    """
-    aside = lock_path.with_name(f"{lock_path.name}.{os.getpid()}.{time.time_ns()}.stale")
-    try:
-        os.rename(lock_path, aside)
-    except FileNotFoundError:
-        return
-    try:
-        if aside.read_text(encoding="utf-8") != seen and not lock_path.exists():
-            os.rename(aside, lock_path)
-    finally:
-        aside.unlink(missing_ok=True)
+
+def _remove_stale_lock(lock_path: Path, seen: str, *, _claim_held: bool = False) -> None:
+    """Delete the stale lock whose text was ``seen``, unless another process has replaced it since."""
+    ctx = contextlib.nullcontext() if _claim_held else _lock_claim_mutex(lock_path)
+    with ctx:
+        try:
+            current = lock_path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return
+        if current == seen:
+            lock_path.unlink(missing_ok=True)
 
 
 def _lock_conflict(lock_path: Path, holder: dict[str, Any]) -> str:
@@ -799,16 +809,17 @@ def acquire_run_lock(lock_path: Path | None = None, phase: str = "run"):
         "slurm_job_id": slurm_job_id(),
     }
     for _ in range(5):
-        if _create_lock(resolved, payload):
-            break
-        state, holder, raw = _lock_holder(resolved)
-        if state == "held":
-            raise RuntimeError(_lock_conflict(resolved, holder))
-        if state == "mine" and key in _HELD_LOCKS:
-            raise RuntimeError(f"This process already holds {resolved} (nested run lock)")
-        if state in ("stale", "mine"):  # "mine" here: left by an earlier process that had our PID
-            log.warning("Removing stale MinorSafe run lock %s: %s", resolved, holder)
-            _remove_stale_lock(resolved, raw)
+        with _lock_claim_mutex(resolved):
+            if _create_lock(resolved, payload):
+                break
+            state, holder, raw = _lock_holder(resolved)
+            if state == "held":
+                raise RuntimeError(_lock_conflict(resolved, holder))
+            if state == "mine" and key in _HELD_LOCKS:
+                raise RuntimeError(f"This process already holds {resolved} (nested run lock)")
+            if state in ("stale", "mine"):  # "mine" here: left by an earlier process that had our PID
+                log.warning("Removing stale MinorSafe run lock %s: %s", resolved, holder)
+                _remove_stale_lock(resolved, raw, _claim_held=True)
     else:
         raise RuntimeError(f"Could not take {resolved}: other processes kept replacing it")
     _HELD_LOCKS.add(key)
@@ -816,11 +827,12 @@ def acquire_run_lock(lock_path: Path | None = None, phase: str = "run"):
         yield resolved
     finally:
         _HELD_LOCKS.discard(key)
-        try:
-            if json.loads(resolved.read_text(encoding="utf-8")) == payload:
-                resolved.unlink()
-        except (OSError, ValueError):
-            pass
+        with _lock_claim_mutex(resolved):
+            try:
+                if json.loads(resolved.read_text(encoding="utf-8")) == payload:
+                    resolved.unlink()
+            except (OSError, ValueError):
+                pass
 
 
 def check_credential_safety(repo_root: Path | None = None) -> dict[str, Any]:
@@ -990,20 +1002,18 @@ def run_preflight_checks(
         except Exception:
             pass
     # ``scope="data"``: a data build loads only the teacher and judge, not the profile's generators.
+    eval_judge = (hw.eval.judge_model,) if getattr(hw.eval, "judge_model", None) else ()
     profile_models = (
-        () if scope == "data" else (*hw.generators, *hw.decoder_guards, *hw.encoder_guards, *hw.encoder_mlms)
+        ()
+        if scope == "data"
+        else (*hw.generators, *hw.decoder_guards, *hw.encoder_guards, *hw.encoder_mlms, *eval_judge)
     )
-    wanted = {a for a in (*profile_models, hw.teacher, *data_aliases) if a}
+    teacher_fallback = (hw.teacher,) if (hw.teacher and not data_aliases) else ()
+    wanted = {a for a in (*profile_models, *teacher_fallback, *data_aliases) if a}
     download_gb, to_download = estimated_downloads_gb([models[a] for a in sorted(wanted) if a in models])
     volumes = disk_requirements(root, effective_min_disk_gb, download_gb)
 
-    gated_models = sorted(
-        {
-            alias
-            for alias in (*hw.generators, *hw.decoder_guards, *hw.encoder_guards)
-            if alias in models and models[alias].gated
-        }
-    )
+    gated_models = sorted({alias for alias in wanted if alias in models and models[alias].gated})
     hf_token_present = bool(os.environ.get("HF_TOKEN", "").strip())
 
     cred = check_credential_safety(root)

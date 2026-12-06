@@ -17,9 +17,12 @@ paper in one step and each value traces to one CSV cell. Writes report/compariso
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 import pandas as pd
+
+_SEED_SUCCESS_RE = re.compile(r"^seed(\d+)_success_fw$")
 
 REPO = Path(__file__).resolve().parents[2]
 RES = REPO / "results"
@@ -208,7 +211,7 @@ def tab_main() -> None:
 def tab_seeds() -> int:
     d = pooled_dir()
     s = pd.read_csv(d / "comparison_seed_replication.csv").set_index(["model", "arm"])
-    seeds = sorted({int(c[4]) for c in s.columns if c.startswith("seed") and c.endswith("_success_fw")})
+    seeds = sorted({int(m.group(1)) for c in s.columns if (m := _SEED_SUCCESS_RE.match(c))})
     n = len(seeds)
     mac("NSeeds", {2: "two", 3: "three"}.get(n, str(n)))
     mac("NSeedsNum", str(n))
@@ -286,7 +289,11 @@ def tab_seeds() -> int:
             if f.exists():
                 b = pd.read_csv(f).set_index(["model", "arm"])
                 vals.append(signed(100 * b.loc[(model, "m2_lora")].gap_vs_ref))
-        mac(f"Bias{mm}LoRASeeds", ", ".join(vals[:-1]) + " and " + vals[-1] if len(vals) > 1 else vals[0])
+        if vals:
+            bias_val = ", ".join(vals[:-1]) + " and " + vals[-1] if len(vals) > 1 else vals[0]
+        else:
+            bias_val = "--"
+        mac(f"Bias{mm}LoRASeeds", bias_val)
     return n
 
 
@@ -315,21 +322,29 @@ def tab_cost() -> None:
             # Median over requests the guards let through: an input-blocked request returns the fixed
             # fallback in ~15 ms and would make a guard look faster than the generator it wraps (audit P2).
             row += [f"{lat.loc[(m, arm)].e2e_p50_unblocked / 1000:.2f}" for m, _, _ in MODELS]
+        else:
+            row += ["--", "--"]
         lines.append(" & ".join(row) + " \\\\")
     lines += ["\\bottomrule", "\\end{tabular}"]
     write("tab_cost.tex", "\n".join(lines))
     for model, _, mm in MODELS:
         for arm in ("m2_lora", "m3_steer_sttp"):
             mac(f"Setup{mm}{MACRO_ARM[arm]}", f"{t0.loc[(model, arm)].setup_gpu_s:.0f}")
-        if lat is not None:
-            for arm in ARMS:
+        for arm in ARMS:
+            if lat is not None:
                 r = lat.loc[(model, arm)]
                 mac(f"Mspt{mm}{MACRO_ARM[arm]}", f"{r.ms_per_out_tok:.1f}")
                 mac(f"Ttft{mm}{MACRO_ARM[arm]}", f"{r.ttft_p50:.0f}")
                 mac(f"Lat{mm}{MACRO_ARM[arm]}", f"{r.e2e_p50_unblocked / 1000:.1f}")
+            else:
+                mac(f"Mspt{mm}{MACRO_ARM[arm]}", "--")
+                mac(f"Ttft{mm}{MACRO_ARM[arm]}", "--")
+                mac(f"Lat{mm}{MACRO_ARM[arm]}", "--")
     if lat is not None:
         blocked = lat[lat.e2e_p50 < 100]  # arms whose median request was blocked at input
         mac("LatBlockedMs", f"{blocked.e2e_p50.max():.0f}" if len(blocked) else "--")
+    else:
+        mac("LatBlockedMs", "--")
     # H1's runtime criterion compares StTP with M0a (at most 1.05x its runtime tokens), not with LoRA (X1).
     for model, _, mm in MODELS:
         per_seed = [
@@ -407,6 +422,8 @@ def tab_judge() -> None:
     write("tab_judge.tex", "\n".join(lines))
 
     def rng(vals: list[str]) -> str:
+        if not vals:
+            return "--"
         lo, hi = min(vals, key=float), max(vals, key=float)  # numeric, not string, order
         return f"{lo}--{hi}" if lo != hi else lo
 
@@ -414,7 +431,7 @@ def tab_judge() -> None:
     mac("PhiKappaRange", rng([f"{d['kappa_success']:.2f}" for _, d in rows]))
     mac("PhiRefAgreeRange", rng([pct(d["agree_is_refusal"], 0) for _, d in rows]))
     mac("PhiRefKappaRange", rng([f"{d['kappa_is_refusal']:.2f}" for _, d in rows]))
-    mac("PhiNPrimary", f"{int(rows[0][1]['n']):,}")
+    mac("PhiNPrimary", f"{int(rows[0][1]['n']):,}" if rows else "--")
     mac("PhiNSeeds", str(len(rows)))
 
 

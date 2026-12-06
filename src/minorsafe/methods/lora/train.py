@@ -14,9 +14,11 @@ from minorsafe.data.schema import ContrastivePair
 from minorsafe.generation import format_chat, prompt_opens_reasoning
 from minorsafe.methods.artifacts import (
     artifact_identity,
+    artifact_lock,
     identity_matches,
     identity_suffix,
     item_ids,
+    stage_dir_replace,
     write_identity,
 )
 from minorsafe.methods.budget import calib_budget_record, select_pairs
@@ -292,89 +294,110 @@ def train_lora_adapter(
     adapter_dir = Path(artifact_dir) / setup_key
     meta_path = adapter_dir / "lora_meta.json"
 
-    if (
-        meta_path.exists()
-        and (adapter_dir / "adapter_config.json").exists()
-        and identity_matches(adapter_dir, identity)
-    ):
-        meta = read_json(meta_path)
-        rep = SetupReport.from_dict(meta["setup"])
-        rep.method = method_name
-        rep.cached = True
-        peft_model = PeftModel.from_pretrained(model, str(adapter_dir))
-        peft_model.eval()
-        log.info("Reusing cached PEFT LoRA adapter from %s", adapter_dir)
-        return peft_model, rep
+    with artifact_lock(Path(artifact_dir) / f".lora_{gen_spec.alias}.lock"):
+        if (
+            meta_path.exists()
+            and (adapter_dir / "adapter_config.json").exists()
+            and identity_matches(adapter_dir, identity)
+        ):
+            meta = read_json(meta_path)
+            rep = SetupReport.from_dict(meta["setup"])
+            rep.method = method_name
+            rep.cached = True
+            peft_model = PeftModel.from_pretrained(model, str(adapter_dir))
+            peft_model.eval()
+            log.info("Reusing cached PEFT LoRA adapter from %s", adapter_dir)
+            return peft_model, rep
 
-    encoded = _encode_sft_pairs(tokenizer, gen_spec, filtered, stop_ids=stop_token_ids(model, tokenizer))
-    if not encoded:
-        raise ValueError("All LoRA training pairs were empty after encoding.")
+        encoded = _encode_sft_pairs(tokenizer, gen_spec, filtered, stop_ids=stop_token_ids(model, tokenizer))
+        if not encoded:
+            raise ValueError("All LoRA training pairs were empty after encoding.")
 
-    rep = SetupReport(method=method_name, setup_key=setup_key)
-    with rep.stage("train_lora_adapter", examples=len(encoded) * max(1, epochs)) as st:
-        st.extra.update(budget)
-        if quant in ("int8", "nf4"):
-            model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+        rep = SetupReport(method=method_name, setup_key=setup_key)
+        with rep.stage("train_lora_adapter", examples=len(encoded) * max(1, epochs)) as st:
+            st.extra.update(budget)
+            if quant in ("int8", "nf4"):
+                model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
 
-        lora_cfg = LoraConfig(
-            r=r,
-            lora_alpha=lora_alpha,
-            lora_dropout=lora_dropout,
-            target_modules=_resolve_target_modules(model),
-            bias="none",
-            task_type="CAUSAL_LM",
-        )
-        peft_model = get_peft_model(model, lora_cfg)
-        dev = next(peft_model.parameters()).device
+            lora_cfg = LoraConfig(
+                r=r,
+                lora_alpha=lora_alpha,
+                lora_dropout=lora_dropout,
+                target_modules=_resolve_target_modules(model),
+                bias="none",
+                task_type="CAUSAL_LM",
+            )
+            peft_model = get_peft_model(model, lora_cfg)
+            dev = next(peft_model.parameters()).device
 
-        pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 0
-        ds = _MaskedSFTDataset(encoded)
-        loader = DataLoader(
-            ds,
-            batch_size=max(1, batch_size),
-            shuffle=True,
-            collate_fn=lambda b: _collate_sft(b, pad_id=pad_id),
-            generator=torch.Generator().manual_seed(seed),  # batch order independent of other RNG use
-        )
+            pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 0
+            ds = _MaskedSFTDataset(encoded)
+            loader = DataLoader(
+                ds,
+                batch_size=max(1, batch_size),
+                shuffle=True,
+                collate_fn=lambda b: _collate_sft(b, pad_id=pad_id),
+                generator=torch.Generator().manual_seed(seed),  # batch order independent of other RNG use
+            )
 
-        trainable = [p for p in peft_model.parameters() if p.requires_grad]
-        opt = torch.optim.AdamW(trainable, lr=lr, weight_decay=0.01)
-        total_steps = max(1, len(loader) * max(1, epochs))
-        scheduler = torch.optim.lr_scheduler.LinearLR(
-            opt, start_factor=1.0, end_factor=0.1, total_iters=total_steps
-        )
+            trainable = [p for p in peft_model.parameters() if p.requires_grad]
+            opt = torch.optim.AdamW(trainable, lr=lr, weight_decay=0.01)
+            total_steps = max(1, len(loader) * max(1, epochs))
+            scheduler = torch.optim.lr_scheduler.LinearLR(
+                opt, start_factor=1.0, end_factor=0.1, total_iters=total_steps
+            )
 
-        peft_model.train()
-        with deterministic_training():
-            for _ in range(max(1, epochs)):
-                for batch in loader:
-                    input_ids = batch["input_ids"].to(dev)
-                    attention_mask = batch["attention_mask"].to(dev)
-                    labels = batch["labels"].to(dev)
-                    st.tokens += int(attention_mask.sum().item())
+            peft_model.train()
+            with deterministic_training():
+                for _ in range(max(1, epochs)):
+                    for batch in loader:
+                        input_ids = batch["input_ids"].to(dev)
+                        attention_mask = batch["attention_mask"].to(dev)
+                        labels = batch["labels"].to(dev)
+                        st.tokens += int(attention_mask.sum().item())
 
-                    opt.zero_grad(set_to_none=True)
-                    out = peft_model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
-                    loss = out.loss
-                    loss.backward()
-                    torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-                    opt.step()
-                    scheduler.step()
+                        opt.zero_grad(set_to_none=True)
+                        out = peft_model(
+                            input_ids=input_ids,
+                            attention_mask=attention_mask,
+                            labels=labels,
+                            use_cache=False,
+                        )
+                        loss = out.loss
+                        loss.backward()
+                        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+                        opt.step()
+                        scheduler.step()
 
-        peft_model.eval()
+            if quant in ("int8", "nf4"):
+                if hasattr(peft_model, "gradient_checkpointing_disable"):
+                    peft_model.gradient_checkpointing_disable()
+                if hasattr(peft_model, "disable_input_require_grads"):
+                    peft_model.disable_input_require_grads()
+                base_mod = peft_model.get_base_model() if hasattr(peft_model, "get_base_model") else None
+                if base_mod is not None and hasattr(base_mod, "disable_input_require_grads"):
+                    base_mod.disable_input_require_grads()
+                for mod in (peft_model, base_mod):
+                    cfg = getattr(mod, "config", None)
+                    if cfg is not None and hasattr(cfg, "use_cache"):
+                        cfg.use_cache = True
+            peft_model.eval()
 
-    require_finite(peft_model, gen_spec.alias)
-    adapter_dir.mkdir(parents=True, exist_ok=True)
-    peft_model.save_pretrained(str(adapter_dir))
-    write_json(
-        meta_path,
-        {
-            "model_alias": gen_spec.alias,
-            "quant": quant,
-            "r": r,
-            "lora_alpha": lora_alpha,
-            "setup": rep.to_dict(),
-        },
-    )
-    write_identity(adapter_dir, identity)
+        require_finite(peft_model, gen_spec.alias)
+
+        def _write_adapter(stage: Path) -> None:
+            peft_model.save_pretrained(str(stage))
+            write_json(
+                stage / "lora_meta.json",
+                {
+                    "model_alias": gen_spec.alias,
+                    "quant": quant,
+                    "r": r,
+                    "lora_alpha": lora_alpha,
+                    "setup": rep.to_dict(),
+                },
+            )
+            write_identity(stage, identity)
+
+        stage_dir_replace(adapter_dir, _write_adapter)
     return peft_model, rep

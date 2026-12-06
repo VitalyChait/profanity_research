@@ -642,7 +642,7 @@ which requests the guard blocks differs between runs.
 \label{app:ext}
 
 Three further arms ran as a separate inventory on the same 300 prompts with their own M0a and M0b: SwFC (uniform
-steering along a CAA direction \citep{rimsky2024caa}), StMP (projection-gated steering with a mean target) and Enc+MLM
+steering along a CAA direction \citep{rimsky2024caa}), StMP (projection-gated steering with a mirrored projection target $2(m_\ell - \rho)$) and Enc+MLM
 (the encoder guard on the output, with masked-LM substitution of flagged spans). The extension's M0a and M0b answers
 matched the main study's exactly, in text, judge scores and success, on both backbones. All three arms track their raw
 generator, as StTP does (Table~\ref{tab:ext}). When the guard misfires on a benign answer, MLM substitution damages

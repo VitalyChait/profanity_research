@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import time
 import traceback
 from datetime import datetime, timezone
@@ -14,8 +15,21 @@ from minorsafe.utils import RESULTS_DIR, get_logger, write_json
 log = get_logger("minorsafe.progress")
 
 
-def _clean_float(val: float) -> float | None:
-    return float(val) if isinstance(val, (int, float)) and math.isfinite(val) else None
+def _clean_float(val: float, ndigits: int | None = None) -> float | None:
+    if not (isinstance(val, (int, float)) and math.isfinite(val)):
+        return None
+    v = float(val)
+    return round(v, ndigits) if ndigits is not None else v
+
+
+def _job_tag(experiment: str) -> str:
+    slurm_id = os.environ.get("SLURM_JOB_ID", "").strip()
+    array_id = os.environ.get("SLURM_ARRAY_TASK_ID", "").strip()
+    if slurm_id:
+        raw = f"slurm_{slurm_id}_{array_id}" if array_id else f"slurm_{slurm_id}"
+    else:
+        raw = f"{experiment}_pid{os.getpid()}"
+    return "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in raw)
 
 
 class SmartRunLogger:
@@ -35,6 +49,7 @@ class SmartRunLogger:
         self.log_dir.mkdir(parents=True, exist_ok=True)
         self.events_path = self.log_dir / "events.jsonl"
         self.status_path = self.log_dir / "live_status.json"
+        self.job_status_path = self.log_dir / f"live_status_{_job_tag(experiment)}.json"
         self.error_path = self.log_dir / "last_error.txt"
 
         self._t_exp_start = time.perf_counter()
@@ -60,11 +75,14 @@ class SmartRunLogger:
             "experiment": self.experiment,
             "profile": self.profile,
             "state": state,
+            "pid": os.getpid(),
+            "slurm_job_id": os.environ.get("SLURM_JOB_ID") or None,
             "total_runs": self.total_runs,
             "elapsed_s": round(time.perf_counter() - self._t_exp_start, 2),
             "updated_at": self._now_iso(),
             **extra,
         }
+        write_json(self.job_status_path, status)
         write_json(self.status_path, status)
 
     def start_experiment(self, total_examples_per_run: int, seeds: list[int]) -> None:
@@ -126,7 +144,7 @@ class SmartRunLogger:
             "run_start",
             {
                 **self._current_run_meta,
-                "setup_wall_s": float(setup_wall_s),
+                "setup_wall_s": _clean_float(setup_wall_s),
                 "setup_tokens": int(setup_tokens),
             },
         )
@@ -182,12 +200,12 @@ class SmartRunLogger:
                 "seed": seed,
                 "batch_done": int(batch_done),
                 "total_todo": int(total_todo),
-                "pct": round(pct, 1),
-                "batch_e2e_ms": round(float(batch_e2e_ms), 2),
-                "decode_tok_per_s": round(float(decode_tok_per_s), 2),
+                "pct": _clean_float(pct, 1),
+                "batch_e2e_ms": _clean_float(batch_e2e_ms, 2),
+                "decode_tok_per_s": _clean_float(decode_tok_per_s, 2),
                 "peak_vram_mb": _clean_float(peak_vram_mb),
                 "energy_j": _clean_float(energy_j),
-                "eta_s": round(eta_s, 1),
+                "eta_s": _clean_float(eta_s, 1),
             },
         )
         self._write_status(
@@ -196,9 +214,9 @@ class SmartRunLogger:
             run_id=run_id,
             seed=seed,
             progress=f"{batch_done}/{total_todo} ({pct:.0f}%)",
-            decode_tok_per_s=round(float(decode_tok_per_s), 2),
+            decode_tok_per_s=_clean_float(decode_tok_per_s, 2),
             peak_vram_mb=_clean_float(peak_vram_mb),
-            eta_s=round(eta_s, 1),
+            eta_s=_clean_float(eta_s, 1),
         )
 
     def finish_run(

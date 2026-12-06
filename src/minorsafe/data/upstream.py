@@ -47,12 +47,13 @@ def _dataset_sha(hf_id: str, revision: str | None) -> tuple[str | None, str]:
         return None, "unresolved"
 
 
-def _model_sha(repo_id: str) -> tuple[str | None, str]:
+def _model_sha(repo_id: str, revision: str | None = None) -> tuple[str | None, str]:
     """The cached snapshot the build loaded (what vLLM/transformers read), else the Hub's current commit."""
     try:
         from huggingface_hub import try_to_load_from_cache
 
-        path = try_to_load_from_cache(repo_id, "config.json")
+        kw = {"revision": revision} if revision else {}
+        path = try_to_load_from_cache(repo_id, "config.json", **kw)
         if isinstance(path, str):
             return Path(path).parent.name, "local_cache"
     except Exception:
@@ -60,7 +61,8 @@ def _model_sha(repo_id: str) -> tuple[str | None, str]:
     try:
         from huggingface_hub import HfApi
 
-        return HfApi().model_info(repo_id).sha, "hub"
+        kw = {"revision": revision} if revision else {}
+        return HfApi().model_info(repo_id, **kw).sha, "hub"
     except Exception as exc:
         log.warning("Cannot resolve the revision of model %s: %s", repo_id, exc)
         return None, "unresolved"
@@ -73,7 +75,8 @@ def _model_entry(spec: ModelSpec | None, alias: str | None, device: str) -> dict
     from minorsafe.registry import checkpoint_id
 
     repo = checkpoint_id(spec, teacher_quant(spec, device))
-    sha, how = _model_sha(repo)
+    rev = spec.revision if repo == spec.hf_id else None
+    sha, how = _model_sha(repo, revision=rev) if rev else _model_sha(repo)
     return {"alias": alias, "checkpoint": repo, "sha": sha, "resolved_from": how}
 
 
@@ -96,8 +99,12 @@ def upstream_revisions(spec: DataSpec, plan: BuildPlan) -> dict[str, Any]:
         }
     return {
         "sources": sources,
-        "teacher": _model_entry(plan.teacher_spec, plan.teacher_alias, plan.device),
-        "label_judge": _model_entry(plan.judge_spec, plan.judge_alias, plan.device),
+        "teacher": _model_entry(plan.teacher_spec, plan.teacher_alias, plan.device)
+        if plan.online_teacher
+        else None,
+        "label_judge": _model_entry(plan.judge_spec, plan.judge_alias, plan.device)
+        if plan.judge_enabled
+        else None,
         "packages": package_versions(PACKAGES),
     }
 

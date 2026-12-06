@@ -24,5 +24,6 @@ IDX="${SLURM_ARRAY_TASK_ID:-0}"
 EXP="${EXPERIMENTS[${IDX}]}"
 
 echo "[slurm] Running experiment=${EXP} with profile=${PROFILE} on $(hostname)"
+mkdir -p results/logs
 bash scripts/run_phase.sh "${EXP}" "${PROFILE}"
 

@@ -70,12 +70,13 @@ def _df_to_latex(df: pd.DataFrame, caption: str, label: str) -> str:
 
 
 def experiment_slice(df: pd.DataFrame, *exps: str) -> pd.DataFrame:
-    """Select target experiment(s) when present; fall back only for standalone synthetic/pilot frames (V4)."""
+    """Select the first matching target experiment in priority order; fall back only for synthetic/pilot frames (V4)."""
     if df.empty or "experiment" not in df.columns:
         return df
-    matched = df[df["experiment"].isin(exps)]
-    if not matched.empty:
-        return matched
+    for exp in exps:
+        matched = df[df["experiment"] == exp]
+        if not matched.empty:
+            return matched
     present = {str(x) for x in df["experiment"].dropna().unique()}
     if present <= {"smoke", "pilot", "unknown"}:
         return df

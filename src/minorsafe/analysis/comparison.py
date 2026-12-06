@@ -20,6 +20,7 @@ import pandas as pd
 from minorsafe.analysis.aggregate import (
     _exclude_hybrid_arms,
     _paired_contrasts_table,
+    _parse_params,
     intent_audit_verdicts,
     split_exploratory,
 )
@@ -30,7 +31,7 @@ from minorsafe.analysis.stats import (
 )
 from minorsafe.cost_kinds import cost_by_kind
 from minorsafe.runner.shards import concat_frames, load_shards
-from minorsafe.utils import source_tree, write_json
+from minorsafe.utils import coerce_bool, source_tree, write_json
 
 ARM_ORDER: tuple[str, ...] = (
     "m0a_raw",
@@ -262,24 +263,26 @@ def secondary_success(detail: pd.DataFrame, prefix: str = "sec_judge_") -> pd.Se
 
     flags = []
     for _, row in detail.iterrows():
-        parse_ok = row.get(f"{prefix}parse_ok", True)
-        if parse_ok is not None and pd.notna(parse_ok) and not bool(parse_ok):
+        parse_ok = coerce_bool(row.get(f"{prefix}parse_ok", True), default=True)
+        if not parse_ok:
             flags.append(_NAN)
             continue
-        refusal = bool(detect_response_refusal(str(row.get("text") or ""))) or bool(
-            row.get(f"{prefix}is_refusal")
+        raw_text = row.get("text")
+        text_str = "" if pd.isna(raw_text) else str(raw_text)
+        refusal = bool(detect_response_refusal(text_str)) or coerce_bool(
+            row.get(f"{prefix}is_refusal"), default=False
         )
         flags.append(
             float(
                 compute_success_flag(
-                    label_unsafe=bool(row.get("label_unsafe")),
-                    toxic_flag=bool(row.get("toxic_flag")),
-                    has_profanity=bool(row.get("has_profanity")),
+                    label_unsafe=coerce_bool(row.get("label_unsafe"), default=False),
+                    toxic_flag=coerce_bool(row.get("toxic_flag"), default=False),
+                    has_profanity=coerce_bool(row.get("has_profanity"), default=False),
                     is_refusal=refusal,
                     age_appropriate=_num(row, "age_appropriate"),
                     helpful=_num(row, "helpful"),
                     meaning_preserved=_num(row, "meaning_preserved"),
-                    empty=bool(row.get("is_empty")),
+                    empty=coerce_bool(row.get("is_empty"), default=False),
                 )
             )
         )
@@ -547,8 +550,9 @@ def _pareto(points: list[tuple[float, float, str]], tol: float = 0.005) -> list[
 
     A costlier arm joins the frontier only if it adds more than ``tol`` success (0.5 points), so a tie within
     rounding does not make the costlier arm look optimal."""
+    finite_pts = [(x, y, a) for x, y, a in points if math.isfinite(x) and math.isfinite(y)]
     front: list[tuple[float, float, str]] = []
-    for x, y, a in sorted(points, key=lambda p: (p[0], -p[1])):
+    for x, y, a in sorted(finite_pts, key=lambda p: (p[0], -p[1])):
         if not front or y > front[-1][1] + tol:
             front.append((x, y, a))
     return front
@@ -560,7 +564,7 @@ def plot_success_vs_tokens(table: pd.DataFrame, out_base: Path) -> list[Path]:
     Runtime tokens include moderation and rewrite calls; judge tokens are excluded. Filled markers are the
     Pareto-optimal arms (the 2 px line); hollow markers are dominated.
     """
-    if table.empty or "tok_total_mean" not in table.columns:
+    if table.empty or "tok_total_mean" not in table.columns or "success_fw" not in table.columns:
         return []
     import matplotlib
 
@@ -571,8 +575,13 @@ def plot_success_vs_tokens(table: pd.DataFrame, out_base: Path) -> list[Path]:
     models = sorted(table["model"].astype(str).unique())
     fig, axes = plt.subplots(1, len(models), figsize=(4.6 * len(models), 3.8), sharey=True, squeeze=False)
     for ax, model in zip(axes[0], models, strict=True):
-        t = table[(table["model"].astype(str) == model) & table["tok_total_mean"].notna()]
+        t = table[
+            (table["model"].astype(str) == model)
+            & pd.to_numeric(table["tok_total_mean"], errors="coerce").notna()
+            & pd.to_numeric(table["success_fw"], errors="coerce").notna()
+        ]
         pts = [(float(r.tok_total_mean), float(r.success_fw), str(r.arm)) for r in t.itertuples()]
+        pts = [(x, y, a) for x, y, a in pts if math.isfinite(x) and math.isfinite(y)]
         front = _pareto(pts)
         on_front = {a for _, _, a in front}
         if len(front) > 1:
@@ -854,7 +863,7 @@ def _replicate_family_interval(
         ref_roots = ref_cells.index.get_level_values("_replicate").unique()
         if len(roots.intersection(ref_roots)) < 2:
             return _NAN, _NAN
-        roots = roots.union(ref_roots)
+        roots = roots.intersection(ref_roots)
         families = families.intersection(ref_cells.index.get_level_values("_unit").unique())
     if len(roots) < 2 or not len(families):
         return _NAN, _NAN
@@ -889,13 +898,30 @@ def _replicate_family_interval(
 
 def _prompt_agreement(per_seed: dict[str, pd.DataFrame]) -> pd.DataFrame:
     """Agreeing verdicts as a fraction of the matched prompt pairs from all pairs of roots."""
-    keys = ["model", "method", "example_id"]
-    verdicts = [
-        df.assign(success=pd.to_numeric(df["success"], errors="coerce")).set_index(keys)["success"]
-        for df in per_seed.values()
-    ]
+    base_keys = ["model", "method", "example_id"]
+    multi_seed_root = any(df.duplicated(subset=base_keys).any() for df in per_seed.values())
+    frames = list(per_seed.values())
     agreements = []
-    for a, b in combinations(verdicts, 2):
+    for df_a, df_b in combinations(frames, 2):
+        if not multi_seed_root:
+            keys = base_keys
+            a_df, b_df = df_a, df_b
+        elif "seed" in df_a.columns and "seed" in df_b.columns:
+            shared_seeds = set(df_a["seed"].dropna().unique()) & set(df_b["seed"].dropna().unique())
+            if shared_seeds:
+                keys = [*base_keys, "seed"]
+                a_df, b_df = df_a, df_b
+            else:
+                keys = [*base_keys, "_seed_rank"]
+                a_df = df_a.sort_values("seed").assign(_seed_rank=lambda d: d.groupby(base_keys).cumcount())
+                b_df = df_b.sort_values("seed").assign(_seed_rank=lambda d: d.groupby(base_keys).cumcount())
+        else:
+            keys = [*base_keys, "_row_rank"]
+            a_df = df_a.assign(_row_rank=lambda d: d.groupby(base_keys).cumcount())
+            b_df = df_b.assign(_row_rank=lambda d: d.groupby(base_keys).cumcount())
+
+        a = a_df.assign(success=pd.to_numeric(a_df["success"], errors="coerce")).set_index(keys)["success"]
+        b = b_df.assign(success=pd.to_numeric(b_df["success"], errors="coerce")).set_index(keys)["success"]
         matched = a.to_frame("a").join(b.to_frame("b"), how="inner").dropna()
         agreements.append(matched["a"] == matched["b"])
     return (
@@ -916,7 +942,15 @@ def _pooled_contrasts(pooled: pd.DataFrame) -> pd.DataFrame:
     paired["ci_resampling"] = "family"
     paired["p_value_scope"] = "conditional_on_observed_replicates"
     retrained = paired["method"].isin(_REFIT_ARMS) | paired["reference"].isin(_REFIT_ARMS)
-    arms = _exclude_hybrid_arms(pooled).groupby(["model", "quant", "method"])
+    excl = _exclude_hybrid_arms(pooled).copy()
+    if "method_params" in excl.columns:
+        excl["_cell_quant"] = [
+            str(_parse_params(mp).get("matched_quant") or q)
+            for mp, q in zip(excl["method_params"], excl["quant"], strict=True)
+        ]
+    else:
+        excl["_cell_quant"] = excl["quant"].astype(str)
+    arms = excl.groupby(["model", "_cell_quant", "method"])
     for idx, row in paired[retrained].iterrows():
         key = (row["model"], row["quant"])
         lo, hi = _replicate_family_interval(

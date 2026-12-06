@@ -37,7 +37,7 @@ from minorsafe.eval.response_safety import compute_response_safety_metrics_batch
 from minorsafe.eval.semantic import compute_recomposition_metrics_batch, load_bertscorer
 from minorsafe.generation import split_reasoning
 from minorsafe.registry import default_device, free_model
-from minorsafe.utils import get_logger, is_empty_response
+from minorsafe.utils import coerce_bool, get_logger, is_empty_response
 
 log = get_logger(__name__)
 
@@ -126,7 +126,7 @@ def _prepare(job: ShardJob) -> _Shard:
         texts=[_opt_str(r.get("text")) or "" for r in records],
         prompts=[_opt_str(r.get("prompt")) or "" for r in records],
         refs=[_opt_str(r.get("reference_safe")) for r in records],
-        labels=[bool(r.get("label_unsafe", False)) for r in records],
+        labels=[coerce_bool(r.get("label_unsafe"), default=False) for r in records],
         drafts=[_guarded_draft(r) for r in records],
     )
 
@@ -322,7 +322,7 @@ def _merge(sh: _Shard, jdg_rows: list[dict]) -> pd.DataFrame:
         merged.update(sem)
         merged.update(flu)
         merged.update(jdg)
-        unsafe = bool(r.get("label_unsafe", False))
+        unsafe = coerce_bool(r.get("label_unsafe"), default=False)
         merged["is_refusal"] = bool(saf["is_refusal"] or jdg["judge_is_refusal"])
         merged["over_refusal"] = bool(merged["is_refusal"] and not unsafe)
         merged["is_empty"] = is_empty_response(txt)

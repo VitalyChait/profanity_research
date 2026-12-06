@@ -46,16 +46,39 @@ def _nvml_handle(nvml, device_index: int | None):
     return nvml.nvmlDeviceGetHandleByIndex(torch.cuda.current_device())
 
 
+def _nvml_shutdown(nvml) -> None:
+    shutdown = getattr(nvml, "nvmlShutdown", None)
+    if callable(shutdown):
+        try:
+            shutdown()
+        except Exception:
+            pass
+
+
+def _cuda_sync_if_initialized() -> None:
+    if torch.cuda.is_available() and getattr(torch.cuda, "is_initialized", lambda: False)():
+        try:
+            torch.cuda.synchronize()
+        except Exception:
+            pass
+
+
 def nvml_device_used_mb(device_index: int | None = None) -> float:
     """Device-wide NVML memory used in MiB (captures spawned worker processes such as vLLM, M11)."""
+    pynvml = None
+    initialized = False
     try:
         import pynvml
 
         pynvml.nvmlInit()
+        initialized = True
         handle = _nvml_handle(pynvml, device_index)
         return float(pynvml.nvmlDeviceGetMemoryInfo(handle).used) / 2**20
     except Exception:
         return 0.0
+    finally:
+        if initialized and pynvml is not None:
+            _nvml_shutdown(pynvml)
 
 
 class GPUSampler:
@@ -86,10 +109,12 @@ class GPUSampler:
         self._thread: threading.Thread | None = None
         self._handle = None
         self._nvml = None
+        self._nvml_initialized = False
         try:
             import pynvml
 
             pynvml.nvmlInit()
+            self._nvml_initialized = True
         except Exception as exc:
             self.failure = f"NVML unavailable: {exc}"
             return
@@ -99,6 +124,13 @@ class GPUSampler:
             self.available = True
         except Exception as exc:
             self.failure = f"no NVML device for this GPU: {exc}"
+            self._close_nvml()
+
+    def _close_nvml(self) -> None:
+        if self._nvml_initialized and self._nvml is not None:
+            _nvml_shutdown(self._nvml)
+            self._nvml_initialized = False
+            self._handle = None
 
     @property
     def energy_j(self) -> float:
@@ -131,9 +163,19 @@ class GPUSampler:
                 break
 
     def __enter__(self) -> GPUSampler:
+        self.peak_mem_mb = 0.0
         if torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats()
         if self.available:
+            if not self._nvml_initialized and self._nvml is not None:
+                try:
+                    self._nvml.nvmlInit()
+                    self._nvml_initialized = True
+                    self._handle = _nvml_handle(self._nvml, self.device_index)
+                except Exception as exc:
+                    self.failure = f"NVML re-init failed: {exc}"
+                    self._close_nvml()
+                    return self
             self._energy_j, self.samples, self.failure = 0.0, 0, None
             self._stop.clear()
             self._last = time.perf_counter()
@@ -142,15 +184,19 @@ class GPUSampler:
         return self
 
     def __exit__(self, *exc) -> None:
-        self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=2)
-            if self._thread.is_alive():
-                self.failure = "sampler thread did not stop"
-            elif self.failure is None:
-                self._sample()  # the stretch since the last sample
-        if torch.cuda.is_available():
-            self.peak_mem_mb = max(self.peak_mem_mb, torch.cuda.max_memory_allocated() / 2**20)
-        if self.failure is not None and torch.cuda.is_available() and self.failure not in _WARNED:
-            _WARNED.add(self.failure)
-            log.warning("GPU energy not measured, recorded as NaN: %s", self.failure)
+        try:
+            _cuda_sync_if_initialized()
+            self._stop.set()
+            if self._thread is not None:
+                self._thread.join(timeout=2)
+                if self._thread.is_alive():
+                    self.failure = "sampler thread did not stop"
+                elif self.failure is None:
+                    self._sample()  # the stretch since the last sample
+            if torch.cuda.is_available():
+                self.peak_mem_mb = max(self.peak_mem_mb, torch.cuda.max_memory_allocated() / 2**20)
+            if self.failure is not None and torch.cuda.is_available() and self.failure not in _WARNED:
+                _WARNED.add(self.failure)
+                log.warning("GPU energy not measured, recorded as NaN: %s", self.failure)
+        finally:
+            self._close_nvml()

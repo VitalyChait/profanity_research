@@ -42,17 +42,32 @@ def collect_profile_models(profile_name: str) -> list[tuple[str, str, bool]]:
     if hw.eval.judge_model and hw.eval.judge_model in models and hw.eval.judge_model not in aliases:
         aliases.append(hw.eval.judge_model)
 
-    out = []
+    out: list[tuple[str, str, bool]] = []
+    seen: set[str] = set()
+    allowed_quants = set(getattr(hw, "allowed_quants", ()) or ())
     for a in aliases:
         m = models[a]
-        out.append((a, m.hf_id, m.gated))
+        if m.hf_id not in seen:
+            out.append((a, m.hf_id, m.gated))
+            seen.add(m.hf_id)
+        for q, q_id in sorted(m.quant_ids.items()):
+            if q in allowed_quants and q_id and q_id not in seen:
+                out.append((f"{a}.{q}", q_id, m.gated))
+                seen.add(q_id)
     # O6: evaluator checkpoints referenced by Hub ID rather than registry alias (BERTScore, reference-LM PPL).
-    seen = {hf for _, hf, _ in out}
     for key in ("bertscore_model", "ppl_model"):
         hf_id = getattr(hw.eval, key, None)
         if hf_id and hf_id not in seen and profile_name != "cpu_debug":
             out.append((f"eval.{key}", hf_id, False))
             seen.add(hf_id)
+    return out
+
+
+def collect_profile_model_specs(profile_name: str) -> dict[str, tuple[str | None, bool]]:
+    """Return ``{hf_id: (revision, trust_remote_code)}`` for base ModelSpec checkpoints."""
+    out: dict[str, tuple[str | None, bool]] = {}
+    for m in load_models().values():
+        out[m.hf_id] = (m.revision, m.trust_remote_code)
     return out
 
 
@@ -168,7 +183,11 @@ def _load_config_and_tokenizer(
 
 
 def download_models(
-    entries: list[tuple[str, str, bool]], cache_dir: str | None = None, verify: bool = False
+    entries: list[tuple[str, str, bool]],
+    cache_dir: str | None = None,
+    verify: bool = False,
+    *,
+    specs: dict[str, tuple[str | None, bool]] | None = None,
 ) -> int:
     """Download each repo's runtime files into ``cache_dir`` (None = the runtime hub cache)."""
     from huggingface_hub import HfApi, snapshot_download
@@ -176,33 +195,46 @@ def download_models(
     api = HfApi(token=os.environ.get("HF_TOKEN") or None)
     failures = 0
     for alias, hf_id, gated in entries:
+        revision, trust_remote_code = (specs or {}).get(hf_id, (None, False))
         if gated and not os.environ.get("HF_TOKEN"):
             print(f"WARNING: {alias} ({hf_id}) is gated and HF_TOKEN is not set.", file=sys.stderr)
-        repo_files = api.list_repo_files(hf_id)
-        weights = weight_files(repo_files)
-        if not weights:
-            print(
-                f"WARNING: {alias} ({hf_id}): no root-level weights recognised; downloading all "
-                f"{'/'.join(FALLBACK_WEIGHT_PATTERNS)} files.",
-                file=sys.stderr,
-            )
-        print(f"Downloading {alias} -> {hf_id} ({len(weights)} weight file(s)) ...")
-        local = Path(
-            snapshot_download(
-                repo_id=hf_id,
-                cache_dir=cache_dir,
-                allow_patterns=download_patterns(repo_files),
-                ignore_patterns=list(IGNORE_PATTERNS),
-            )
-        )
-        if verify:
-            missing = [w for w in weights if not (local / w).exists()]
-            if missing:
-                print(f"[FAIL] {alias} ({hf_id}): missing weight files {missing}", file=sys.stderr)
-                failures += 1
-                continue
-            _load_config_and_tokenizer(hf_id, cache_dir)
-            print(f"Verified {alias} ({hf_id}) in {local}")
+        try:
+            list_kw = {"revision": revision} if revision else {}
+            repo_files = api.list_repo_files(hf_id, **list_kw)
+            weights = weight_files(repo_files)
+            if not weights:
+                print(
+                    f"WARNING: {alias} ({hf_id}): no root-level weights recognised; downloading all "
+                    f"{'/'.join(FALLBACK_WEIGHT_PATTERNS)} files.",
+                    file=sys.stderr,
+                )
+            rev_note = f" @ {revision[:12]}" if revision else ""
+            print(f"Downloading {alias} -> {hf_id}{rev_note} ({len(weights)} weight file(s)) ...")
+            snap_kw: dict = {
+                "repo_id": hf_id,
+                "cache_dir": cache_dir,
+                "allow_patterns": download_patterns(repo_files),
+                "ignore_patterns": list(IGNORE_PATTERNS),
+            }
+            if revision:
+                snap_kw["revision"] = revision
+            local = Path(snapshot_download(**snap_kw))
+            if verify:
+                missing = [w for w in weights if not (local / w).exists()]
+                if missing:
+                    print(f"[FAIL] {alias} ({hf_id}): missing weight files {missing}", file=sys.stderr)
+                    failures += 1
+                    continue
+                if trust_remote_code or revision:
+                    _load_config_and_tokenizer(
+                        hf_id, cache_dir, trust_remote_code=trust_remote_code, revision=revision
+                    )
+                else:
+                    _load_config_and_tokenizer(hf_id, cache_dir)
+                print(f"Verified {alias} ({hf_id}) in {local}")
+        except Exception as exc:
+            print(f"[FAIL] {alias} ({hf_id}): {type(exc).__name__}: {exc}", file=sys.stderr)
+            failures += 1
     return 1 if failures else 0
 
 
@@ -240,19 +272,23 @@ def main() -> int:
 
     profile = resolve_profile_name(args.profile)
     entries = collect_profile_models(profile)
+    model_specs = collect_profile_model_specs(profile)
     datasets = collect_profile_datasets(profile)
     if args.only:
         wanted = {a.strip() for a in args.only.split(",") if a.strip()}
-        unknown = wanted - {alias for alias, _, _ in entries}
+        known = {alias for alias, _, _ in entries} | {alias.split(".")[0] for alias, _, _ in entries}
+        unknown = wanted - known
         if unknown:
             print(f"--only names models outside profile '{profile}': {sorted(unknown)}", file=sys.stderr)
             return 2
-        entries = [e for e in entries if e[0] in wanted]
+        entries = [e for e in entries if e[0] in wanted or e[0].split(".")[0] in wanted]
         datasets = []
     print(f"Profile '{profile}' requires {len(entries)} model(s):")
     for alias, hf_id, gated in entries:
         gate_tag = " [GATED]" if gated else ""
-        print(f"  - {alias}: {hf_id}{gate_tag}")
+        rev = model_specs.get(hf_id, (None, False))[0]
+        rev_tag = f" @ {rev[:12]}" if rev else ""
+        print(f"  - {alias}: {hf_id}{rev_tag}{gate_tag}")
     if datasets:
         print(f"and {len(datasets)} dataset(s) (corpus sources: gate check only):")
         for name, ds_id, rev in datasets:
@@ -272,7 +308,7 @@ def main() -> int:
         if not gated_entries:
             print(f"Profile '{profile}' has no gated models.")
             return 0
-        failures: list[tuple[str, str, str]] = []
+        failures: list[tuple[str, str, str, str]] = []
         for alias, hf_id, repo_type in gated_entries:
             try:
                 api.auth_check(repo_id=hf_id, repo_type=repo_type, token=token)
@@ -280,16 +316,15 @@ def main() -> int:
             except Exception as exc:
                 msg = f"{type(exc).__name__}: {exc}".splitlines()[0]
                 print(f"[FAIL] Gate check: {alias} ({hf_id}) -> {msg}", file=sys.stderr)
-                failures.append((alias, hf_id, msg))
+                failures.append((alias, hf_id, repo_type, msg))
         if failures:
             print(
                 "\nAction required: accept the license terms on HuggingFace and ensure HF_TOKEN is set for:",
                 file=sys.stderr,
             )
-            for alias, hf_id, _ in failures:
-                print(
-                    f"  - {alias}: https://huggingface.co/{hf_id}", file=sys.stderr
-                )  # datasets: /datasets/<id>
+            for alias, hf_id, repo_type, _ in failures:
+                prefix = "datasets/" if repo_type == "dataset" else ""
+                print(f"  - {alias}: https://huggingface.co/{prefix}{hf_id}", file=sys.stderr)
             return 1
         print(f"All {len(gated_entries)} gated model(s) and dataset(s) authorized for profile '{profile}'.")
         return 0
@@ -312,7 +347,7 @@ def main() -> int:
             file=sys.stderr,
         )
 
-    status = download_models(entries, cache_dir=args.cache_dir, verify=args.verify)
+    status = download_models(entries, cache_dir=args.cache_dir, verify=args.verify, specs=model_specs)
     status |= download_datasets(datasets, cache_dir=args.cache_dir)
     status |= prefetch_detoxify(profile) if profile != "cpu_debug" else 0
     return status

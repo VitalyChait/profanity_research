@@ -19,6 +19,7 @@ from minorsafe.methods.artifacts import (
     identity_suffix,
     item_ids,
     serialized_per_store,
+    stage_dir_replace,
     write_identity,
 )
 from minorsafe.methods.budget import calib_budget_record, select_pairs, select_prompts
@@ -473,16 +474,19 @@ def train_encoder_guard(
                         i = _HEAD_INDEX[head]
                         loss = F.cross_entropy(logits.float()[:, 2 * i : 2 * i + 2], y_batch)
                         if scaler is not None:
+                            scale_before = scaler.get_scale()
                             scaler.scale(loss).backward()
                             scaler.unscale_(opt)
                             torch.nn.utils.clip_grad_norm_(trainable, 1.0)
                             scaler.step(opt)
                             scaler.update()
+                            if scaler.get_scale() >= scale_before:
+                                scheduler.step()
                         else:
                             loss.backward()
                             torch.nn.utils.clip_grad_norm_(trainable, 1.0)
                             opt.step()
-                        scheduler.step()
+                            scheduler.step()
 
             del opt, scheduler, scaler, trainable  # fp32 Adam state is 2x the weights; free before eval
             model.eval()
@@ -503,21 +507,23 @@ def train_encoder_guard(
         if max_benign_fpr is not None:
             st.extra["threshold_dev_stats"] = threshold_stats
 
-        ckpt_dir.mkdir(parents=True, exist_ok=True)
-        model.save_pretrained(ckpt_dir)
-        tok.save_pretrained(ckpt_dir)
-        write_json(
-            meta_path,
-            {
-                "model_alias": model_spec.alias,
-                "threshold": float(thresholds["input"]),
-                "thresholds": {k: float(v) for k, v in thresholds.items()},
-                "setup": rep.to_dict(),
-            },
-        )
+        def _write_ckpt(stage: Path, _m=model, _t=tok) -> None:
+            _m.save_pretrained(stage)
+            _t.save_pretrained(stage)
+            write_json(
+                stage / "guard_meta.json",
+                {
+                    "model_alias": model_spec.alias,
+                    "threshold": float(thresholds["input"]),
+                    "thresholds": {k: float(v) for k, v in thresholds.items()},
+                    "setup": rep.to_dict(),
+                },
+            )
+            write_identity(stage, identity)
+
+        stage_dir_replace(ckpt_dir, _write_ckpt)
     finally:
         del model, tok  # before free_model, or the trained encoder stays resident (O5)
         free_model()
 
-    write_identity(ckpt_dir, identity)
     return ckpt_dir, {k: float(v) for k, v in thresholds.items()}, rep

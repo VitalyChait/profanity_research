@@ -37,10 +37,11 @@ if [ -n "${DRIVER_CUDA_MAJOR}" ] && [ "${DRIVER_CUDA_MAJOR}" -lt 13 ] 2>/dev/nul
     if uv pip install --help 2>/dev/null | grep -q -- '--torch-backend'; then
         TORCH_IDX_ARGS=(--torch-backend=cu128)
     fi
-    uv pip install --python .venv/bin/python "${TORCH_IDX_ARGS[@]}" --reinstall-package minorsafe -e ".[gpu,vllm,dev]" "vllm==0.19.0" "torch==2.10.0"
+    uv pip install --python .venv/bin/python "${TORCH_IDX_ARGS[@]}" --reinstall-package minorsafe -e ".[gpu,vllm,dev]" "vllm==0.19.0" "torch==2.10.0" "transformers>=4.56"
+    .venv/bin/python -c "import transformers; from packaging.version import Version; assert Version(transformers.__version__) >= Version('4.56'), transformers.__version__"
 else
     # --reinstall-package minorsafe guarantees the local wheel includes all subpackages (e.g. minorsafe.data).
-    uv sync --python 3.11 --reinstall-package minorsafe --extra gpu --extra vllm --extra dev
+    uv sync --frozen --python 3.11 --reinstall-package minorsafe --extra gpu --extra vllm --extra dev
 fi
 uv cache clean || true
 

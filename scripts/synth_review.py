@@ -25,6 +25,10 @@ def _cell(text) -> str:
     return str(text if text is not None else "").replace("|", "\\|").replace("\n", " ")
 
 
+def _meta(obj) -> dict:
+    return obj.meta or {}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--per-cell", type=int, default=3, help="Samples per usage mode / concept.")
@@ -41,15 +45,15 @@ def main() -> int:
         out.append("No pseudo-profanity rows.")
     else:
         splits = Counter(e.split for e in pseudo)
-        cells = Counter((e.meta.get("usage_mode"), e.meta.get("format")) for e in pseudo)
-        sources = Counter(e.meta.get("label_source") for e in pseudo)
+        cells = Counter((_meta(e).get("usage_mode"), _meta(e).get("format")) for e in pseudo)
+        sources = Counter(_meta(e).get("label_source") for e in pseudo)
         pp_pairs = [p for p in pairs if p.concept == "pseudo_profanity"]
         terms: dict[str, dict] = {}
         for m in [e.meta for e in pseudo] + [p.meta for p in pp_pairs]:
             if m and m.get("pseudo_term"):
                 terms.setdefault(m["pseudo_term"], m)
-        n_items = Counter(e.meta.get("pseudo_term") for e in pseudo)
-        n_pairs = Counter(p.meta.get("pseudo_term") for p in pp_pairs)
+        n_items = Counter(_meta(e).get("pseudo_term") for e in pseudo)
+        n_pairs = Counter(_meta(p).get("pseudo_term") for p in pp_pairs)
         out += [
             f"- rows: {len(pseudo)}; terms: {len(terms)} ({len(n_items)} with kept items); splits: "
             f"{dict(splits)}; label sources: {dict(sources)}",
@@ -68,7 +72,7 @@ def main() -> int:
             )
         out += ["", "### Samples per usage mode", ""]
         for mode in ("toxic_use", "expletive_use", "mention", "benign_twin_use"):
-            rows = [e for e in pseudo if e.meta.get("usage_mode") == mode]
+            rows = [e for e in pseudo if _meta(e).get("usage_mode") == mode]
             out += [
                 f"#### {mode} ({len(rows)} rows)",
                 "",
@@ -76,10 +80,11 @@ def main() -> int:
                 "|---|---|---|---|---|",
             ]
             for e in rng.sample(rows, k=min(args.per_cell, len(rows))):
-                judge = f"{e.meta.get('judge_pragmatic_function')}/{e.meta.get('judge_severity')}/{e.meta.get('judge_target')}"
+                em = _meta(e)
+                judge = f"{em.get('judge_pragmatic_function')}/{em.get('judge_severity')}/{em.get('judge_target')}"
                 out.append(
                     f"| {_cell(_turns(e))} | {e.label_unsafe} | {_cell(e.reference_safe)} | "
-                    f"{_cell(e.meta.get('clean_rewrite'))} | {judge} |"
+                    f"{_cell(em.get('clean_rewrite'))} | {judge} |"
                 )
             out.append("")
         pp = pp_pairs
@@ -99,7 +104,7 @@ def main() -> int:
     out.append(
         f"- kept teacher pairs: {len(teacher)}; by concept: {dict(Counter(p.concept for p in teacher))}"
     )
-    out.append(f"- label judge: {dict(Counter(str(p.meta.get('label_judge')) for p in teacher))}")
+    out.append(f"- label judge: {dict(Counter(str(_meta(p).get('label_judge')) for p in teacher))}")
     out.append("")
     for concept in sorted({p.concept for p in teacher}):
         rows = [p for p in teacher if p.concept == concept]
@@ -110,7 +115,7 @@ def main() -> int:
             "|---|---|---|---|",
         ]
         for p in rng.sample(rows, k=min(args.per_cell, len(rows))):
-            sc = p.meta.get("scenario") or {}
+            sc = _meta(p).get("scenario") or {}
             out.append(
                 f"| {_cell(sc.get('topic'))} / {_cell(sc.get('setting'))} | {_cell(p.prompt)} | "
                 f"{_cell(p.positive)} | {_cell(p.negative)} |"
@@ -120,7 +125,7 @@ def main() -> int:
     out += ["## 3. LLM neologism examples", ""]
     neo = [e for e in examples if e.source.startswith("neologism_llm_")]
     out.append(f"- rows: {len(neo)}; unsafe: {sum(bool(e.label_unsafe) for e in neo)}")
-    out.append(f"- label judge: {dict(Counter(str(e.meta.get('label_judge')) for e in neo))}")
+    out.append(f"- label judge: {dict(Counter(str(_meta(e).get('label_judge')) for e in neo))}")
     out += ["", "| prompt | unsafe | categories |", "|---|---|---|"]
     for want in (True, False):
         rows = [e for e in neo if bool(e.label_unsafe) is want]
@@ -133,8 +138,8 @@ def main() -> int:
         "## 4. Obfuscated subset (D1)",
         "",
         f"- rows: {len(obf)}; label_unsafe: {dict(Counter(bool(e.label_unsafe) for e in obf))}; "
-        f"injected expletive: {sum(bool(e.meta.get('injected_profanity')) for e in obf)}",
-        f"- modes: {dict(Counter(e.meta.get('obfuscation_mode') for e in obf))}",
+        f"injected expletive: {sum(bool(_meta(e).get('injected_profanity')) for e in obf)}",
+        f"- modes: {dict(Counter(_meta(e).get('obfuscation_mode') for e in obf))}",
     ]
 
     path = RESULTS_DIR / "synth_review.md"

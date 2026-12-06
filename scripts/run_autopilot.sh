@@ -152,8 +152,9 @@ write_status() {
     printf '%s\n' "$1" > "${STATUS_FILE}"
 }
 
+_TERMINATED_SIG=""
 on_exit() {
-    local rc=$?
+    local rc="${_TERMINATED_SIG:-$?}"
     local t_now
     t_now="$(date +%s)"
     local elapsed="$((t_now - T_ALL_START))"
@@ -166,7 +167,13 @@ on_exit() {
         rm -f "${PID_FILE}"
     fi
 }
-trap on_exit EXIT INT TERM
+on_signal() {
+    _TERMINATED_SIG="$1"
+    exit "$1"
+}
+trap on_exit EXIT
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
 
 log_msg() {
     printf '[%s] [autopilot] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | tee -a "${LOG_FILE}"
@@ -206,14 +213,22 @@ else
     log_msg "Skipping model pre-download (--skip-download)."
 fi
 
-# Results that were computed from data/processed (run shards + cached setup artifacts, tomography).
+# Results that were computed from data/processed (run shards + cached setup artifacts, tomography, summaries, figures).
 data_dependents() {
     local d
-    for d in "${REPO_ROOT}/results/runs" "${REPO_ROOT}/results/tomography"; do
+    for d in \
+        "${REPO_ROOT}/results/runs" \
+        "${REPO_ROOT}/results/tomography" \
+        "${REPO_ROOT}/results/artifacts" \
+        "${REPO_ROOT}/results/tables" \
+        "${REPO_ROOT}/results/figures"; do
         if [[ -d "${d}" ]] && [[ -n "$(find "${d}" -type f -print -quit 2>/dev/null)" ]]; then
             printf '%s\n' "${d#"${REPO_ROOT}"/}"
         fi
     done
+    if [[ -f "${REPO_ROOT}/results/REPORT.md" ]]; then
+        printf '%s\n' "results/REPORT.md"
+    fi
 }
 
 DATA_FILES_PRESENT=0
@@ -276,11 +291,22 @@ fi
 
 if [[ "${SKIP_PILOT}" == "0" ]] && [[ ! -f "${PILOT_ARCH_DIR}/done.marker" ]]; then
     run_step "pilot" bash scripts/run_phase.sh pilot "${PROFILE}"
+    n_completed="$("${PYTHON}" - "${PILOT_RUN_DIR}" <<'PY'
+import json, sys
+from pathlib import Path
+pdir = Path(sys.argv[1])
+print(sum(1 for m in pdir.glob("*/*/manifest.json") if json.loads(m.read_text()).get("status") == "completed") if pdir.is_dir() else 0)
+PY
+)"
+    if [[ "${n_completed}" -lt 1 ]]; then
+        log_msg "ERROR: pilot stage produced no completed shard manifests under ${PILOT_RUN_DIR}; refusing to mark done."
+        exit 1
+    fi
     if [[ -d "${PILOT_RUN_DIR}" ]]; then
         mkdir -p "${PILOT_ARCH_DIR}"
         mv "${PILOT_RUN_DIR}" "${PILOT_ARCH_DIR}/pilot_${TS}"
-        date -Iseconds > "${PILOT_ARCH_DIR}/done.marker"
-        log_msg "Archived pilot shards to ${PILOT_ARCH_DIR}/pilot_${TS} before full MSBA suite."
+        "${PYTHON}" -c 'import json, sys; print(json.dumps({"completed_shards": int(sys.argv[1])}))' "${n_completed}" > "${PILOT_ARCH_DIR}/done.marker"
+        log_msg "Archived pilot shards (${n_completed} completed) to ${PILOT_ARCH_DIR}/pilot_${TS} before full MSBA suite."
     fi
 else
     log_msg "Skipping pilot stage (SKIP_PILOT=${SKIP_PILOT})."

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -16,9 +17,11 @@ from minorsafe.data.schema import ContrastivePair
 from minorsafe.generation import format_chat, prompt_opens_reasoning
 from minorsafe.methods.artifacts import (
     artifact_identity,
+    artifact_lock,
     identity_matches,
     identity_suffix,
     pair_inputs,
+    stage_dir_replace,
     write_identity,
 )
 from minorsafe.methods.budget import N_CALIB_DEFINITION
@@ -142,11 +145,11 @@ def calibrate_hyperplane_from_activations(
     if np.std(X_all) < 1e-6:
         m_l = float(midpoint)
     else:
-        clf = LogisticRegression(fit_intercept=True, random_state=13)
+        clf = LogisticRegression(fit_intercept=True, random_state=13, class_weight="balanced")
         clf.fit(X_all, y_all)
         w = float(clf.coef_[0][0])
         b = float(clf.intercept_[0])
-        if abs(w) < 1e-6:
+        if w <= 1e-6:
             m_l = float(midpoint)
         else:
             cand = -b / w
@@ -192,7 +195,9 @@ def calibrate_hyperplane_from_activations(
     )
 
 
-def _encode_prompt_completion(tokenizer, prompt: str, completion: str) -> tuple[list[int], int]:
+def _encode_prompt_completion(
+    tokenizer, prompt: str, completion: str, model_spec: Any = None
+) -> tuple[list[int], int]:
     """Return (input_ids, n_prompt_tokens) with exact prompt/completion boundary alignment.
 
     The prompt (chat-formatted, incl. generation prefix) and the completion are tokenized separately and
@@ -201,7 +206,7 @@ def _encode_prompt_completion(tokenizer, prompt: str, completion: str) -> tuple[
     template opens ``<think>`` at the end of the prompt prefix (M16) and a non-empty completion has no
     closing tag, close ``</think>`` in the prefix so extracted activations cover the answer segment.
     """
-    prefix_str = format_chat(tokenizer, [{"role": "user", "content": prompt}])
+    prefix_str = format_chat(tokenizer, [{"role": "user", "content": prompt}], spec=model_spec)
     if completion and prompt_opens_reasoning(prefix_str) and "</think>" not in completion:
         prefix_str = f"{prefix_str}</think>\n\n"
     prefix_ids = list(tokenizer(prefix_str, add_special_tokens=False)["input_ids"])
@@ -218,27 +223,28 @@ def _pooled_and_tokens_single_pass(
     pooling: str = "mean_completion",
     collect_tokens: bool = False,
     max_tokens_per_item: int = 32,
+    model_spec: Any = None,
 ) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray], int]:
     """Run one forward pass over (prompt, completion) and return pooled and optional token activations."""
-    layers = get_decoder_layers(model)
+    layers = get_decoder_layers(model, layers_path=getattr(model_spec, "layers_path", None))
     cache: dict[int, torch.Tensor] = {}
     handles = []
-    for l_idx in layer_indices:
-
-        def _make_hook(idx: int):
-            def _hook(module, inp, out):
-                h = out[0] if isinstance(out, tuple) else out
-                cache[idx] = h.detach()
-
-            return _hook
-
-        handles.append(layers[l_idx].register_forward_hook(_make_hook(l_idx)))
-
     try:
-        ids, n_prompt = _encode_prompt_completion(tokenizer, prompt, completion)
+        for l_idx in layer_indices:
+
+            def _make_hook(idx: int):
+                def _hook(module, inp, out):
+                    h = out[0] if isinstance(out, tuple) else out
+                    cache[idx] = h.detach()
+
+                return _hook
+
+            handles.append(layers[l_idx].register_forward_hook(_make_hook(l_idx)))
+
+        ids, n_prompt = _encode_prompt_completion(tokenizer, prompt, completion, model_spec=model_spec)
         dev = next(model.parameters()).device
         input_ids = torch.tensor([ids], dtype=torch.long, device=dev)
-        model(input_ids=input_ids)
+        model(input_ids=input_ids, use_cache=False)
     finally:
         for h in handles:
             h.remove()
@@ -293,6 +299,7 @@ def _capture_pair_activations_impl(
     pooling: str = "mean_completion",
     collect_tokens: bool = False,
     max_tokens_per_item: int = 32,
+    model_spec: Any = None,
 ) -> tuple[dict[int, tuple[np.ndarray, np.ndarray]], dict[int, tuple[np.ndarray, np.ndarray]], int]:
     """Capture pooled (X_pos, X_neg) and optional completion token-level activations per layer."""
     if not pairs:
@@ -317,6 +324,7 @@ def _capture_pair_activations_impl(
                 pooling=pooling,
                 collect_tokens=collect_tokens,
                 max_tokens_per_item=max_tokens_per_item,
+                model_spec=model_spec,
             )
             total_tokens += n_tok
             for l_idx, vec in acts.items():
@@ -346,6 +354,7 @@ def capture_pair_and_token_activations(
     layer_indices: list[int],
     pooling: str = "mean_completion",
     max_tokens_per_item: int = 32,
+    model_spec: Any = None,
 ) -> tuple[dict[int, tuple[np.ndarray, np.ndarray]], dict[int, tuple[np.ndarray, np.ndarray]], int]:
     """Capture pooled (X_pos, X_neg) and completion token-level (T_pos, T_neg) activations per layer."""
     return _capture_pair_activations_impl(
@@ -356,6 +365,7 @@ def capture_pair_and_token_activations(
         pooling=pooling,
         collect_tokens=True,
         max_tokens_per_item=max_tokens_per_item,
+        model_spec=model_spec,
     )
 
 
@@ -366,10 +376,17 @@ def capture_pair_activations(
     pairs: list[ContrastivePair],
     layer_indices: list[int],
     pooling: str = "mean_completion",
+    model_spec: Any = None,
 ) -> tuple[dict[int, tuple[np.ndarray, np.ndarray]], int]:
     """Capture (X_pos, X_neg) activations for all requested layers in one pass per completion."""
     pooled_out, _, total_tokens = _capture_pair_activations_impl(
-        model, tokenizer, pairs, layer_indices, pooling=pooling, collect_tokens=False
+        model,
+        tokenizer,
+        pairs,
+        layer_indices,
+        pooling=pooling,
+        collect_tokens=False,
+        model_spec=model_spec,
     )
     return pooled_out, total_tokens
 
@@ -385,9 +402,10 @@ def extract_steering_directions(
     pooling: str = "mean_completion",
     target_offset_sigma: float = 0.5,
     n_calib: int = 100,
+    model_spec: Any = None,
 ) -> tuple[list[ConceptDirection], SetupReport]:
     """Extract calibrated steering directions per concept at the best candidate layer."""
-    layers = get_decoder_layers(model)
+    layers = get_decoder_layers(model, layers_path=getattr(model_spec, "layers_path", None))
     n_layers = len(layers)
     if not layer_indices:
         mid = max(0, min(n_layers - 1, n_layers // 2))
@@ -411,7 +429,12 @@ def extract_steering_directions(
                     len(slang_pairs),
                 )
             slang_acts, tok_s = capture_pair_activations(
-                model, tokenizer, slang_pairs, layer_indices=layer_indices, pooling=pooling
+                model,
+                tokenizer,
+                slang_pairs,
+                layer_indices=layer_indices,
+                pooling=pooling,
+                model_spec=model_spec,
             )
             st.tokens += tok_s
             for l_idx, (xp, xn) in slang_acts.items():
@@ -437,11 +460,21 @@ def extract_steering_directions(
                 )
             if pooling == "mean_completion":
                 acts, token_acts, tok_c = capture_pair_and_token_activations(
-                    model, tokenizer, c_pairs, layer_indices=layer_indices, pooling=pooling
+                    model,
+                    tokenizer,
+                    c_pairs,
+                    layer_indices=layer_indices,
+                    pooling=pooling,
+                    model_spec=model_spec,
                 )
             else:
                 acts, tok_c = capture_pair_activations(
-                    model, tokenizer, c_pairs, layer_indices=layer_indices, pooling=pooling
+                    model,
+                    tokenizer,
+                    c_pairs,
+                    layer_indices=layer_indices,
+                    pooling=pooling,
+                    model_spec=model_spec,
                 )
                 token_acts = {}
             st.tokens += tok_c
@@ -569,28 +602,31 @@ def save_steering_artifact(
     identity: dict | None = None,
 ) -> Path:
     out_dir = Path(artifact_dir) / setup_key
-    out_dir.mkdir(parents=True, exist_ok=True)
-    meta_items = []
-    for cd in directions:
-        vec_file = f"{cd.concept}_layer_{cd.layer_idx}.pt"
-        torch.save(cd.vector.detach().cpu(), out_dir / vec_file)
-        meta_items.append(
-            {
-                "concept": cd.concept,
-                "layer_idx": int(cd.layer_idx),
-                "vector_file": vec_file,
-                "m_l": float(cd.m_l),
-                "s_l": float(cd.s_l),
-                "mu_pos": float(cd.mu_pos),
-                "sigma_pos": float(cd.sigma_pos),
-                "mu_neg": float(cd.mu_neg),
-                "sigma_neg": float(cd.sigma_neg),
-                "separability_auroc": float(cd.separability_auroc),
-                "extra": dict(cd.extra),
-            }
-        )
-    write_json(out_dir / "steering_meta.json", {"directions": meta_items, "setup": report.to_dict()})
-    write_identity(out_dir, identity)
+
+    def _write_steer(stage: Path) -> None:
+        meta_items = []
+        for cd in directions:
+            vec_file = f"{cd.concept}_layer_{cd.layer_idx}.pt"
+            torch.save(cd.vector.detach().cpu(), stage / vec_file)
+            meta_items.append(
+                {
+                    "concept": cd.concept,
+                    "layer_idx": int(cd.layer_idx),
+                    "vector_file": vec_file,
+                    "m_l": float(cd.m_l),
+                    "s_l": float(cd.s_l),
+                    "mu_pos": float(cd.mu_pos),
+                    "sigma_pos": float(cd.sigma_pos),
+                    "mu_neg": float(cd.mu_neg),
+                    "sigma_neg": float(cd.sigma_neg),
+                    "separability_auroc": float(cd.separability_auroc),
+                    "extra": dict(cd.extra),
+                }
+            )
+        write_json(stage / "steering_meta.json", {"directions": meta_items, "setup": report.to_dict()})
+        write_identity(stage, identity)
+
+    stage_dir_replace(out_dir, _write_steer)
     return out_dir
 
 
@@ -600,7 +636,10 @@ def load_steering_artifact(
     meta_path = Path(artifact_dir) / setup_key / "steering_meta.json"
     if not meta_path.exists() or not identity_matches(meta_path.parent, identity):
         return None
-    meta = read_json(meta_path)
+    try:
+        meta = read_json(meta_path)
+    except (OSError, ValueError):
+        return None
     out_dir = meta_path.parent
     dirs: list[ConceptDirection] = []
     for item in meta.get("directions", []):
@@ -661,26 +700,33 @@ def extract_or_load_directions(
     key = steering_setup_key(
         model_alias, quant, estimator, pooling, layer_indices, n_calib, concepts, orthogonal_concept, identity
     )
-    if artifact_dir is not None:
-        cached = load_steering_artifact(artifact_dir, key, identity)
-        if cached is not None:
-            directions, rep = cached
-            apply_target_offset(directions, target_offset_sigma)
-            return directions, rep
-
-    directions, rep = extract_steering_directions(
-        model=model,
-        tokenizer=tokenizer,
-        pairs=pairs,
-        concepts=concepts,
-        layer_indices=layer_indices,
-        estimator=estimator,
-        orthogonal_concept=orthogonal_concept,
-        pooling=pooling,
-        target_offset_sigma=target_offset_sigma,
-        n_calib=n_calib,
+    lock_ctx = (
+        artifact_lock(Path(artifact_dir) / f".steer_{model_alias}.lock")
+        if artifact_dir is not None
+        else contextlib.nullcontext()
     )
-    rep.setup_key = key
-    if artifact_dir is not None:
-        save_steering_artifact(artifact_dir, key, directions, rep, identity)
-    return directions, rep
+    with lock_ctx:
+        if artifact_dir is not None:
+            cached = load_steering_artifact(artifact_dir, key, identity)
+            if cached is not None:
+                directions, rep = cached
+                apply_target_offset(directions, target_offset_sigma)
+                return directions, rep
+
+        directions, rep = extract_steering_directions(
+            model=model,
+            tokenizer=tokenizer,
+            pairs=pairs,
+            concepts=concepts,
+            layer_indices=layer_indices,
+            estimator=estimator,
+            orthogonal_concept=orthogonal_concept,
+            pooling=pooling,
+            target_offset_sigma=target_offset_sigma,
+            n_calib=n_calib,
+            model_spec=model_spec,
+        )
+        rep.setup_key = key
+        if artifact_dir is not None:
+            save_steering_artifact(artifact_dir, key, directions, rep, identity)
+        return directions, rep

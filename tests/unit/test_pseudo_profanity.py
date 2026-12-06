@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from minorsafe.config import ModelSpec, PseudoProfanitySpec, load_data_spec
 from minorsafe.data import pseudo_profanity as pp
@@ -26,6 +27,8 @@ from minorsafe.data.schema import ContrastivePair, Example, Turn
 from minorsafe.data.splits import assign_splits
 
 LANGS = load_data_spec().pseudo_profanity.languages
+
+pytestmark = pytest.mark.unit
 
 
 def _spec(**kw) -> PseudoProfanitySpec:

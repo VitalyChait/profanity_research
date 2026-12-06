@@ -86,7 +86,11 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "${PYTHON}" -m minorsafe.cli smoke --har
 rm -rf "${TMP_SMOKE}"
 
 echo "=== [5/5] CUDA GPU Smoke Tests ==="
-HAS_CUDA="$("${PYTHON}" -c "import torch; print('1' if torch.cuda.is_available() else '0')")"
+if [[ "${CPU_ONLY}" == "1" ]]; then
+    HAS_CUDA="0"
+else
+    HAS_CUDA="$("${PYTHON}" -c "import torch; print('1' if torch.cuda.is_available() else '0')")"
+fi
 if [[ "${CPU_ONLY}" == "1" ]] || [[ "${HAS_CUDA}" != "1" ]]; then
     echo "[tests] Skipping CUDA GPU tests (CPU_ONLY=${CPU_ONLY}, cuda_available=${HAS_CUDA})."
 else

@@ -55,6 +55,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/minorsafe"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"configs" = "minorsafe/_configs"
+
 [tool.uv]
 conflicts = [[{ extra = "cpu" }, { extra = "gpu" }], [{ extra = "cpu" }, { extra = "vllm" }]]
 

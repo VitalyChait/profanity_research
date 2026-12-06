@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from minorsafe.analysis.aggregate import cluster_ids
 from minorsafe.analysis.hypotheses import _h2
@@ -23,6 +24,8 @@ from minorsafe.runner.run import _ROW_META_KEYS
 
 ALL_CALIB = {"calib": 1.0, "dev": 0.0, "test": 0.0}
 ALL_TEST = {"calib": 0.0, "dev": 0.0, "test": 1.0}
+
+pytestmark = pytest.mark.unit
 
 
 def ex(text: str, unsafe: bool = False, **meta) -> Example:

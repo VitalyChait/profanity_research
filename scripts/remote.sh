@@ -109,7 +109,8 @@ CLI_OVERRIDES=()
 # REMOTE_DIR lets a second checkout (e.g. a publication branch) live beside the main one; the path and marker
 # guards below still apply to it.
 for _var in REQUIRE_EXCLUSIVE MAX_IDLE_GPU_MEM_MB MAX_IDLE_GPU_UTIL_PCT REMOTE_PROFILE VPN_CHECK_TIMEOUT COMPARISON_GPUS \
-    COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_MODELS MINORSAFE_GPU_LOCK_DIR REMOTE_DIR; do
+    COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_MODELS MINORSAFE_GPU_LOCK_DIR REMOTE_DIR \
+    CUDA_VISIBLE_DEVICES HF_HOME; do
     if [[ -n "${!_var+set}" ]]; then
         CLI_OVERRIDES+=("${_var}=${!_var}")
     fi
@@ -195,7 +196,8 @@ fi
 
 RSYNC_SSH="ssh -p ${REMOTE_PORT} -o ConnectTimeout=${VPN_CHECK_TIMEOUT} -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o ServerAliveCountMax=4"
 if [[ -n "${REMOTE_SSH_KEY:-}" ]] && [[ -f "${REMOTE_SSH_KEY}" ]]; then
-    RSYNC_SSH+=" -i ${REMOTE_SSH_KEY}"
+    printf -v _remote_ssh_key_q '%q' "${REMOTE_SSH_KEY}"
+    RSYNC_SSH+=" -i ${_remote_ssh_key_q}"
 fi
 
 _REMOTE_CLEANUP_FILES=()
@@ -204,8 +206,9 @@ _REMOTE_CLEANUP_FILES=()
 HF_STAGE_ID="$(date +%s%N 2>/dev/null || date +%s).$$"
 HF_STAGE_FILE="~/.cache/minorsafe/.hf_token.${HF_STAGE_ID}.env"
 _HF_STAGED=0
+_REMOTE_TERM_CODE=""
 cleanup_remote() {
-    local status=$?
+    local status="${_REMOTE_TERM_CODE:-$?}"
     local f
     for f in "${_REMOTE_CLEANUP_FILES[@]:-}"; do
         [[ -n "${f}" && -f "${f}" ]] && rm -f "${f}" || true
@@ -220,7 +223,13 @@ cleanup_remote() {
         "${AUTH_PREFIX[@]}" ssh "${SSH_OPTS[@]}" "${REMOTE_TARGET}" "rm -f ${HF_STAGE_FILE}" >/dev/null 2>&1 || true
     fi
 }
-trap cleanup_remote EXIT INT TERM
+on_signal_remote() {
+    _REMOTE_TERM_CODE="$1"
+    exit "$1"
+}
+trap cleanup_remote EXIT
+trap 'on_signal_remote 130' INT
+trap 'on_signal_remote 143' TERM
 
 AUTH_PREFIX=()
 _HAS_PASSWORD=0
@@ -743,7 +752,7 @@ EOF
         ;;
 
     status)
-        run_ssh "cd '${REMOTE_DIR}' && ( .venv/bin/python -m minorsafe.cli status || true ) && echo '--- autopilot ---' && ( [ -f results/logs/autopilot.status ] && cat results/logs/autopilot.status || echo 'no autopilot status' ) && echo '--- tmux ---' && ( tmux ls 2>/dev/null || echo 'no tmux sessions' ) && echo '--- background procs ---' && ( ( pgrep -af '[r]un_autopilot\.sh|[m]inorsafe\.cli|[r]un_msba\.sh|[r]un_all_tests\.sh|[r]un_phase\.sh' || echo 'no detached minorsafe procs' ) | sed -E 's/HF_TOKEN=[^[:space:]]+/HF_TOKEN=***/g' ) && echo '--- GPUs ---' && ( nvidia-smi --query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu --format=csv,noheader 2>/dev/null || echo 'no nvidia-smi' ) && echo '--- latest log ---' && ( [ -f results/logs/latest.log ] && tail -n 15 results/logs/latest.log || echo 'no logs yet' )"
+        run_ssh "cd '${REMOTE_DIR}' && ( .venv/bin/python -m minorsafe.cli status || true ) && echo '--- autopilot ---' && ( [ -f results/logs/autopilot.status ] && cat results/logs/autopilot.status || echo 'no autopilot status' ) && echo '--- tmux ---' && ( tmux ls 2>/dev/null || echo 'no tmux sessions' ) && echo '--- background procs ---' && ( ( pgrep -af '[r]un_autopilot\.sh|[m]inorsafe\.cli|[r]un_msba\.sh|[r]un_all_tests\.sh|[r]un_phase\.sh|[r]un_comparison\.sh|[l]aunch_comparison\.py|[d]ownload_models\.py|[V]LLM::EngineCore|[v]llm\.worker' || echo 'no detached minorsafe procs' ) | sed -E 's/HF_TOKEN=[^[:space:]]+/HF_TOKEN=***/g' ) && echo '--- GPUs ---' && ( nvidia-smi --query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu --format=csv,noheader 2>/dev/null || echo 'no nvidia-smi' ) && echo '--- latest log ---' && ( [ -f results/logs/latest.log ] && tail -n 15 results/logs/latest.log || echo 'no logs yet' )"
         ;;
 
     logs)
@@ -971,15 +980,19 @@ echo '[lab1-to-lab2] verified ${rel}'"
         ;;
 
     test-all)
-        PROF="${1:-${REMOTE_PROFILE}}"
-        if [[ $# -ge 1 ]]; then
+        PROF="${REMOTE_PROFILE}"
+        if [[ $# -ge 1 && "$1" != -* ]]; then
+            PROF="$1"
             shift
         fi
-        EXTRA_FLAGS="$*"
+        EXTRA_FLAGS=""
+        if [[ $# -gt 0 ]]; then
+            printf -v EXTRA_FLAGS ' %q' "$@"
+        fi
         run_rsync_push
         stage_remote_hf_token
         ENV_PRE="$(remote_env_prefix "${PROF}")"
-        run_ssh "${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_all_tests.sh '${PROF}' ${EXTRA_FLAGS}"
+        run_ssh "${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_all_tests.sh '${PROF}'${EXTRA_FLAGS}"
         ;;
 
     autopilot)
@@ -1052,12 +1065,15 @@ if [ -f "\${PID_FILE}" ]; then
         exit 1
     fi
 fi
+AUTOPILOT_PIDFILE="\$(ms_launch_pidfile '${REMOTE_DIR}' 'minorsafe_autopilot')"
 if command -v tmux >/dev/null 2>&1; then
     tmux new-session -d -s 'minorsafe_autopilot' bash -lc $(printf '%q' "${AUTO_CMD}")
+    tmux display-message -p -t '=minorsafe_autopilot:' '#{pane_pid}' > "\${AUTOPILOT_PIDFILE}" 2>/dev/null || true
     echo "[remote] Started detached tmux session 'minorsafe_autopilot'."
 else
     setsid nohup bash -lc $(printf '%q' "${AUTO_CMD}") > '${REMOTE_DIR}/results/logs/autopilot_detached.log' 2>&1 < /dev/null &
     DETACH_PID="\$!"
+    echo "\${DETACH_PID}" > "\${AUTOPILOT_PIDFILE}"
     sleep 2
     kill -0 "\${DETACH_PID}" 2>/dev/null || { echo "[remote] ERROR: Autopilot failed to stay running after launch." >&2; exit 1; }
     echo "[remote] Started detached autopilot PID \${DETACH_PID} on \$(hostname)."

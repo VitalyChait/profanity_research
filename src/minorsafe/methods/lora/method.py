@@ -65,6 +65,9 @@ class LoRAResponseMethod(ResponseMethod):
         if ctx.hardware.allow_placeholders and ctx.preloaded_generator is not None:
             return self._setup_cpu_fixture(ctx)
 
+        if ctx.preloaded_generator is not None:
+            self.model = copy.deepcopy(self.model)
+
         concepts = self.spec.params.get("concepts")
         n_calib = int(self.spec.params.get("n_calib", 500))
         r = int(self.spec.params.get("r", 16))

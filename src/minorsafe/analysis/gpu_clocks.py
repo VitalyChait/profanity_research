@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-_DAY_RE = re.compile(r"_(\d{8})_\d{6}")
+_DAY_RE = re.compile(r"_(\d{8})_(\d{6})")
 _RUN_RE = re.compile(
     r"^(?P<time>\d\d:\d\d:\d\d) INFO minorsafe\.progress \| \[run \d+/\d+ (?P<run_id>[^\]]+)\] (?P<rest>.*)$"
 )
@@ -52,7 +52,7 @@ def log_windows(log_path: Path) -> list[dict]:
     if not m:
         raise ValueError(f"No _YYYYMMDD_HHMMSS stamp in {log_path.name}")
     day = datetime.strptime(m.group(1), "%Y%m%d")
-    last: datetime | None = None
+    last: datetime | None = datetime.strptime(f"{m.group(1)}_{m.group(2)}", "%Y%m%d_%H%M%S")
 
     def stamp(hms: str) -> datetime:
         nonlocal day, last
@@ -66,7 +66,7 @@ def log_windows(log_path: Path) -> list[dict]:
     starts: dict[str, datetime] = {}
     ends: dict[str, datetime] = {}
     order: list[str] = []
-    evals: dict[str, dict] = {}
+    evals: list[dict] = []
     for line in log_path.read_text(errors="replace").splitlines():
         if r := _RUN_RE.match(line):
             t = stamp(r["time"])
@@ -77,9 +77,17 @@ def log_windows(log_path: Path) -> list[dict]:
             elif (b := _BATCH_RE.match(rest)) and b["done"] == b["total"]:
                 ends[run_id] = t
         elif e := _EVAL_START_RE.match(line):
-            evals.setdefault(e["chunk"], {})["start"] = stamp(e["time"])
+            evals.append({"chunk": e["chunk"], "start": stamp(e["time"]), "end": None})
         elif e := _EVAL_END_RE.match(line):
-            evals.setdefault(e["chunk"], {})["end"] = stamp(e["time"])
+            end_t = stamp(e["time"])
+            target = next(
+                (w for w in reversed(evals) if w["chunk"] == e["chunk"] and w["end"] is None),
+                None,
+            )
+            if target is not None:
+                target["end"] = end_t
+            else:
+                evals.append({"chunk": e["chunk"], "start": None, "end": end_t})
     windows = []
     for run_id in order:
         arm, model = _split_run_id(run_id)
@@ -94,12 +102,19 @@ def log_windows(log_path: Path) -> list[dict]:
                 "end": ends.get(run_id),
             }
         )
-    for chunk, w in evals.items():
+    chunk_totals: dict[str, int] = {}
+    for w in evals:
+        chunk_totals[w["chunk"]] = chunk_totals.get(w["chunk"], 0) + 1
+    chunk_seen: dict[str, int] = {}
+    for w in evals:
+        chunk = w["chunk"]
+        chunk_seen[chunk] = chunk_seen.get(chunk, 0) + 1
+        suffix = f" #{chunk_seen[chunk]}" if chunk_totals[chunk] > 1 else ""
         windows.append(
             {
                 "log": log_path.name,
                 "kind": "evaluation",
-                "run_id": f"evaluation chunk {chunk}",
+                "run_id": f"evaluation chunk {chunk}{suffix}",
                 "arm": "",
                 "model": "",
                 "start": w.get("start"),

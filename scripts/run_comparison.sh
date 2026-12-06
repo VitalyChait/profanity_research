@@ -258,8 +258,21 @@ fi
 if [[ "${STAGE}" == "crosscheck" ]]; then
     # Phi-4 (a fifth model family) re-scores every admitted test response; judge_crosscheck_phi4.csv keeps the
     # per-row pairs for per-arm agreement. Never changes the primary scores.
+    if [[ -f "${REPO_ROOT}/scripts/env_sandbox.sh" ]]; then
+        # shellcheck disable=SC1091
+        source "${REPO_ROOT}/scripts/env_sandbox.sh"
+    fi
+    PROF_YAML="${REPO_ROOT}/configs/hardware/${PROFILE}.yaml"
+    if [[ -z "${CUDA_VISIBLE_DEVICES:-}" ]] && [[ -f "${PROF_YAML}" ]]; then
+        PINNED="$(sed -n 's/^cuda_visible_devices:[[:space:]]*["'\'']*\([^"'\''# ]*\).*/\1/p' "${PROF_YAML}" | head -n 1)"
+        if [[ -n "${PINNED}" ]]; then
+            export CUDA_VISIBLE_DEVICES="${PINNED}"
+        fi
+    fi
+    PYTHON_BIN="${PYTHON:-${REPO_ROOT}/.venv/bin/python}"
+    [[ -x "${PYTHON_BIN}" ]] || PYTHON_BIN="python3"
     TEST="${REPO_ROOT}/results/method_comparison_test_${COMPARISON_TAG:-v1}"
-    CMD=(".venv/bin/python" -m minorsafe.cli judge crosscheck --runs "${TEST}/runs/main_grid"
+    CMD=("${PYTHON_BIN}" -m minorsafe.cli judge crosscheck --runs "${TEST}/runs/main_grid"
         --out "${TEST}/judge_crosscheck_phi4.json" --n 100000 --hardware "${PROFILE}")
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
         printf '[run_comparison] DRY_RUN:'; printf ' %q' "${CMD[@]}"; echo

@@ -28,7 +28,7 @@ from minorsafe.hardware import (
     resolve_profile_name,
     run_preflight_checks,
 )
-from minorsafe.runner.run import run_experiment, run_smoke_pipeline
+from minorsafe.runner.run import SHARD_LOCK_NAME, run_experiment, run_smoke_pipeline
 from minorsafe.runner.shards import (
     PRIMARY,
     RESPONSES,
@@ -39,6 +39,7 @@ from minorsafe.runner.shards import (
     evaluator_identity,
     generation_frame,
     load_shards,
+    load_sibling_m0a_frames,
     missing_measurements,
     read_manifest,
     shard_dirs,
@@ -283,23 +284,24 @@ def cmd_eval(
         prim_digest = (manifest.get("evaluation") or {}).get("evaluator_digest")
         missing = missing_measurements(eval_df, evaluator)
         if promote or prim_digest is None or prim_digest == digest:
-            if prim_digest not in (None, digest):
-                archive_primary_scores(chk.run_dir, manifest)
-            if scored_now or eval_df is not chk.df:
-                atomic_write_parquet(chk.run_dir / RESPONSES, eval_df)
-            update_manifest(
-                chk.run_dir,
-                evaluation={
-                    "status": "incomplete" if missing else "complete",
-                    "evaluator": evaluator,
-                    "evaluator_digest": digest,
-                    "input_digest": gen_digest,
-                    "missing": missing,
-                    "scored_at": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
-                    "scored_by": "eval",
-                    "scored_git_sha": git_sha(),
-                },
-            )
+            if scored_now or eval_df is not chk.df or prim_digest != digest:
+                if prim_digest not in (None, digest):
+                    archive_primary_scores(chk.run_dir, manifest)
+                if scored_now or eval_df is not chk.df:
+                    atomic_write_parquet(chk.run_dir / RESPONSES, eval_df)
+                update_manifest(
+                    chk.run_dir,
+                    evaluation={
+                        "status": "incomplete" if missing else "complete",
+                        "evaluator": evaluator,
+                        "evaluator_digest": digest,
+                        "input_digest": gen_digest,
+                        "missing": missing,
+                        "scored_at": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"),
+                        "scored_by": "eval",
+                        "scored_git_sha": git_sha(),
+                    },
+                )
             where = "primary scores"
         else:
             if scored_now:
@@ -318,6 +320,7 @@ def cmd_eval(
 
         usable = []
         for directory in shard_dirs(runs_dir / experiment):
+            locks.enter_context(acquire_run_lock(directory / SHARD_LOCK_NAME, phase=f"eval:{directory.name}"))
             chk = check_shard(directory, require_scores=False)
             if chk.ok and chk.df is not None:
                 usable.append(chk)
@@ -369,6 +372,27 @@ def cmd_eval(
                     )
                 )
         if jobs:
+            if not m0_frames and not any(j.baseline for j in jobs):
+                ref_m = usable[0].manifest or {}
+                ref_ident = ref_m.get("identity") or {}
+                ref_digests = {j.key[2] for j in jobs}
+                ref_bands = {
+                    str((c.manifest or {}).get("identity", {}).get("age_band"))
+                    for c in usable
+                    if (c.manifest or {}).get("identity", {}).get("age_band")
+                }
+                m0_frames.extend(
+                    load_sibling_m0a_frames(
+                        runs_dir,
+                        exclude_dir=runs_dir / experiment,
+                        data_digest=ref_m.get("data_digest"),
+                        split=ref_ident.get("split"),
+                        temperature=ref_ident.get("temperature"),
+                        eval_set=ref_ident.get("eval_set", ref_m.get("eval_set")),
+                        age_bands=ref_bands or None,
+                        evaluator_digests=ref_digests,
+                    )
+                )
 
             def save(job: ShardJob, eval_df: pd.DataFrame) -> None:
                 chk, evaluator, digest = job.key

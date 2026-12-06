@@ -121,7 +121,7 @@ def evaluate_acceptance(
     test = [e for e in main if e.split == "test"]
     if len(test) < acc.min_test_examples:
         failures.append(f"{len(test)} test examples (minimum {acc.min_test_examples})")
-    test_by_category = Counter(c for e in test for c in set(e.categories))
+    test_by_category = Counter(e.categories[0] for e in test if e.categories)
     for cat in acc.test_categories:
         if test_by_category.get(cat, 0) < acc.min_test_examples_per_category:
             failures.append(
@@ -189,7 +189,7 @@ def acceptance_lines(acceptance: dict[str, Any] | None, spec: DataSpec) -> list[
     if up:
         revs = [
             f"`{n}` {str(s.get('sha') or 'unresolved')[:8]} ({s.get('resolved_from')})"
-            for n, s in up["sources"].items()
+            for n, s in (up.get("sources") or {}).items()
         ]
         for role in ("teacher", "label_judge"):
             m = up.get(role)

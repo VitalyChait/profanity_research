@@ -16,6 +16,11 @@ runs:
     quants: ["bf16", "nf4"]
   - method: m3_steer_sttp
     generators: ["S", "M", "L"]
-    quants: ["bf16", "int8", "nf4"]
+    quants: ["bf16"]
+    sweep:
+      vector_source_quant: ["native"]
+  - method: m3_steer_sttp
+    generators: ["S", "M", "L"]
+    quants: ["int8", "nf4"]
     sweep:
       vector_source_quant: ["native", "bf16"]

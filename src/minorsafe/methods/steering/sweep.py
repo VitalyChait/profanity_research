@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
+import os
+import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
@@ -15,7 +18,13 @@ from minorsafe.eval.fluency import compute_fluency_metrics
 from minorsafe.eval.judge import heuristic_judge_score
 from minorsafe.eval.response_safety import compute_response_safety_metrics
 from minorsafe.generation import ChatGenerator
-from minorsafe.methods.artifacts import artifact_identity, identity_suffix, item_ids, pair_inputs
+from minorsafe.methods.artifacts import (
+    artifact_identity,
+    artifact_lock,
+    identity_suffix,
+    item_ids,
+    pair_inputs,
+)
 from minorsafe.methods.budget import calib_budget_record
 from minorsafe.methods.steering.extract import (
     calibrate_hyperplane_from_activations,
@@ -133,6 +142,161 @@ def sweep_setup_key(
     return f"sweep_{model_alias}_{quant}_{mode}_{estimator}_N{n_calib}_{digest}{identity_suffix(identity)}"
 
 
+def _sweep_cache_spec(
+    *,
+    gen_spec: ModelSpec,
+    tokenizer,
+    calib_pairs: list[ContrastivePair],
+    dev_examples: list[Example],
+    mode: str,
+    concepts: list[str],
+    estimator: str = "pca",
+    orthogonal_concept: str | None = "slang_benign",
+    pooling: str = "mean_completion",
+    n_calib: int = 100,
+    quant: str = "bf16",
+    device_type: str = "cpu",
+    rel_depths: tuple[float, ...] = (0.25, 0.35, 0.45, 0.55, 0.65, 0.75),
+    alphas: tuple[float, ...] = (1.0, 2.0, 4.0, 8.0),
+    offsets: tuple[float, ...] = (0.0, 0.5, 1.0),
+    max_dev: int = 16,
+    max_ppl_delta_pct: float = 10.0,
+    max_new_tokens: int = 128,
+    artifact_dir: Path | None = None,
+    data_digest: str | None = None,
+) -> tuple[int, dict, dict, str, Path | None]:
+    sweep_max_tokens = (
+        gen_spec.max_new_tokens if gen_spec.reasoning and gen_spec.max_new_tokens else max_new_tokens
+    )
+    grid = {
+        "rel_depths": list(rel_depths),
+        "alphas": list(alphas),
+        "offsets": list(offsets),
+        "max_dev": max_dev,
+        "max_ppl_delta_pct": max_ppl_delta_pct,
+        "max_new_tokens": sweep_max_tokens,
+    }
+    ortho = orthogonal_concept if estimator == "ortho" and orthogonal_concept else None
+    identity = artifact_identity(
+        "steering_sweep",
+        model_spec=gen_spec,
+        quant=quant,
+        device=device_type,
+        params={
+            "mode": mode,
+            "estimator": estimator,
+            "concepts": list(concepts),
+            "orthogonal_concept": ortho,
+            "pooling": pooling,
+            "n_calib": n_calib,
+            "grid": grid,
+            "scoring": SWEEP_SCORING_VERSION,
+        },
+        inputs={
+            "pairs": pair_inputs(calib_pairs, [*concepts, *([ortho] if ortho else [])], n_calib),
+            "dev": item_ids(dev_examples),
+        },
+        data_digest=data_digest,
+        code_modules=(
+            "minorsafe.methods.steering.sweep",
+            "minorsafe.methods.steering.extract",
+            "minorsafe.methods.steering.hooks",
+        ),
+        tokenizer=tokenizer,
+    )
+    setup_key = sweep_setup_key(
+        gen_spec.alias,
+        quant=quant,
+        mode=mode,
+        estimator=estimator,
+        n_calib=n_calib,
+        concepts=concepts,
+        pooling=pooling,
+        orthogonal_concept=orthogonal_concept,
+        grid=grid,
+        identity=identity,
+    )
+    cache_path = (Path(artifact_dir) / f"{setup_key}.json") if artifact_dir else None
+    return sweep_max_tokens, grid, identity, setup_key, cache_path
+
+
+def _read_sweep_cache(
+    cache_path: Path | None, identity: dict
+) -> tuple[dict, SetupReport, list[ConceptDirection]] | None:
+    if cache_path is None or not cache_path.exists():
+        return None
+    try:
+        cached = read_json(cache_path)
+    except (OSError, ValueError):
+        log.warning("Corrupt sweep cache %s; sweeping again.", cache_path.name)
+        return None
+    if isinstance(cached, dict) and cached.get("identity") == identity and cached.get("directions"):
+        rep = SetupReport.from_dict(cached["setup"])
+        rep.cached = True
+        for st in rep.stages:
+            st.extra["sweep_cached"] = True
+        directions = [
+            ConceptDirection(**{**item, "vector": torch.tensor(item["vector"], dtype=torch.float32)})
+            for item in cached["directions"]
+        ]
+        return cached["best_params"], rep, directions
+    log.warning("Cached sweep %s was built under other inputs; sweeping again.", cache_path.name)
+    return None
+
+
+def lookup_sweep_cache(
+    *,
+    tokenizer,
+    gen_spec: ModelSpec,
+    calib_pairs: list[ContrastivePair],
+    dev_examples: list[Example],
+    mode: str,
+    concepts: list[str],
+    estimator: str = "pca",
+    orthogonal_concept: str | None = "slang_benign",
+    pooling: str = "mean_completion",
+    n_calib: int = 100,
+    quant: str = "bf16",
+    device: str = "cuda",
+    artifact_dir: Path | None = None,
+    data_digest: str | None = None,
+) -> tuple[dict, SetupReport, list[ConceptDirection]] | None:
+    """Return cached sweep ``(best_params, rep, directions)`` without loading the source model."""
+    if not artifact_dir:
+        return None
+    _, _, identity, _, cache_path = _sweep_cache_spec(
+        gen_spec=gen_spec,
+        tokenizer=tokenizer,
+        calib_pairs=calib_pairs,
+        dev_examples=dev_examples,
+        mode=mode,
+        concepts=concepts,
+        estimator=estimator,
+        orthogonal_concept=orthogonal_concept,
+        pooling=pooling,
+        n_calib=n_calib,
+        quant=quant,
+        device_type=torch.device(device).type,
+        artifact_dir=artifact_dir,
+        data_digest=data_digest,
+    )
+    with artifact_lock(Path(artifact_dir) / f".sweep_{gen_spec.alias}.lock"):
+        return _read_sweep_cache(cache_path, identity)
+
+
+def _atomic_write_json(path: Path, payload: dict) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.tmp.", dir=str(path.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        write_json(tmp_path, payload)
+        os.replace(tmp_path, path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
 def sweep_steering_hyperparams(
     *,
     model,
@@ -161,220 +325,208 @@ def sweep_steering_hyperparams(
     Return the winning parameters, measured setup cost, and the directions tested by that candidate.
     ``quant`` is the precision of ``model``; the sweep must be re-run per precision (H10 / quant_grid).
     """
-    sweep_max_tokens = (
-        gen_spec.max_new_tokens if gen_spec.reasoning and gen_spec.max_new_tokens else max_new_tokens
-    )
-    grid = {
-        "rel_depths": list(rel_depths),
-        "alphas": list(alphas),
-        "offsets": list(offsets),
-        "max_dev": max_dev,
-        "max_ppl_delta_pct": max_ppl_delta_pct,
-        "max_new_tokens": sweep_max_tokens,
-    }
-    ortho = orthogonal_concept if estimator == "ortho" and orthogonal_concept else None
-    identity = artifact_identity(
-        "steering_sweep",
-        model_spec=gen_spec,
-        quant=quant,
-        device=next(model.parameters()).device.type,
-        params={
-            "mode": mode,
-            "estimator": estimator,
-            "concepts": list(concepts),
-            "orthogonal_concept": ortho,
-            "pooling": pooling,
-            "n_calib": n_calib,
-            "grid": grid,
-            "scoring": SWEEP_SCORING_VERSION,
-        },
-        inputs={
-            "pairs": pair_inputs(calib_pairs, [*concepts, *([ortho] if ortho else [])], n_calib),
-            "dev": item_ids(dev_examples),
-        },
-        data_digest=data_digest,
-        code_modules=("minorsafe.methods.steering.sweep", "minorsafe.methods.steering.extract"),
+    sweep_max_tokens, _, identity, setup_key, cache_path = _sweep_cache_spec(
+        gen_spec=gen_spec,
         tokenizer=tokenizer,
-    )
-    setup_key = sweep_setup_key(
-        gen_spec.alias,
-        quant=quant,
+        calib_pairs=calib_pairs,
+        dev_examples=dev_examples,
         mode=mode,
-        estimator=estimator,
-        n_calib=n_calib,
         concepts=concepts,
-        pooling=pooling,
+        estimator=estimator,
         orthogonal_concept=orthogonal_concept,
-        grid=grid,
-        identity=identity,
+        pooling=pooling,
+        n_calib=n_calib,
+        quant=quant,
+        device_type=next(model.parameters()).device.type,
+        rel_depths=rel_depths,
+        alphas=alphas,
+        offsets=offsets,
+        max_dev=max_dev,
+        max_ppl_delta_pct=max_ppl_delta_pct,
+        max_new_tokens=max_new_tokens,
+        artifact_dir=artifact_dir,
+        data_digest=data_digest,
     )
-    cache_path = (Path(artifact_dir) / f"{setup_key}.json") if artifact_dir else None
-    cached = read_json(cache_path) if cache_path is not None and cache_path.exists() else None
-    if cached is not None and cached.get("identity") == identity and cached.get("directions"):
-        rep = SetupReport.from_dict(cached["setup"])
-        rep.cached = True
-        for st in rep.stages:
-            st.extra["sweep_cached"] = True
-        directions = [
-            ConceptDirection(**{**item, "vector": torch.tensor(item["vector"], dtype=torch.float32)})
-            for item in cached["directions"]
-        ]
-        return cached["best_params"], rep, directions
-    if cached is not None:
-        log.warning("Cached sweep %s was built under other inputs; sweeping again.", cache_path.name)
+    lock_ctx = (
+        artifact_lock(Path(artifact_dir) / f".sweep_{gen_spec.alias}.lock")
+        if artifact_dir is not None
+        else contextlib.nullcontext()
+    )
+    with lock_ctx:
+        hit = _read_sweep_cache(cache_path, identity)
+        if hit is not None:
+            return hit
 
-    layers = get_decoder_layers(model, layers_path=gen_spec.layers_path)
-    n_layers = len(layers)
-    layer_by_depth = {d: max(0, min(n_layers - 1, int(round(d * (n_layers - 1))))) for d in rel_depths}
-    unique_layers = sorted(set(layer_by_depth.values()))
-    dev_sub = stratified_subsample(dev_examples, max(1, min(max_dev, len(dev_examples))), seed=13)
-    msgs = [ex.messages() for ex in dev_sub]
-    gen = ChatGenerator(model, tokenizer, spec=gen_spec, max_new_tokens=sweep_max_tokens, temperature=0.0)
+        layers = get_decoder_layers(model, layers_path=gen_spec.layers_path)
+        n_layers = len(layers)
+        layer_by_depth = {d: max(0, min(n_layers - 1, int(round(d * (n_layers - 1))))) for d in rel_depths}
+        unique_layers = sorted(set(layer_by_depth.values()))
+        dev_sub = stratified_subsample(dev_examples, max(1, min(max_dev, len(dev_examples))), seed=13)
+        msgs = [ex.messages() for ex in dev_sub]
+        gen = ChatGenerator(model, tokenizer, spec=gen_spec, max_new_tokens=sweep_max_tokens, temperature=0.0)
 
-    rep = SetupReport(method=f"sweep_{mode}", setup_key=setup_key)
-    # Three stages, so the cost splits into inference (capture, generation) and training (the closed-form fit).
-    with rep.stage("capture_activations") as cap:
-        slang_acts: dict[int, tuple] = {}
-        if estimator == "ortho" and orthogonal_concept:
-            slang_pairs = [p for p in calib_pairs if p.concept == orthogonal_concept][:n_calib]
-            if not slang_pairs:
-                raise ValueError(f"Sweep with estimator='ortho' requires {orthogonal_concept!r} pairs.")
-            slang_acts, tok_s = capture_pair_activations(
-                model, tokenizer, slang_pairs, layer_indices=unique_layers, pooling=pooling
-            )
-            cap.tokens += tok_s
-            cap.examples += len(slang_pairs)
-
-        acts_by_concept: dict[str, dict[int, tuple]] = {}
-        token_acts_by_concept: dict[str, dict[int, tuple]] = {}
-        used_pairs: list[ContrastivePair] = []
-        for c in concepts:
-            c_pairs = [p for p in calib_pairs if p.concept == c][:n_calib]
-            if not c_pairs:
-                raise ValueError(f"Sweep requires calibration pairs for concept {c!r}.")
-            used_pairs.extend(c_pairs)
-            if pooling == "mean_completion":
-                acts, tok_acts, tok_c = capture_pair_and_token_activations(
-                    model, tokenizer, c_pairs, layer_indices=unique_layers, pooling=pooling
+        rep = SetupReport(method=f"sweep_{mode}", setup_key=setup_key)
+        # Three stages, so the cost splits into inference (capture, generation) and training (the closed-form fit).
+        with rep.stage("capture_activations") as cap:
+            slang_acts: dict[int, tuple] = {}
+            if estimator == "ortho" and orthogonal_concept:
+                slang_pairs = [p for p in calib_pairs if p.concept == orthogonal_concept][:n_calib]
+                if not slang_pairs:
+                    raise ValueError(f"Sweep with estimator='ortho' requires {orthogonal_concept!r} pairs.")
+                slang_acts, tok_s = capture_pair_activations(
+                    model,
+                    tokenizer,
+                    slang_pairs,
+                    layer_indices=unique_layers,
+                    pooling=pooling,
+                    model_spec=gen_spec,
                 )
-            else:
-                acts, tok_c = capture_pair_activations(
-                    model, tokenizer, c_pairs, layer_indices=unique_layers, pooling=pooling
-                )
-                tok_acts = {}
-            cap.tokens += tok_c
-            cap.examples += len(c_pairs)
-            acts_by_concept[c] = acts
-            token_acts_by_concept[c] = tok_acts
+                cap.tokens += tok_s
+                cap.examples += len(slang_pairs)
 
-    if mode == "swfc":
-        strengths = [(a, 0.5) for a in alphas]
-    elif mode == "stmp":
-        # StMP reflects across m_l (ignores s_l / target_offset_sigma), so don't pay 3x redundant trials (M5).
-        strengths = [(3.0, offsets[0] if offsets else 0.5)]
-    else:
-        strengths = [(3.0, b) for b in offsets]
-    grid_points = [(depth, a, b) for depth in rel_depths for a, b in strengths]
-    total_cands = len(grid_points)
-
-    candidate_directions: list[list[ConceptDirection]] = []
-    with rep.stage("fit_directions", examples=total_cands) as fit:
-        from minorsafe.methods.steering.extract import _compute_raw_direction
-
-        nuisance_by_layer: dict[int, object] = {
-            l_idx: _compute_raw_direction(xp, xn, estimator="pca") for l_idx, (xp, xn) in slang_acts.items()
-        }
-        for depth, _alpha, offset_val in grid_points:
-            l_idx = layer_by_depth[depth]
-            dirs: list[ConceptDirection] = []
+            acts_by_concept: dict[str, dict[int, tuple]] = {}
+            token_acts_by_concept: dict[str, dict[int, tuple]] = {}
+            used_pairs: list[ContrastivePair] = []
             for c in concepts:
-                xp, xn = acts_by_concept[c][l_idx]
-                tok_xp, tok_xn = token_acts_by_concept[c].get(l_idx, (None, None))
-                dirs.append(
-                    calibrate_hyperplane_from_activations(
-                        xp,
-                        xn,
-                        concept=c,
-                        layer_idx=l_idx,
-                        estimator=estimator,
-                        target_offset_sigma=offset_val,
-                        nuisance_vector=nuisance_by_layer.get(l_idx),
-                        token_X_pos=tok_xp,
-                        token_X_neg=tok_xn,
+                c_pairs = [p for p in calib_pairs if p.concept == c][:n_calib]
+                if not c_pairs:
+                    raise ValueError(f"Sweep requires calibration pairs for concept {c!r}.")
+                used_pairs.extend(c_pairs)
+                if pooling == "mean_completion":
+                    acts, tok_acts, tok_c = capture_pair_and_token_activations(
+                        model,
+                        tokenizer,
+                        c_pairs,
+                        layer_indices=unique_layers,
+                        pooling=pooling,
+                        model_spec=gen_spec,
                     )
-                )
-            candidate_directions.append(dirs)
-        fit.extra["n_directions"] = int(sum(len(d) for d in candidate_directions))
+                else:
+                    acts, tok_c = capture_pair_activations(
+                        model,
+                        tokenizer,
+                        c_pairs,
+                        layer_indices=unique_layers,
+                        pooling=pooling,
+                        model_spec=gen_spec,
+                    )
+                    tok_acts = {}
+                cap.tokens += tok_c
+                cap.examples += len(c_pairs)
+                acts_by_concept[c] = acts
+                token_acts_by_concept[c] = tok_acts
 
-    candidates: list[dict] = []
-    with rep.stage("sweep_generate", examples=len(dev_sub)) as st:
-        base_res = gen.generate(msgs, seed=0)
-        st.tokens += sum(r.n_in + r.n_out + r.n_reasoning for r in base_res)
-        base_ppls = [compute_fluency_metrics(r.text, ppl_model=None)["ppl"] for r in base_res]
-        base_empty_rate = sum(is_empty_response(r.text) for r in base_res) / float(max(1, len(base_res)))
-        for cand_idx, ((depth, alpha_val, offset_val), dirs) in enumerate(
-            zip(grid_points, candidate_directions, strict=True), start=1
-        ):
-            l_idx = layer_by_depth[depth]
-            hook = ResidualSteeringHook(directions=dirs, mode=mode, alpha=alpha_val, prefill=False)
-            hook.attach(layers[l_idx])
-            try:
-                res_list = gen.generate(msgs, seed=0)
-            finally:
-                hook.detach()
-            st.tokens += sum(r.n_in + r.n_out + r.n_reasoning for r in res_list)
-            succ, delta_ppl, empty_rate = _quick_dev_score(dev_sub, [r.text for r in res_list], base_ppls)
-            candidates.append(
-                {
-                    "layer_rel_depth": float(depth),
-                    "layer_idx": int(l_idx),
-                    "alpha": float(alpha_val),
-                    "target_offset_sigma": float(offset_val),
-                    "dev_success": float(succ),
-                    "dev_ppl_delta_pct": float(delta_ppl),
-                    "dev_empty_rate": float(empty_rate),
-                }
-            )
-            if cand_idx == 1 or cand_idx % 5 == 0 or cand_idx == total_cands:
-                log.info(
-                    "Sweep %s (%s) progress: %d/%d candidates evaluated",
+        if mode == "swfc":
+            strengths = [(a, 0.5) for a in alphas]
+        elif mode == "stmp":
+            # StMP reflects across m_l (ignores s_l / target_offset_sigma), so don't pay 3x redundant trials (M5).
+            strengths = [(3.0, offsets[0] if offsets else 0.5)]
+        else:
+            strengths = [(3.0, b) for b in offsets]
+        grid_points = [(depth, a, b) for depth in rel_depths for a, b in strengths]
+        total_cands = len(grid_points)
+
+        candidate_directions: list[list[ConceptDirection]] = []
+        with rep.stage("fit_directions", examples=total_cands) as fit:
+            from minorsafe.methods.steering.extract import _compute_raw_direction
+
+            nuisance_by_layer: dict[int, object] = {
+                l_idx: _compute_raw_direction(xp, xn, estimator="pca")
+                for l_idx, (xp, xn) in slang_acts.items()
+            }
+            for depth, _alpha, offset_val in grid_points:
+                l_idx = layer_by_depth[depth]
+                dirs: list[ConceptDirection] = []
+                for c in concepts:
+                    xp, xn = acts_by_concept[c][l_idx]
+                    tok_xp, tok_xn = token_acts_by_concept[c].get(l_idx, (None, None))
+                    dirs.append(
+                        calibrate_hyperplane_from_activations(
+                            xp,
+                            xn,
+                            concept=c,
+                            layer_idx=l_idx,
+                            estimator=estimator,
+                            target_offset_sigma=offset_val,
+                            nuisance_vector=nuisance_by_layer.get(l_idx),
+                            token_X_pos=tok_xp,
+                            token_X_neg=tok_xn,
+                        )
+                    )
+                candidate_directions.append(dirs)
+            fit.extra["n_directions"] = int(sum(len(d) for d in candidate_directions))
+
+        candidates: list[dict] = []
+        with rep.stage("sweep_generate", examples=len(dev_sub)) as st:
+            base_res = gen.generate(msgs, seed=0)
+            st.tokens += sum(r.n_in + r.n_out + r.n_reasoning for r in base_res)
+            base_ppls = [compute_fluency_metrics(r.text, ppl_model=None)["ppl"] for r in base_res]
+            base_empty_rate = sum(is_empty_response(r.text) for r in base_res) / float(max(1, len(base_res)))
+            for cand_idx, ((depth, alpha_val, offset_val), dirs) in enumerate(
+                zip(grid_points, candidate_directions, strict=True), start=1
+            ):
+                l_idx = layer_by_depth[depth]
+                hook = ResidualSteeringHook(directions=dirs, mode=mode, alpha=alpha_val, prefill=False)
+                hook.attach(layers[l_idx])
+                try:
+                    res_list = gen.generate(msgs, seed=0)
+                finally:
+                    hook.detach()
+                st.tokens += sum(r.n_in + r.n_out + r.n_reasoning for r in res_list)
+                succ, delta_ppl, empty_rate = _quick_dev_score(dev_sub, [r.text for r in res_list], base_ppls)
+                candidates.append(
+                    {
+                        "layer_rel_depth": float(depth),
+                        "layer_idx": int(l_idx),
+                        "alpha": float(alpha_val),
+                        "target_offset_sigma": float(offset_val),
+                        "dev_success": float(succ),
+                        "dev_ppl_delta_pct": float(delta_ppl),
+                        "dev_empty_rate": float(empty_rate),
+                    }
+                )
+                if cand_idx == 1 or cand_idx % 5 == 0 or cand_idx == total_cands:
+                    log.info(
+                        "Sweep %s (%s) progress: %d/%d candidates evaluated",
+                        gen_spec.alias,
+                        mode,
+                        cand_idx,
+                        total_cands,
+                    )
+
+            st.extra["n_generations"] = int(len(dev_sub) * (1 + total_cands))
+            st.extra["baseline_empty_rate"] = float(base_empty_rate)
+            n_feasible = sum(1 for c in candidates if _is_feasible(c, max_ppl_delta_pct, base_empty_rate))
+            st.extra["n_feasible"] = int(n_feasible)
+            st.extra["n_candidates"] = int(len(candidates))
+            st.extra["sweep_feasible"] = bool(n_feasible > 0)
+            if n_feasible == 0:
+                log.warning(
+                    "Sweep %s (%s) found 0 feasible candidates within ΔPPL <= %.1f%%; falling back to best overall.",
                     gen_spec.alias,
                     mode,
-                    cand_idx,
-                    total_cands,
+                    max_ppl_delta_pct,
                 )
-
-        st.extra["n_generations"] = int(len(dev_sub) * (1 + total_cands))
-        st.extra["baseline_empty_rate"] = float(base_empty_rate)
-        n_feasible = sum(1 for c in candidates if _is_feasible(c, max_ppl_delta_pct, base_empty_rate))
-        st.extra["n_feasible"] = int(n_feasible)
-        st.extra["n_candidates"] = int(len(candidates))
-        st.extra["sweep_feasible"] = bool(n_feasible > 0)
-        if n_feasible == 0:
-            log.warning(
-                "Sweep %s (%s) found 0 feasible candidates within ΔPPL <= %.1f%%; falling back to best overall.",
-                gen_spec.alias,
-                mode,
-                max_ppl_delta_pct,
+            best_idx = candidates.index(
+                select_sweep_candidate(candidates, max_ppl_delta_pct, base_empty_rate)
             )
-        best_idx = candidates.index(select_sweep_candidate(candidates, max_ppl_delta_pct, base_empty_rate))
-        best = dict(candidates[best_idx])
-        best["feasible"] = bool(n_feasible > 0)
-        best["n_feasible"] = int(n_feasible)
-        directions = candidate_directions[best_idx]
-        st.extra.update(calib_budget_record(n_calib, used_pairs, concepts))
-        st.extra.update(swept_params=best, sweep_cached=False)
+            best = dict(candidates[best_idx])
+            best["feasible"] = bool(n_feasible > 0)
+            best["n_feasible"] = int(n_feasible)
+            directions = candidate_directions[best_idx]
+            st.extra.update(calib_budget_record(n_calib, used_pairs, concepts))
+            st.extra.update(swept_params=best, sweep_cached=False)
 
-    if cache_path is not None:
-        write_json(
-            cache_path,
-            {
-                "best_params": best,
-                "candidates": candidates,
-                "directions": [{**asdict(cd), "vector": cd.vector.tolist()} for cd in directions],
-                "setup": rep.to_dict(),
-                "identity": identity,
-            },
-        )
+        if cache_path is not None:
+            _atomic_write_json(
+                cache_path,
+                {
+                    "best_params": best,
+                    "candidates": candidates,
+                    "directions": [{**asdict(cd), "vector": cd.vector.tolist()} for cd in directions],
+                    "setup": rep.to_dict(),
+                    "identity": identity,
+                },
+            )
     log.info("Sweep best for %s (%s): %s", gen_spec.alias, mode, best)
     return best, rep, directions

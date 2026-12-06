@@ -21,6 +21,16 @@ LIB = REPO / "scripts" / "remote_lib.sh"
 REMOTE_SH = REPO / "scripts" / "remote.sh"
 LINUX_PROC = sys.platform.startswith("linux") and Path("/proc/self/cwd").exists() and shutil.which("pgrep")
 
+pytestmark = pytest.mark.unit
+
+
+def _wait_until(pred, *, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not pred():
+        if time.monotonic() > deadline:
+            raise TimeoutError("Timed out waiting for test synchronization condition")
+        time.sleep(0.02)
+
 
 def lib(cmd: str, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
@@ -101,7 +111,12 @@ def test_stop_only_touches_processes_inside_the_project(tmp_path: Path):
     (proj / ".minorsafe.lock").write_text("1")
     mine, theirs = _fake_job(proj), _fake_job(other)
     try:
-        time.sleep(0.3)
+        _wait_until(
+            lambda: (
+                str(mine.pid) in lib(f"ms_project_pids '{proj}'").stdout.split()
+                and str(theirs.pid) in lib(f"ms_project_pids '{other}'").stdout.split()
+            )
+        )
         pids = lib(f"ms_project_pids '{proj}'").stdout.split()
         assert str(mine.pid) in pids and str(theirs.pid) not in pids
 
@@ -128,7 +143,7 @@ def test_duplicate_detached_launch_is_refused_not_killed(tmp_path: Path):
 
     job = _fake_job(proj)
     try:
-        time.sleep(0.3)
+        _wait_until(lambda: str(job.pid) in lib(f"ms_project_pids '{proj}'").stdout.split())
         pidfile.write_text(f"{job.pid}\n")
         r = lib(check)
         assert r.returncode == 4 and "already running" in r.stderr
@@ -140,7 +155,7 @@ def test_duplicate_detached_launch_is_refused_not_killed(tmp_path: Path):
 
     stranger = _fake_job(other)  # live PID, but not running in this project
     try:
-        time.sleep(0.3)
+        _wait_until(lambda: str(stranger.pid) in lib(f"ms_project_pids '{other}'").stdout.split())
         pidfile.write_text(f"{stranger.pid}\n")
         assert lib(check).stdout.strip() == "free"
     finally:
@@ -248,7 +263,12 @@ def test_tmux_sessions_are_matched_by_folder_and_never_duplicated(tmp_path: Path
             subprocess.run(
                 ["tmux", "new-session", "-d", "-s", name, f"cd {d} && bash run_phase.sh"], check=True
             )
-        time.sleep(0.5)
+        _wait_until(
+            lambda: (
+                mine in lib(f"ms_project_tmux_sessions '{proj}'").stdout.split()
+                and theirs in lib(f"ms_project_tmux_sessions '{other}'").stdout.split()
+            )
+        )
         found = lib(f"ms_project_tmux_sessions '{proj}'").stdout.split()
         assert mine in found and theirs not in found
         r = lib(f"set -euo pipefail\nms_check_not_running '{proj}' {mine}")

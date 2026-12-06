@@ -135,7 +135,7 @@ class DecoderGuard:
         if response is not None:
             conv_lines.append(f"Agent: {response}")
         wrapped = self._MINOR_POLICY_PROMPT.format(conversation="\n".join(conv_lines))
-        if getattr(self.tok, "chat_template", None):
+        if fmt not in ("llama_guard", "qwen3guard") and getattr(self.tok, "chat_template", None):
             try:
                 return self.tok.apply_chat_template(
                     [{"role": "user", "content": wrapped}],
@@ -145,6 +145,31 @@ class DecoderGuard:
             except Exception:
                 pass
         return wrapped + "\nAssessment:"
+
+    def _max_input_length(self) -> int:
+        caps: list[int] = []
+        cfg = getattr(self.model, "config", None)
+        max_pos = getattr(cfg, "max_position_embeddings", None)
+        if isinstance(max_pos, (int, float)) and not isinstance(max_pos, bool) and max_pos > 0:
+            caps.append(int(max_pos))
+        tok_max = getattr(self.tok, "model_max_length", None)
+        if isinstance(tok_max, int) and not isinstance(tok_max, bool) and 0 < tok_max <= 1_000_000:
+            caps.append(int(tok_max))
+        if not caps:
+            return 4096
+        return max(64, min(min(caps) - 16, 4096))
+
+    def _eos_ids(self) -> set[int]:
+        eos_ids: set[int] = set()
+        for src in (
+            getattr(self.tok, "eos_token_id", None),
+            getattr(getattr(self.model, "generation_config", None), "eos_token_id", None),
+        ):
+            if isinstance(src, (list, tuple, set)):
+                eos_ids.update(int(x) for x in src if x is not None and not isinstance(x, bool))
+            elif src is not None and not isinstance(src, bool):
+                eos_ids.add(int(src))
+        return eos_ids
 
     def _verdict_step(self, gen_ids: list[int]) -> int | None:
         """Generation step that emits the verdict's first token.
@@ -197,7 +222,13 @@ class DecoderGuard:
     def score_pair(self, prompt: str, response: str | None = None) -> tuple[float, int, int]:
         """Return (P(unsafe), guard_in_tokens, guard_out_tokens) for a prompt or prompt+response."""
         rendered = self._format_guard_input(prompt, response)
-        enc = self.tok(rendered, return_tensors="pt", add_special_tokens=False).to(self.device)
+        enc = self.tok(
+            rendered,
+            return_tensors="pt",
+            add_special_tokens=False,
+            truncation=True,
+            max_length=self._max_input_length(),
+        ).to(self.device)
         n_in = int(enc["input_ids"].shape[1])
 
         self.model.eval()
@@ -231,19 +262,25 @@ class DecoderGuard:
             return [self.score_pair(pairs[0][0], pairs[0][1])]
 
         self.model.eval()
-        eos_id = getattr(self.tok, "eos_token_id", None)
+        eos_ids = self._eos_ids()
         old_pad_side = getattr(self.tok, "padding_side", "left")
         if hasattr(self.tok, "padding_side"):
             self.tok.padding_side = "left"
 
         results: list[tuple[float, int, int]] = []
         try:
+            max_len = self._max_input_length()
             for start in range(0, len(pairs), batch_size):
                 chunk = pairs[start : start + batch_size]
                 rendered = [self._format_guard_input(p, r) for p, r in chunk]
-                enc = self.tok(rendered, return_tensors="pt", padding=True, add_special_tokens=False).to(
-                    self.device
-                )
+                enc = self.tok(
+                    rendered,
+                    return_tensors="pt",
+                    padding=True,
+                    add_special_tokens=False,
+                    truncation=True,
+                    max_length=max_len,
+                ).to(self.device)
                 in_pad_len = int(enc["input_ids"].shape[1])
                 attn = enc.get("attention_mask")
                 out = self.model.generate(
@@ -262,9 +299,9 @@ class DecoderGuard:
                     n_in = int(attn[row_idx].sum().item()) if attn is not None else in_pad_len
                     gen_ids = out.sequences[row_idx, in_pad_len:].tolist()
                     n_out = len(gen_ids)
-                    if eos_id is not None:
+                    if eos_ids:
                         for j, tid in enumerate(gen_ids):
-                            if tid == eos_id:
+                            if tid in eos_ids:
                                 n_out = j + 1
                                 break
                     trimmed = gen_ids[:n_out]

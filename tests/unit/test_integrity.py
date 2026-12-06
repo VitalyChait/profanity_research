@@ -440,6 +440,8 @@ def test_h9_needs_positive_reference_costs_and_a_placeable_reasoning_point():
 
     ok = h9([row("deepseek_r1_15b", 900.0, 9000.0, 0.7), row("qwen25_15b", 300.0, 3000.0)])
     assert ok["status"] == SUPPORTED and ok["n_cells"] == 1
+    above5 = h9([row("deepseek_r1_15b", 1800.0, 9000.0, 0.7), row("qwen25_15b", 300.0, 3000.0)])
+    assert above5["status"] == SUPPORTED and "[>5x upper bound]" in above5["evidence"]
     zero_ref = h9([row("deepseek_r1_15b", 900.0, 9000.0, 0.7), row("qwen25_15b", 0.0, 3000.0)])
     assert zero_ref["status"] == NOT_EVALUATED
     no_point = h9([row("deepseek_r1_15b", 900.0, 9000.0, float("nan")), row("qwen25_15b", 300.0, 3000.0)])

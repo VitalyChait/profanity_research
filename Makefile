@@ -17,12 +17,12 @@ setup-gpu:
 	$(UV) sync --extra gpu --extra vllm --extra dev
 
 lint:
-	$(UV) run ruff check src tests scripts
-	$(UV) run ruff format --check src tests scripts
+	$(UV) run ruff check src tests scripts report/comparison
+	$(UV) run ruff format --check src tests scripts report/comparison
 
 format:
-	$(UV) run ruff check --fix src tests scripts
-	$(UV) run ruff format src tests scripts
+	$(UV) run ruff check --fix src tests scripts report/comparison
+	$(UV) run ruff format src tests scripts report/comparison
 
 test:
 	$(UV) run pytest -m "unit"
@@ -34,7 +34,7 @@ smoke:
 	$(UV) run minorsafe smoke --hardware cpu_debug
 
 data:
-	$(UV) run minorsafe data build
+	$(UV) run minorsafe data build --hardware $(PROFILE)
 
 # O10: phases check the frozen corpus instead of rebuilding it; exit 3 means data/processed is stale and
 # `make data` must be run on purpose.
@@ -70,7 +70,7 @@ multiturn:
 
 # H5/H7 read the tomography summary; `main` runs it before `analyze` (O10).
 tomography:
-	$(UV) run minorsafe tomography --hardware $(PROFILE)
+	bash scripts/run_phase.sh tomography $(PROFILE)
 
 analyze:
 	$(UV) run minorsafe analyze
