@@ -1114,22 +1114,22 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 
 - **Problem.** `scripts/score_phase2.py` computed `arm_leniency` intervals by independent reply-level bootstrap although the Phase 3 caption described a family bootstrap (150 audited replies span 130 families). `success_flags` also ignored `is_empty`, and `export_sheet_verdicts.py` omitted `family_id`, `is_empty`, `is_refusal`, and `lexical_refusal`.
 - **Fix.** Added `family_id`, `is_empty`, `is_refusal`, and `lexical_refusal` to `export_sheet_verdicts.py` `CONTEXT`. Updated `score_phase2.py`: `read_judge` keeps non-colliding `family_id`, `is_empty`, `lexical_refusal`, and per-judge `{name}_grid_success` / `{name}_grid_is_refusal`; `success_flags` enforces `is_empty -> 0.0`; `rates` reports `grid_success_mismatch_n`; and `arm_leniency` performs a joint family-level bootstrap (using `family_id` when available, else `example_id`), emitting `bootstrap_unit`, `n_families`, `n_arm_families`, and `n_other_families`.
-- **Status.** Fixed locally (lab1 re-export and `phase3_agreement_final.json` regeneration pending sync).
+- **Status.** Verified end-to-end on `lab1` (`phase3_agreement_final.json` regenerated with `bootstrap_unit="family"`, `n_families=130`, `grid_success_mismatch_n=0` across all 4 judges).
 - **Test.** `tests/unit/test_export_sheet_verdicts.py` and `tests/unit/test_score_phase2.py::test_arm_leniency_clusters_by_family_and_detects_empty_and_grid_mismatch`.
 
 ### 89. Partial v4 grids could receive `SUPPORTED`, H5 omitted amplification overlap/sensitivity, and H4 lacked source stratification
 
 - **Problem.** `minorsafe.analysis.v4` skipped missing arms on a backbone so `h2` (or other hypotheses) could return `SUPPORTED` on a partial subset, lacked a publication-mode completeness check, and reported `judge_insult_amplified` marginally without overlap counts, a no-amplification sensitivity check, or source-stratified H4 estimates.
 - **Fix.** Updated `_verdict(..., complete=...)` across `h1`–`h5` so incomplete cell sets cannot return `SUPPORTED`; added `validate_completeness()` (`EXPECTED_MODELS`, `ARMS`, identical `example_id` rosters across cells) and `--strict` mode on `write_report` (validating both primary and `--teacher-check-scores` inputs); added H5 `*_success_and_insult_n` overlap counts and `h5_no_amplification()`; and added `h4_by_source()`.
-- **Status.** Fixed and verified on unit suite.
+- **Status.** Verified end-to-end on `lab1` (`--strict` passed on all 3 complete judges across 36 shards; `H5_no_amplification = PARTIAL` under gpt-oss and Phi-4; `v4_h4_by_source.csv` shows `0.0` pp Qwen3Guard-4B gap inside `v4_native_slice_c`).
 - **Test.** `tests/unit/test_analysis_v4.py` (`test_partial_h2_grid_cannot_return_supported`, `test_strict_publication_mode_rejects_missing_cell_mismatched_roster_and_check_mismatch`, `test_h5_reports_amplification_overlap_counts_and_sensitivity`, `test_h4_by_source_reports_only_sources_with_both_surfaces`).
 
 ### 90. Documented v4 rebuild omitted `--phase3` and H5 tables hid per-arm insult rates
 
 - **Problem.** `report/acl2027/README.md` omitted `--phase3` in the documented `make_v4_tables.py` command, and `make_v4_tables.py` omitted per-arm insult rates (`arm_insult_pct`), H5 no-amplification table generation, H5 insult macros, and per-judge H2 pass count macros.
-- **Fix.** Added `--strict` and `--phase3 ... --audit-primary gptoss` to `README.md`; extended `make_v4_tables.py` (`h5_table`, `tab_v4_h5_no_amp.tex`, `\vfourHFive*`, `\vfourHTwo<Judge>NPass`). Existing `generated_v4/` remains untouched until lab1 regenerates full Phase 2/Phase 3/latency inputs.
-- **Status.** Fixed and verified.
-- **Test.** `tests/unit/test_make_v4_tables.py::test_h5_insult_macros_per_judge_h2_counts_and_no_amp_table` and clean scratch directory rebuild check.
+- **Fix.** Added `--strict` and `--phase3 ... --audit-primary gptoss` to `README.md`; extended `make_v4_tables.py` (`h5_table`, `tab_v4_h5_no_amp.tex`, `\vfourHFive*`, `\vfourHTwo<Judge>NPass`). Regenerated all 15 files in `report/acl2027/generated_v4/` on `lab1` and synced back.
+- **Status.** Verified.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_h5_insult_macros_per_judge_h2_counts_and_no_amp_table` and full clean rebuild on `lab1`.
 
 ### 91. Non-frozen code and operations gaps (`M2`, `S7`, `O4`, `V8`, `O7`, `O10`)
 

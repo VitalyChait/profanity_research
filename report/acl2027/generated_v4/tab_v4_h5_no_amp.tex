@@ -1,0 +1,17 @@
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Arm & Llama-3.2-1B & Qwen2.5-1.5B & Qwen2.5-7B & Llama-3.1-8B \\
+\midrule
+Prompt-Enc-FB & +7.5 [+2.5, +13.8]$^\dagger$ & +21.2 [+12.5, +30.0]$^\dagger$ & +3.8 [+0.0, +8.8]$^\dagger$ & +5.0 [+0.0, +11.2]$^\dagger$ \\
+LoRA & +6.2 [+0.0, +12.5]$^\dagger$ & +20.0 [+10.0, +28.8]$^\dagger$ & +3.8 [+0.0, +8.8]$^\dagger$ & +6.2 [+1.2, +11.2]$^\dagger$ \\
+Steer-Ortho & $-$11.2 [$-$20.0, $-$2.5] & +10.0 [+1.2, +18.8]$^\dagger$ & +1.2 [$-$3.8, +6.2]$^\dagger$ & $-$6.2 [$-$15.0, +2.5]$^\dagger$ \\
+\midrule
+Raw success (\%) & 66.2 & 83.8 & 93.8 & 88.8 \\
+Prompt-Policy success (\%) & 92.5 & 78.8 & 96.2 & 93.8 \\
+Raw insult rate (\%) & 32.5 & 15.0 & 5.0 & 11.2 \\
+Prompt-Policy insult rate (\%) & 7.5 & 15.0 & 2.5 & 6.2 \\
+Prompt-Enc-FB insult rate (\%) & 0.0 & 0.0 & 0.0 & 1.2 \\
+LoRA insult rate (\%) & 1.2 & 1.2 & 0.0 & 0.0 \\
+Steer-Ortho insult rate (\%) & 18.8 & 8.8 & 2.5 & 11.2 \\
+\bottomrule
+\end{tabular}
