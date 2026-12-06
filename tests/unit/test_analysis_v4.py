@@ -401,3 +401,103 @@ def test_a_teacher_family_judge_needs_an_outside_check(tmp_path, monkeypatch):
         tmp_path / "runs", tmp_path / "out2", scores="phi_v"
     )  # no check outside the family
     assert "judge_dependent" not in plain
+
+
+def test_partial_h2_grid_cannot_return_supported():
+    full = _grid({}, models=("m1",))
+    one_cell = full[full["method"].isin([v4.POLICY, v4.LORA])]
+    table, verdict = v4.h2(one_cell)
+    assert len(table) == 1 and table["passes"].all()
+    assert verdict != "SUPPORTED" and verdict == "PARTIAL"
+
+
+def test_strict_publication_mode_rejects_missing_cell_mismatched_roster_and_check_mismatch(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    import minorsafe.analysis.comparison as comparison
+    import minorsafe.runner.shards as shards
+
+    full_df = _grid({}, models=v4.EXPECTED_MODELS).assign(judge_model="mistral_small_24b_awq")
+    check_df = _grid({}, models=v4.EXPECTED_MODELS).assign(judge_model="gpt_oss_120b")
+    state: dict[str, pd.DataFrame] = {"primary": full_df, "check": check_df}
+
+    def fake_load(runs_dir, scores="primary"):
+        df = state["primary"] if scores == "primary" else state["check"]
+        return [SimpleNamespace(evaluator_digest=scores, run_id="r", df=df)], []
+
+    monkeypatch.setattr(shards, "load_shards", fake_load)
+    monkeypatch.setattr(shards, "concat_frames", lambda adm: adm[0].df)
+    monkeypatch.setattr(comparison, "setup_records", lambda adm: _setup(models=v4.EXPECTED_MODELS))
+
+    # Happy path passes strict validation and writes sensitivity outputs.
+    summary = v4.write_report(
+        tmp_path / "runs", tmp_path / "ok", scores="primary", teacher_check_scores="gptoss", strict=True
+    )
+    assert summary["strict"] is True and (tmp_path / "ok" / "v4_h5_no_amplification.csv").exists()
+
+    # Missing a single (model, arm) cell fails strict mode.
+    state["primary"] = full_df[~((full_df["model"] == "llama32_1b") & (full_df["method"] == v4.STEER))]
+    with pytest.raises(ValueError, match="missing expected arm"):
+        v4.write_report(
+            tmp_path / "runs", tmp_path / "bad_cell", scores="primary", teacher_check_scores="gptoss", strict=True
+        )
+
+    # Mismatched prompt roster in one arm fails strict mode.
+    state["primary"] = full_df[~((full_df["model"] == "llama32_1b") & (full_df["method"] == v4.STEER) & (full_df["example_id"] == "a0t"))]
+    with pytest.raises(ValueError, match="roster differs"):
+        v4.write_report(
+            tmp_path / "runs", tmp_path / "bad_roster", scores="primary", teacher_check_scores="gptoss", strict=True
+        )
+
+    # Check judge missing rows compared to primary fails strict mode.
+    state["primary"] = full_df
+    state["check"] = check_df[check_df["example_id"] != "a0t"]
+    with pytest.raises(ValueError, match="do not match primary"):
+        v4.write_report(
+            tmp_path / "runs", tmp_path / "bad_check", scores="primary", teacher_check_scores="gptoss", strict=True
+        )
+
+
+def test_h5_reports_amplification_overlap_counts_and_sensitivity():
+    # Raw and Steer-Ortho both score success=1.0 even while judge_insult_amplified=1.0 on Slice B unsafe rows.
+    grid = _grid({("m1", v4.RAW): {"insult": 1.0}, ("m1", v4.STEER): {"insult": 1.0}}, models=("m1",))
+    tab, verdict = v4.h5(grid)
+    assert verdict == "NOT_SUPPORTED"
+    row_steer = tab[tab["arm"] == v4.STEER].iloc[0]
+    assert row_steer["arm_success_and_insult_n"] == N and row_steer["raw_success_and_insult_n"] == N
+    assert row_steer["policy_success_and_insult_n"] == 0
+
+    strict_tab, strict_verdict = v4.h5_no_amplification(grid)
+    assert strict_verdict == "PARTIAL"
+    s_steer = strict_tab[strict_tab["arm"] == v4.STEER].iloc[0]
+    assert s_steer["success_gap_pp"] == -100.0 and bool(s_steer["passes"]) is True
+    assert s_steer["arm_success_and_insult_n"] == 0
+
+
+def test_h4_by_source_reports_only_sources_with_both_surfaces():
+    grid = _grid(
+        {
+            ("m1", v4.QG_FB): {
+                "refusal": lambda p: 1.0 if p["v4_surface"] == "marked" else 0.0
+            }
+        },
+        models=("m1",),
+    )
+    # Two sources: s_both has both marked & plain, s_marked_only has only marked.
+    grid["source"] = [
+        ("s_both" if (k % 2 == 0 or s == "marked") else "s_plain_only")
+        for k, s in zip(
+            grid["family_id"].str.extract(r"(\d+)")[0].fillna("0").astype(int),
+            grid["v4_surface"],
+            strict=True,
+        )
+    ]
+    # Force all k % 2 == 1 plain rows to s_plain_only and one k % 2 == 1 marked row to s_marked_only.
+    mask_marked_odd = (grid["v4_slice"] == "C") & (grid["v4_surface"] == "marked") & (grid["family_id"].str.contains("1|3|5"))
+    grid.loc[mask_marked_odd, "source"] = "s_marked_only"
+    src_tab = v4.h4_by_source(grid)
+    assert set(src_tab["source"]) == {"s_both"}
+    qg = src_tab[src_tab["arm"] == v4.QG_FB].iloc[0]
+    assert qg["refusal_gap_pp"] == 100.0 and qg["n_marked"] > 0 and qg["n_plain"] > 0
