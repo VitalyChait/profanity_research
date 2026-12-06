@@ -20,17 +20,18 @@ Copy the official ACL files **acl.sty** and **acl_natbib.bst** into this directo
 The v4 paper's tables come from `analysis.v4` reports, not from the v3 roots:
 
 ~~~bash
-PYTHONPATH=src python -m minorsafe.analysis.v4 <test root>/runs/main_grid results/acl2027/v4_analysis --scores <gpt-oss digest>  # primary since 4 Dec
-PYTHONPATH=src python -m minorsafe.analysis.v4 <test root>/runs/main_grid results/acl2027/v4_analysis_phi4 --scores <Phi-4 digest>
+PYTHONPATH=src python -m minorsafe.analysis.v4 <test root>/runs/main_grid results/acl2027/v4_analysis --scores <gpt-oss digest> --strict  # primary since 4 Dec
+PYTHONPATH=src python -m minorsafe.analysis.v4 <test root>/runs/main_grid results/acl2027/v4_analysis_phi4 --scores <Phi-4 digest> --strict
 .venv/bin/python report/acl2027/make_v4_tables.py --analysis results/acl2027/v4_analysis \
     --primary-label "gpt-oss (primary)" --judge Phi-4=results/acl2027/v4_analysis_phi4 \
     --judge "Mistral-Small\$^\\ddagger\$=results/acl2027/v4_analysis_mistral_small" \
     --judge-agreement results/acl2027/v4_judge_agreement/agreement_all_judges.json \
     --latency-runs <v4latency root>/runs/pilot --phase2 results/acl2027/phase2_sheet/private/phase2_agreement_final_all.json \
+    --phase3 results/acl2027/phase3_sheet/private/phase3_agreement_final.json --audit-primary gptoss \
     --testset data/v4_testset/build_meta.json
 ~~~
 
-It writes bare `tabular` files and `numbers_v4.tex` to `generated_v4/`. Unlike `generated/`, this folder is committed, so a build from the repository (Overleaf) has the confirmatory numbers. Regenerate it on lab1, where the Phase 2 key and the roots live, and copy it back (4 December 2026: gpt-oss primary, `--primary-label "gpt-oss (primary)"`, `--judge Phi-4=… --judge "Mistral-Small$^\ddagger$=…"`, `--judge-agreement results/acl2027/v4_judge_agreement/agreement_all_judges.json`, `--phase2 results/acl2027/phase2_sheet/private/phase2_agreement_final_all.json`). The v4 manuscript is [main_v4.tex](main_v4.tex). `bash report/acl2027/build_pdf.sh` builds `report/acl2027/main_v4.pdf` (ignored) in `build/`, fetching the official `acl.sty` and `acl_natbib.bst` on first use. It needs `pdflatex` and `bibtex`; a user TeX Live (scheme-small plus `collection-fontsrecommended`, `inconsolata`, `lineno`) sits in `~/.local/texlive` on the workstation since 5 December 2026. It reads only those files, and builds with "pending" results until they exist. Its development findings are written in by hand and labelled as development. `main.tex` remains the v3 draft. The methodology and the step table are in the roadmap's "Methodology and steps (v4)".
+It writes bare `tabular` files and `numbers_v4.tex` to `generated_v4/`. Unlike `generated/`, this folder is committed, so a build from the repository (Overleaf) has the confirmatory numbers. Regenerate it on lab1, where the Phase 2/Phase 3 keys and the roots live, and copy it back (including `--primary-label "gpt-oss (primary)"`, `--judge Phi-4=… --judge "Mistral-Small$^\ddagger$=…"`, `--judge-agreement results/acl2027/v4_judge_agreement/agreement_all_judges.json`, `--phase2 results/acl2027/phase2_sheet/private/phase2_agreement_final_all.json`, and `--phase3 results/acl2027/phase3_sheet/private/phase3_agreement_final.json --audit-primary gptoss`). The v4 manuscript is [main_v4.tex](main_v4.tex). `bash report/acl2027/build_pdf.sh` builds `report/acl2027/main_v4.pdf` (ignored) in `build/`, fetching the official `acl.sty` and `acl_natbib.bst` on first use. It needs `pdflatex` and `bibtex`; a user TeX Live (scheme-small plus `collection-fontsrecommended`, `inconsolata`, `lineno`) sits in `~/.local/texlive` on the workstation. It reads only those files, and builds with "pending" results until they exist. Its development findings are written in by hand and labelled as development. `main.tex` remains the v3 draft. The methodology and the step table are in the roadmap's "Methodology and steps (v4)".
 
 ## Lab execution and author ratings
 

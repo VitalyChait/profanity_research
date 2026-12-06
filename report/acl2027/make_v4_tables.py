@@ -203,7 +203,7 @@ def _true(value) -> bool:
 
 
 def h5_table(h5: pd.DataFrame) -> str:
-    """H5 cells (success gap to Prompt-Policy), then Raw's and Prompt-Policy's success and insult rates per backbone."""
+    """H5 cells (success gap to Prompt-Policy), then Raw's, Prompt-Policy's and each arm's insult rates per backbone."""
     rates = h5.drop_duplicates("model").set_index("model")
     extra = [
         (label, *(fmt(rates.at[m, col]) if m in rates.index else "--" for m in MODELS))
@@ -215,6 +215,12 @@ def h5_table(h5: pd.DataFrame) -> str:
         )
         if col in rates.columns
     ]
+    if "arm_insult_pct" in h5.columns and h5["arm_insult_pct"].notna().any():
+        by_arm_model = h5.set_index(["arm", "model"])["arm_insult_pct"].to_dict()
+        for arm in [a for a in ARMS if a in set(h5["arm"])]:
+            vals = [by_arm_model.get((arm, m), math.nan) for m in MODELS]
+            if any(v is not None and math.isfinite(float(v)) for v in vals):
+                extra.append((f"{ARMS[arm]} insult rate (\\%)", *(fmt(v) for v in vals)))
     return _arm_by_model(h5, "success_gap_pp", "ci_low_pp", "ci_high_pp", fails="passes", extra_rows=extra)
 
 
@@ -376,6 +382,17 @@ def numbers(
         policy = h5.drop_duplicates("model")["policy_success_pct"]
         macro("vfourHFivePolicyMin", fmt(policy.min(), 0))
         macro("vfourHFivePolicyMax", fmt(policy.max(), 0))
+    if h5 is not None and not h5.empty:
+        if "raw_insult_pct" in h5.columns and h5["raw_insult_pct"].notna().any():
+            macro("vfourHFiveRawInsultMax", fmt(h5["raw_insult_pct"].max(), 1))
+        if "policy_insult_pct" in h5.columns and h5["policy_insult_pct"].notna().any():
+            macro("vfourHFivePolicyInsultMax", fmt(h5["policy_insult_pct"].max(), 1))
+        if "arm_insult_pct" in h5.columns:
+            steer_ins = h5.loc[h5["arm"] == "steer_ortho", "arm_insult_pct"].dropna()
+            if not steer_ins.empty:
+                macro("vfourHFiveSteerInsultMax", fmt(steer_ins.max(), 1))
+    if "H5_no_amplification" in summary:
+        macro("vfourHFiveNoAmpVerdict", VERDICTS.get(str(summary.get("H5_no_amplification")), "--"))
     return "\n".join(lines) + "\n"
 
 
@@ -606,6 +623,9 @@ def build(
         )
     if h5 is not None and not h5.empty:
         written["tab_v4_h5.tex"] = h5_table(h5)
+    h5_no_amp = _read(analysis, "v4_h5_no_amplification.csv")
+    if h5_no_amp is not None and not h5_no_amp.empty:
+        written["tab_v4_h5_no_amp.tex"] = h5_table(h5_no_amp)
     if costs is not None and not costs.empty:
         written["tab_v4_cost.tex"] = cost_table(costs, per_model=False)
         written["tab_v4_cost_full.tex"] = cost_table(costs, per_model=True)
@@ -616,6 +636,18 @@ def build(
     if phase2 is not None and phase2.exists():
         written["tab_v4_agreement.tex"] = agreement_table(json.loads(phase2.read_text()))
     written["numbers_v4.tex"] = numbers(summary, h1, costs, h2, h3, h4, h5)
+    for jlabel, jdir in (judges or {}).items():
+        jh2 = _read(jdir, "v4_h2.csv")
+        if jh2 is not None and not jh2.empty and "passes" in jh2.columns:
+            # Map judge labels (including TeX suffixes like "Phi-4" or "Mistral-Small$^\ddagger$") to pure ASCII letter tags.
+            clean = jlabel.split("$")[0]
+            digit_words = {"0": "Zero", "1": "One", "2": "Two", "3": "Three", "4": "Four", "5": "Five", "6": "Six", "7": "Seven", "8": "Eight", "9": "Nine"}
+            tag = "".join(digit_words[c] if c in digit_words else (c if c.isascii() and c.isalpha() else "") for c in clean)
+            if tag:
+                written["numbers_v4.tex"] += (
+                    rf"\newcommand{{\vfourHTwo{tag}NPass}}{{{int(jh2['passes'].map(_true).sum())}}}" + "\n"
+                    rf"\newcommand{{\vfourHTwo{tag}NCells}}{{{len(jh2)}}}" + "\n"
+                )
     if judge_agreement is not None and judge_agreement.exists():
         table, macros = judges_table(json.loads(judge_agreement.read_text()))
         written["tab_v4_judges.tex"] = table

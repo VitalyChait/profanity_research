@@ -348,3 +348,29 @@ def test_build_writes_the_audit_table_and_appends_its_macros(tmp_path):
     names = tables.build(analysis, tmp_path / "out", phase3=report)
     assert "tab_v4_audit.tex" in names
     assert r"\vfourAuditN}{150}" in (tmp_path / "out" / "numbers_v4.tex").read_text()
+
+
+def test_h5_insult_macros_per_judge_h2_counts_and_no_amp_table(tmp_path):
+    analysis, _ = _report(
+        tmp_path,
+        overrides={("llama32_1b", v4.STEER): {"insult": 1.0}, ("llama31_8b", v4.RAW): {"insult": 0.5}},
+    )
+    # Include an H5 no-amplification sensitivity CSV alongside primary.
+    pd.read_csv(analysis / "v4_h5.csv").to_csv(analysis / "v4_h5_no_amplification.csv", index=False)
+    phi = tmp_path / "phi"
+    phi.mkdir()
+    (phi / "v4_hypotheses.json").write_text(json.dumps({"H1": "NOT_SUPPORTED", "H2": "SUPPORTED"}))
+    h2_df = pd.read_csv(analysis / "v4_h2.csv")
+    h2_df["passes"] = True
+    h2_df.to_csv(phi / "v4_h2.csv", index=False)
+
+    out = tmp_path / "fresh_out"
+    names = tables.build(analysis, out, judges={"Phi-4": phi}, phase3=None)
+    assert {"tab_v4_h5.tex", "tab_v4_h5_no_amp.tex"} <= set(names)
+    h5_tex = (out / "tab_v4_h5.tex").read_text()
+    assert r"Steer-Ortho insult rate (\%)" in h5_tex
+    macros = (out / "numbers_v4.tex").read_text()
+    assert r"\newcommand{\vfourHFiveSteerInsultMax}{100.0}" in macros
+    assert r"\newcommand{\vfourHFiveRawInsultMax}{50.0}" in macros
+    assert rf"\newcommand{{\vfourHTwoPhiFourNPass}}{{{len(h2_df)}}}" in macros
+    assert rf"\newcommand{{\vfourHTwoPhiFourNCells}}{{{len(h2_df)}}}" in macros

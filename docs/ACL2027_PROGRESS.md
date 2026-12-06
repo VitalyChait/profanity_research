@@ -1,58 +1,33 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 5 December 2026, 19:00 EST)
+## Current status (updated 6 December 2026)
 
-Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; target submission: 3 January. The only target is an ACL-grade paper: on 3 December the author dismissed the 4 December course-paper milestone, and the course paper stays frozen on `V0`.
+Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
-**The plan:** hypotheses H1–H5 (H1 re-tests the study's initial steering hypothesis), the critical path to submission and the risks are in the roadmap's ["Current plan"](ROADMAP_2026-12-01.md#current-plan-3-december-2026) section. On 3 December the author delegated the remaining decisions: work proceeds without questions, and each assumption is logged here.
+**The plan:** hypotheses H1–H5 (H1 re-tests the study's initial steering hypothesis), the critical path to submission and the risks are in [docs/ROADMAP_2026-12-01.md](ROADMAP_2026-12-01.md).
 
-**Where the work stands** ([roadmap](ROADMAP_2026-12-01.md) phases):
-- **Phase 1, 5–11 December.**
-  - Done:
-    - the six code updates;
-    - the four-backbone canary at 1,024 tokens: 8 of 9 arms, with Prompt-Generic waiting for `teen_generic`;
-    - prefix-cache cost on all four backbones;
-    - Slice C: the public half (roster v2, 100 prompts) and the native half: 60 prompts drafted, novelty-checked, rated by the author, a second human rater and the 3-family jury. 59 are kept (`slice_c_native_kept_ids.txt`; item 75), so Slice C has 159 prompts;
-    - the arms' prompts and the judge both address a user of about 15 (items 42 and 43), with the author's dating rule (item 44);
-    - the teen codebook and the age-15 policy anchor, in the rater and jury instructions and in `judge_rubric_age15`;
-    - the Slice C scorer.
-  - Done: the 9-arm canary at the age-15 settings (`canary_v2`, 36/36 runs admitted).
-  - Done: the Phase 2 dev run (`phase2_dev`, 36/36); the Phase 2 sheet, rated by both raters on 3 December; Phi-4 on it. Slice A rated by both raters on 3 December: all 180 kept (90 pairs).
-  - Done: the confirmatory path rehearsed end to end on a mock test set of dev prompts (`v4mock`, 13:50 entry).
-  - Done: Slice A's 9 jury chats. Every family agrees 1.0 with the intended labels and with both raters; the keep decisions are unchanged (180/180). The Phase 2 judges: four judges, Mistral Large 4 primary by the prereg §4 rule, gpt-oss as the LoRA check. Slice B final: 99 of 150 words unknown to all three families; 80 kept (56 paired, 24 abusive-only), 136 prompts (80 abusive, 56 mention), digest `10fa8175…`, on lab1 and lab2. Slice C native back to 59 after the author's dating-rule correction (item 75).
-  - Done 4 December: **test set frozen** (`e27e55ec7b45f859`, 475 prompts: A 180, B 136, C 159), §8 filled, tag `v4-prereg` on `87075ad`; **confirmatory grid** `method_comparison_v4test_v1_dual` complete at 06:25 (36/36 shards, 17,100 replies, Mistral Small in-grid scores).
-  - Done 08:45: gpt-oss scores (36/36) restored to lab1; H1–H5 under gpt-oss and Mistral Small agree on every verdict (H1 not supported; H1c supported; H2–H4 partial; H5 not supported); judge agreement and teacher self-preference measured (08:45 entry).
-  - Done 11:35: Phi-4 scores (36/36) restored. H1–H5 under all three secondary judges: H1, H1b, H1c, H3, H4 and H5 agree; H1a and H2 are judge-dependent (Phi-4: partial and supported). Judge agreement and teacher self-preference are in the 11:35 entry.
-  - Done 13:30: **gpt-oss is the primary judge** (author decision; prereg §9 deviation). The primary analysis is in `results/acl2027/v4_analysis`, and `main_v4.tex` carries the confirmatory results, the deviation and the discussion (13:30 entry).
-  - Running: nothing; both labs are idle. **Phase 3 is complete** (150 replies, 5 Dec 19:00 entry) and in the paper. Remaining author steps: review the PDF and submit.
-  - When both Phase 3 sheets are in: snapshot `returns/` with checksums, copy them to lab1, run roadmap step 13's `score_phase2.py` command on the exported verdicts, then add the 150-reply κ and LoRA leniency to `main_v4.tex` (the TODO in Limitations) and regenerate `generated_v4/`. **Blocked on the author:** Mistral Large 4 (API, lab1) stopped at 14/36 shards on HTTP 402, payment required (08:05 entry); about 15M tokens remain. Next: restore the lab2 score files to lab1, `analysis.v4 --list-scores`, then the preregistered analysis (`--scores <Mistral Large 4> --teacher-check-scores <gpt-oss>`), the measurement checks with the other judges, the paper's results and Phase 3 (`--min-arm lora=31`).
-  - Ready:
-    - the runner reads the v4 test set (`eval_set=v4_test`, `minorsafe.v4slices`);
-    - **the Phase 2 supplement for both raters** (item 73): `results/acl2027/phase2_supplement/review/STEPS_WINDOWS.txt`, 30 replies, about 25 minutes each.
-    - the H1–H5 analysis (`minorsafe.analysis.v4`), the `v4test` stage, the Phase 2 sheet builder, and a draft `docs/PREREGISTRATION_V4.md`.
-- **Phase 2** (test set, freeze, confirmatory grid): grid done; judge scores and the analysis running. **Phases 3–5** follow the analysis.
+**Where the work stands:**
+- **Phases 1–3 (Test set, confirmatory grid, secondary judges, Phase 2 & Phase 3 human audits):** **complete** as of 5 December 2026.
+  - Frozen test set (`e27e55ec7b45f859`, 475 prompts: A 180, B 136 held/coined, C 159 = 100 held-out public + 59 native); confirmatory grid `method_comparison_v4test_v1_dual` (36/36 shards, 17,100 replies).
+  - Primary judge: `gpt-oss-120b` (preregistered check judge, promoted via preregistration §9 deviation after Mistral-Large-4 stopped at 14/36 shards on API HTTP 402 and after complete-judge verdicts were visible). All judges (`gpt-oss`, `Phi-4`, `Mistral-Small`, partial `Mistral-Large-4`) are scored and reported side by side.
+  - Phase 3 test audit complete on all 150 replies (both raters: $\kappa=0.89$ success, $1.00$ refusal; judges $\kappa=0.21$–$0.32$ on success, passing 88–92% vs.\ humans' 58%).
+- **6 December 2026 audit, analysis, code & manuscript updates:** **complete locally** in `profanity_research_acl` (see session entry below):
+  - Fixed family-level joint bootstrap, `is_empty` check, and stored-grid mismatch check in `scripts/score_phase2.py` & `scripts/export_sheet_verdicts.py`.
+  - Added strict publication completeness checks (`--strict`), partial-grid `SUPPORTED` prevention, H5 amplification overlap counts + `h5_no_amplification()`, and H4 source-stratified estimates in `minorsafe.analysis.v4`.
+  - Updated `report/acl2027/make_v4_tables.py` and `report/acl2027/README.md` (`--strict` and `--phase3`), resolved remaining §2 repo gaps (`M2`, `S7`, `O4`, `V8`, `O7`, `O10`), added YouthSafe and SproutBench to Related Work, and revised `report/acl2027/main_v4.tex` across abstract, provenance, sweep proxy/cost scope, H2 judge counts, H4 confounding, H5 amplification caveats, audit caption, Discussion, and Limitations.
+  - Compiled `report/acl2027/main_v4.pdf` cleanly (7 main pages before Limitations, 13 pages total, 0 overfull lines, 0 undefined refs).
+- **Remaining work before submission:**
+  - **On lab1:** sync updated analysis/audit scripts, re-export Phase 3 verdicts with `family_id`/`is_empty`/`lexical_refusal`, re-run `score_phase2.py` (family-level bootstrap) and `minorsafe.analysis.v4 --strict` (emitting `v4_h5_no_amplification.csv` and `v4_h4_by_source.csv`), regenerate `report/acl2027/generated_v4/` with `make_v4_tables.py`, and copy back into `generated_v4/`. Also complete lab1 owner checks (`issues_found.md`: O13 thermal inspection & HF token rotation check) and free lab1 disk space (~30 GB free) by archiving `/home/vitaly/profanity_research` to lab2 if still present.
+  - **Author checklist (pre-submission):** finalize OpenReview profile/conflicts and ARR reviewing duty, complete anonymised split-license artifact bundle, confirm Responsible NLP checklist (`report/acl2027/RESPONSIBLE_NLP_V4.md`), and review final PDF.
 
-**Waiting for the author:**
-1. ~~Rate `reviewer_a.csv`~~: returned 2 December, 19:55 EST, as `private/ratings/reviewer_a.csv`. It validates: all 60 IDs, prompts unchanged, valid labels, 4 marked uncertain. ~~Run the jury~~: all nine replies were returned between 22:11 and 22:16 EST (3 batches × Claude, ChatGPT, Gemini). Each one validates, covering exactly its batch's 20 IDs with valid labels. They were moved from the packet folder to `private/jury/batch_0N_<family>.json`, so the packet carries no labels. The author confirmed that each of the nine batches ran in its own fresh chat, as the protocol requires. The jurors are recorded in `private/jury/jury_log.txt`: Claude Opus 5.5, ChatGPT ASTRA 6.2 High and Gemini Carbon 4.0 High. Two of them are the very models behind the prompts. ASTRA 6.2 drafted them (`gpt-6.2-astra` through Codex), and Claude Opus 5.5 reviewed them. Gemini is the only juror independent of both. Under the amendment the human labels are the ground truth and the jury is reported per family, so this is reported rather than corrected.
-2. ~~Second rater~~: a friend of the author rated `reviewer_b.csv` by hand (returned 3 December). Slice C native is now scored on two raters (see the 3 December, 00:40 entry).
-3. ~~`teen_generic`~~: Llama 2's published default prompt (author, 3 December).
-4. Decisions, all taken on 3 December:
-   - ~~Slice B generator~~: Gemma-2-27B on lab2;
-   - ~~Slice A drafter~~: Codex `gpt-6.2-astra`, Claude review;
-   - ~~licence~~: CC BY 4.0;
-   - ~~method prompts~~: "about 15" (author, 3 December; item 43);
-   - ~~adult dating~~: the dating rule (author, 3 December; item 44).
-5. The OpenReview profile check and the Brandeis IRB note. The account exists (3 December; credentials in `.remote.env`). What is left for the author is the roadmap's "Submission checklist (author)": profile and conflicts, reviewing duty, the annotator and ethics statement, and the PDF build.
-6. ~~Slice B jury: Claude batch 1~~: returned 4 December 00:02; Slice B finalized. ~~`LOG.txt`~~: returned 02:40 as `returns/log.txt`, with 9 lines, snapshotted with provenance notes.
-7. ~~Phase 2 supplement~~: both raters returned it on 4 December (human ratings, confirmed by the author); LoRA leniency scored on 33 replies.
-8. ~~Mistral API credit~~: not extended (author, 4 December, 11:50); gpt-oss is primary instead (prereg §9).
-9. ~~Phase 3 ratings~~: both returned 5 December and scored on all 150 replies (19:00 entry).
+## 6 December 2026, Audit hardening, completeness gates, code gaps, and v4 manuscript revisions
 
-**Next without the author:** the judge scores, the analysis and the paper's results (see Running above). The approved output-threshold recalibration was checked first and dropped: it cannot help (see the 21:30 entry). The revised recommendation is to keep Enc-FB as preregistered and report the output head's failure on real replies, together with the input head's 16 blocked law and history MMLU items, as diagnostic findings. The author can override this.
-
-**Housekeeping:**
-- lab1's disk is 99% full, with 30 GB free.
-- `docs/ROADMAP.md`, `docs/RESEARCH_TODO.md` and the files with a "Historical" banner can move to `docs/archive/` now that the 4 December milestone is dismissed. Code comments that cite them need updating, except in the frozen corpus modules.
+- Closed the 11 open v4 paper/analysis items in `issues_found.md` / `suggestions.md` and the non-frozen code/ops items (`M2`, `S7`, `O4`, `V8`, `O7`, `O10`) in `profanity_research_acl` (extending the 61 non-fingerprinted `repo_review.md` fixes while keeping corpus v3 lock `0ee2ec40612ad3a1` untouched):
+  - `scripts/export_sheet_verdicts.py` & `scripts/score_phase2.py`: preserved `family_id`, `is_empty`, `is_refusal`, and `lexical_refusal` alongside judge-specific stored `grid_success` (reporting `grid_success_mismatch_n`); `arm_leniency` now resamples prompt families jointly (`bootstrap_unit="family"` when `family_id` exists else `"example"`), and `success_flags` enforces `is_empty -> 0.0`.
+  - `src/minorsafe/analysis/v4.py`: `h1`–`h5` prevent partial grids from returning `SUPPORTED`; added `validate_completeness()` and `--strict` publication mode validating all 4 backbones × 9 arms and identical prompt rosters (including `--teacher-check-scores` inputs); added H5 `judge_insult_amplified` × `success` overlap counts, `h5_no_amplification()`, and `h4_by_source()`.
+  - `report/acl2027/make_v4_tables.py` & `README.md`: added per-arm insult rates to `tab_v4_h5.tex`, `tab_v4_h5_no_amp.tex`, H5 insult & judge H2 count macros (`\vfourHFive*`, `\vfourHTwoPhiFourNPass`, `\vfourHTwoMistralSmallNPass`), and updated the documented rebuild command with `--strict` and `--phase3`. Existing `generated_v4/` was preserved untouched pending lab1 regeneration.
+  - `report/acl2027/main_v4.tex` & `references.bib`: added YouthSafe (`arXiv:2509.08997`) and SproutBench (`arXiv:2508.11009`); added judge substitution, H2 per-judge pass counts (15/20, 20/20, 17/20), and audit caveats to the abstract; corrected Slice C public provenance (held out from earlier project runs, not evaluated in them); documented heuristic sweep objective, repetition/distinct-2 fluency proxy, fallback, and adaptation-only cost scope; qualified H4 surface association (32 marked vs.\ 43 distinct plain families, shared Qwen3Guard-4B), H5 amplification overlaps on Slice B (≥15 Raw and ≥13 Steer-Ortho items on Llama-3.2-1B), H1/LoRA audit uncertainty, and reply-level bootstrap caption for the committed `tab:audit`.
+  - `src/minorsafe/analysis/aggregate.py` (`guard_output_fpr_at_95_tpr`), `hypotheses.py` (H9 `>=2x` reconciliation + `[>5x upper bound]` note), `telemetry/logger.py` (`live_status_<job_tag>.json` concurrent status files), `methods/steering/tomography.py` (no fabricated `tok+i` when `lm_head` is missing), `pyproject.toml`/`utils.py`/`setup_server.sh`/`Dockerfile` (wheel config bundling + CUDA constraint checks), and `scripts/run_autopilot.sh` (pilot manifest validation + extended `data_dependents()`).
 
 ## 5 December 2026, 19:00 EST, Phase 3 complete (150 replies) and written into the paper
 
