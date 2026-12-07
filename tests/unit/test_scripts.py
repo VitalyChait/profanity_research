@@ -7,7 +7,6 @@ import re
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -24,15 +23,11 @@ def test_shell_scripts_syntax_valid():
         REPO_ROOT / "scripts" / "env_sandbox.sh",
         REPO_ROOT / "scripts" / "snapshot_versions.sh",
         REPO_ROOT / "scripts" / "run_phase.sh",
-        REPO_ROOT / "scripts" / "run_msba.sh",
         REPO_ROOT / "scripts" / "run_comparison.sh",
         REPO_ROOT / "scripts" / "run_all_tests.sh",
-        REPO_ROOT / "scripts" / "run_autopilot.sh",
         REPO_ROOT / "scripts" / "activate.sh",
         REPO_ROOT / "scripts" / "remote.sh",
-        REPO_ROOT / "scripts" / "restart_remote.sh",
         REPO_ROOT / "scripts" / "install_git_hooks.sh",
-        REPO_ROOT / "scripts" / "slurm" / "run_grid.sbatch",
     ]
     for s in scripts:
         assert s.exists(), f"Missing script {s}"
@@ -329,46 +324,6 @@ def test_snapshot_versions_creates_snapshot_file(tmp_path: Path):
     assert "minorsafe==" in body
 
 
-def test_run_autopilot_dry_run():
-    script = REPO_ROOT / "scripts" / "run_autopilot.sh"
-    res = subprocess.run(
-        ["bash", str(script), "gpu_lab1", "--skip-quant"],
-        env={**os.environ, "DRY_RUN": "1"},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert res.returncode == 0, res.stderr + res.stdout
-    for expected in (
-        "scripts/run_all_tests.sh gpu_lab1",
-        "scripts/download_models.py --profile gpu_lab1 --check-gates",
-        "scripts/run_phase.sh data gpu_lab1",
-        "scripts/run_phase.sh pilot gpu_lab1",
-        "scripts/run_msba.sh gpu_lab1 --skip-quant",
-    ):
-        assert expected in res.stdout, f"Missing {expected!r} in:\n{res.stdout}"
-
-
-def test_restart_remote_dry_run(tmp_path: Path):
-    env_file = tmp_path / ".remote.env"
-    env_file.write_text('REMOTE_HOST="10.0.0.1"\nREMOTE_USER="vitaly"\n', encoding="utf-8")
-    env_file.chmod(0o600)
-
-    script = REPO_ROOT / "scripts" / "restart_remote.sh"
-    res = subprocess.run(
-        ["bash", str(script), "gpu_lab1"],
-        env={**os.environ, "DRY_RUN": "1", "REMOTE_ENV_FILE": str(env_file)},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert res.returncode == 0, res.stderr + res.stdout
-    unescaped = res.stdout.replace("\\", "")
-    assert "tmux kill-session" in unescaped
-    assert "data/processed" in unescaped
-    assert "run_autopilot.sh 'gpu_lab1' --with-tomography" in unescaped
-
-
 def test_remote_script_never_puts_hf_token_in_command_line(tmp_path: Path):
     env_file = tmp_path / ".remote.env"
     secret = "hf_super_secret_token_value_123"
@@ -447,37 +402,6 @@ def test_hook_installer_chains_a_foreign_hook_and_works_in_worktrees(tmp_path: P
     subprocess.run([*git, "-C", str(repo), "worktree", "add", "-q", str(wt)], check=True)
     assert (wt / ".git").is_file()
     assert "skipping" not in run(wt).stdout
-
-
-def test_autopilot_refuses_a_second_instance_while_the_lock_is_held(tmp_path: Path):
-    """O4: the single-instance claim is an flock, so a second launch fails before it touches anything."""
-    if shutil.which("flock") is None:
-        pytest.skip("flock not installed")
-    (tmp_path / "scripts").mkdir()
-    shutil.copy(REPO_ROOT / "scripts" / "run_autopilot.sh", tmp_path / "scripts")
-    log_dir = tmp_path / "results" / "logs"
-    log_dir.mkdir(parents=True)
-    (log_dir / "autopilot.pid").write_text("424242\n")
-    holder = subprocess.Popen(["flock", str(log_dir / "autopilot.lock"), "sleep", "30"])
-    try:
-        for _ in range(50):  # wait until the holder owns the lock
-            probe = subprocess.run(["flock", "-n", str(log_dir / "autopilot.lock"), "true"])
-            if probe.returncode != 0:
-                break
-            time.sleep(0.05)
-        res = subprocess.run(
-            ["bash", str(tmp_path / "scripts" / "run_autopilot.sh"), "cpu_debug"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            env={**os.environ, "DRY_RUN": "0"},
-        )
-    finally:
-        holder.kill()
-        holder.wait()
-    assert res.returncode == 1
-    assert "Another autopilot instance is already running (PID=424242" in res.stderr
-    assert not list(log_dir.glob("autopilot_2*.log"))  # stopped before creating its log
 
 
 def test_lab1_to_lab2_copies_server_to_server_and_verifies(tmp_path: Path):

@@ -17,12 +17,12 @@ setup-gpu:
 	$(UV) sync --extra gpu --extra vllm --extra dev
 
 lint:
-	$(UV) run ruff check src tests scripts report/comparison
-	$(UV) run ruff format --check src tests scripts report/comparison
+	$(UV) run ruff check src tests scripts report/acl2027
+	$(UV) run ruff format --check src tests scripts report/acl2027
 
 format:
-	$(UV) run ruff check --fix src tests scripts report/comparison
-	$(UV) run ruff format src tests scripts report/comparison
+	$(UV) run ruff check --fix src tests scripts report/acl2027
+	$(UV) run ruff format src tests scripts report/acl2027
 
 test:
 	$(UV) run pytest -m "unit"

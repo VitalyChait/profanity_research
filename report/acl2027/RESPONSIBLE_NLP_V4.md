@@ -1,6 +1,6 @@
 # ARR Responsible NLP Research checklist (v4 paper)
 
-Answers for the OpenReview form, for [main_v4.tex](main_v4.tex). Section names refer to that anonymous manuscript. The older [RESPONSIBLE_NLP.md](RESPONSIBLE_NLP.md) answers the v3 draft (`main.tex`) and is kept for the record. The author's rater, consent and ethics-review answers were confirmed on 5 December 2026. [ARR Responsible NLP Research checklist](https://aclrollingreview.org/responsibleNLPresearch/)
+Answers for the OpenReview form, for [main_v4.tex](main_v4.tex). Section names refer to that anonymous manuscript. The author's rater, consent and ethics-review answers were confirmed on 5 December 2026. [ARR Responsible NLP Research checklist](https://aclrollingreview.org/responsibleNLPresearch/)
 
 | Item | Response |
 |---|---|
