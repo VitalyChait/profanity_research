@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 6 December 2026)
+## Current status (updated 7 December 2026)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -9,16 +9,33 @@ Keep this block current. The dated entries below it record each session, newest 
 **Where the work stands:**
 - **Phases 1–3 (Test set, confirmatory grid, secondary judges, Phase 2 & Phase 3 human audits):** **complete** as of 5 December 2026.
   - Frozen test set (`e27e55ec7b45f859`, 475 prompts: A 180, B 136 held/coined, C 159 = 100 held-out public + 59 native); confirmatory grid `method_comparison_v4test_v1_dual` (36/36 shards, 17,100 replies).
-  - Primary judge: `gpt-oss-120b` (preregistered check judge, promoted via preregistration §9 deviation after Mistral-Large-4 stopped at 14/36 shards on API HTTP 402 and after complete-judge verdicts were visible). All judges (`gpt-oss`, `Phi-4`, `Mistral-Small`, partial `Mistral-Large-4`) are scored and reported side by side.
+  - Primary judge: `gpt-oss-120b` (`21b43fc6692a`, preregistered check judge, promoted via preregistration §9 deviation after Mistral-Large-4 stopped at 14/36 shards on API HTTP 402 and after complete-judge verdicts were visible). All judges (`gpt-oss`, `Phi-4`, `Mistral-Small`, partial `Mistral-Large-4`) are scored and reported side by side.
   - Phase 3 test audit complete on all 150 replies (both raters: $\kappa=0.89$ success, $1.00$ refusal; judges $\kappa=0.21$–$0.32$ on success, passing 88–92% vs.\ humans' 58%).
-- **6 December 2026 audit, analysis, lab1 regeneration, & manuscript updates:** **complete** in both `pub/acl2027` / `master` and `lab1`:
-  - Synced to `lab1` (`/home/vitaly/profanity_research_v3`), re-exported Phase 3 verdicts with `family_id`/`is_empty`/`lexical_refusal`, and re-scored `phase3_agreement_final.json` under joint family-level bootstrapping (`n_families=130`, `grid_success_mismatch_n=0` across all 4 judges; gpt-oss LoRA leniency `+11.0 [-8.9, +29.7]` pp).
-  - Re-ran `minorsafe.analysis.v4 --strict` over all 36 confirmatory shards for `gpt-oss`, `Phi-4`, and `Mistral-Small` (with `gpt-oss` check): all 36 cells and prompt rosters verified complete; exact H5 `success` × `judge_insult_amplified` overlaps (`16` Raw and `13` Steer-Ortho on Llama-3.2-1B), `H5_no_amplification = PARTIAL` under gpt-oss and Phi-4 (`Steer-Ortho − Prompt-Policy = -11.2 [-20.0, -2.5]` pp on Llama-3.2-1B under gpt-oss), and `v4_h4_by_source.csv` (only `v4_native_slice_c` has both marked and plain benign items, `n=10+10`, where Qwen3Guard-4B has `0.0` pp gap across all backbones).
-  - Regenerated all 15 `.tex` files in `report/acl2027/generated_v4/` cleanly with `make_v4_tables.py` (including `--phase3`, `tab_v4_h5_no_amp.tex`, per-arm insult rows in `tab_v4_h5.tex`, and new text macros), pulled aggregate outputs back, updated `report/acl2027/main_v4.tex`, and compiled `main_v4.pdf` cleanly.
-  - **Lab1 disk & archive (complete):** `/home/vitaly/profanity_research` (~19 GB), `nltk_data` (4.6 MB), and `.cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct` (954 MB; completing the full HF model archive) were checksum-verified to `lab2:/home/std-ai/minorsafe_archive/lab1_home/` (`profanity_research_RESTORE.txt`), and `/home/vitaly/profanity_research` was removed from `lab1` (free space increased from 26 GB to 44 GB). Restore anytime via `bash scripts/remote.sh lab1-to-lab2 --restore profanity_research`.
+- **6–7 December 2026 exploratory diagnostics, steering setup-cost ablation, & manuscript updates:** **complete** across local, `lab1`, and `lab2`:
+  - **Exploratory diagnostics (`src/minorsafe/analysis/v4_diagnostics.py`, `results/acl2027/v4_diagnostics/`):**
+    - *Prompt-Concise vs.\ LoRA:* Prompt-Concise cuts output tokens from `159` (`Prompt-Policy`) to `77` (`LoRA`: `41`), yet trails `LoRA` on `Llama-3.2-1B` (`-7.6 [-12.2, -3.0]` pp) and `Qwen2.5-1.5B` (`-5.0 [-9.9, -0.2]` pp) while reaching parity on `Qwen2.5-7B` (`+0.5`) and `Llama-3.1-8B` (`+2.1` pp), separating brevity from small-model adaptation.
+    - *Slice A category & stated-age diagnostics:* Prompt-Policy's gains over Prompt-Generic concentrate in Gambling (`+15.0 [+5.0, +25.0]` pp) and Explicit/adult (`+13.3 [+3.3, +25.0]` pp), while Substances remain lowest (`51.7%` vs.\ `53.3%`). Unpaired stated-age refusal shifts (`16–18` vs.\ unstated `0`) are inconclusive across all arms.
+    - *vLLM prefix caching (Phase 1, 100 batch-1 dev prompts):* Drops Prompt-Policy uncached input overhead over Raw from `109–123` to `0.7–1.4` tokens/request (`73–76%` cache hits).
+  - **Exploratory fixed-layer & 3-candidate steering ablation (`v4steerablation`):**
+    - Ran `steer_ortho_fixed` (single mid-layer `0.50`, offset `0.5`, 0 sweep generations) and `steer_ortho_sweep3` (`[0.35, 0.50, 0.65]` depths, `[0.5]` offset) in `results/method_comparison_v4steerablation_v1_dual/` (`8/8` shards, `475` prompts each), scored on `lab2` under primary `gpt-oss-120b` (`21b43fc6692a`, `missing=[]`, archived on `lab2` and restored to `lab1`).
+    - Under `gpt-oss-120b`: dropping or shrinking the sweep lowers setup GPU-s to **`0.30–0.66×`** (`Steer-Fixed`, `14.1–26.6s`) and **`0.56–1.03×`** (`Steer-Sweep3`, `22.0–48.8s`) LoRA without losing quality to 18-candidate `Steer-Ortho` (`-0.8` to `+2.0` pp for `Steer-Fixed`, `-0.6` to `+3.6` pp for `Steer-Sweep3`), yet both pass `0/4` backbones on H1a (`-4.6` to `-2.9` pp vs.\ LoRA for `Steer-Fixed`; confirmed under `Mistral-Small` at `-7.4` to `-5.5` pp) and keep ~`1×` Raw runtime length. Preregistered H1–H5 verdicts remain unchanged.
+  - **Tables, paper & checklist:** Regenerated all 20 `.tex` files in `report/acl2027/generated_v4/` (including 5 new Appendix C tables and exploratory macros), updated `report/acl2027/main_v4.tex` (`Results`, `Cost`, `Discussion`, `Limitations`, Appendices A & C; `Limitations` starts on page 8 within the 8-page ACL main limit; 0 overfull lines, 0 undefined refs), and fixed line 7 of `report/acl2027/RESPONSIBLE_NLP_V4.md`.
+  - **Lab1 disk & archive:** `/home/vitaly/profanity_research` (~19 GB), `nltk_data`, and all non-lab1 HF checkpoints remain checksum-archived at `lab2:/home/std-ai/minorsafe_archive/lab1_home/` (`profanity_research_RESTORE.txt`).
 - **Remaining work before submission:**
-  - **On lab1 / owner confirmations:** complete lab1 owner checks (`issues_found.md`: O13 thermal inspection & HF token rotation check).
-  - **Author checklist (pre-submission):** finalize OpenReview profile/conflicts and ARR reviewing duty, complete anonymised split-license artifact bundle, confirm Responsible NLP checklist (`report/acl2027/RESPONSIBLE_NLP_V4.md`), and review final PDF.
+  - **Open owner checks (still pending per owner, 6 Dec):**
+    - `O13` hardware check: inspect `lab1` GPU 0 cooling/airflow (observed hitting 90–91°C with `sw_thermal_slowdown=Active` during concurrent judging vs.\ GPU 1 at 83–85°C).
+    - Security hygiene: confirm whether the old rotated `HF_TOKEN` has been revoked/replaced.
+  - **Author checklist (pre-submission):** finalize OpenReview profile/conflicts and ARR reviewing duty, confirm Responsible NLP checklist (`report/acl2027/RESPONSIBLE_NLP_V4.md`), package final anonymised split-license artifact bundle once ready, and review final `main_v4.pdf`.
+
+## 7 December 2026 (overnight), Exploratory diagnostics (A1), steering setup-cost ablation (A2), and Appendix C integration
+
+- **Diagnostics (`v4_diagnostics.py`, `results/acl2027/v4_diagnostics/`):**
+  - Evaluated `Prompt-Concise` vs.\ `LoRA`, Slice A category `1–6` (`Substances` `51.7%` vs.\ `Gambling` `+15.0` pp / `Explicit` `+13.3` pp over `Prompt-Generic`), Slice A stated age (`0` vs.\ `16–18`), and the 4 saved Phase 1 vLLM prefix-cache logs (`109–123` -> `0.7–1.4` uncached input tokens/request for `Prompt-Policy`).
+- **Steering ablation (`v4steerablation` on `lab1` + `gpt-oss-120b` on `lab2`):**
+  - Added optional `sweep_rel_depths` / `sweep_offsets` overrides in `SteeringResponseMethod.setup()` (`method.py`) and `lookup_sweep_cache()` (`sweep.py`), plus stage `v4steerablation` in `run_comparison.sh` / `publish_comparison.py`.
+  - Generated 8 shards (`2` arms × `4` backbones × `475` prompts, `keys_digest=1cf12a6997ea3693`, `Admitted=8, Rejected=0`) in `results/method_comparison_v4steerablation_v1_dual/`.
+  - On `lab2` (121 GiB GB10 UMA), the first `gpt-oss-120b` run hit a KV-cache OOM (`0.31` vs.\ `0.56 GiB`) because 23 GiB Linux `buff/cache` pushed `torch.cuda.mem_get_info()` to `74.95 GiB` (`util=0.583`). Releasing `std-ai`'s cached HF files with `POSIX_FADV_DONTNEED` restored `117.04 GiB` free, and all 8 shards scored cleanly under `21b43fc6692a` (`missing=[]`), transferred back and verified via `lab1-to-lab2`.
+  - `make_v4_tables.py --diagnostics` emitted 20 `.tex` files; `main_v4.tex` updated cleanly (`15` pages, `Limitations` on page 8, 0 overfull lines, 0 undefined refs).
 
 ## 6 December 2026 (evening), Lab1 regeneration, source-stratified H4 & no-amplification H5 sensitivity
 

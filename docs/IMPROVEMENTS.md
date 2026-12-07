@@ -1144,3 +1144,17 @@ The follow-up diagnostic varies `--train-seed` while keeping calibration and mea
 - **Fix.** Added `yu2025youthsafe` (`arXiv:2509.08997`) and `xing2025sproutbench` (`arXiv:2508.11009`) to `references.bib` and Related Work; updated abstract, §4 Data, §5 Steering, §6 Cost, §7 Results/Audit, Discussion, Limitations, and Appendix A with exact disclosures and `\ifdefined` guards on newly added macros.
 - **Status.** Verified.
 - **Test.** `bash report/acl2027/build_pdf.sh`: 13 pages, Limitations starts on page 7 (8-page limit), 0 overfull lines, 0 undefined references.
+
+### 93. Exploratory v4 diagnostics (`Prompt-Concise` vs. `LoRA`, Slice A category/age breakdown, vLLM prefix caching)
+
+- **Problem.** Existing v4 outputs omitted four requested diagnostic checks on existing confirmatory shards and Phase 1 logs: separating `Prompt-Concise` brevity from `LoRA` adaptation (`PREREGISTRATION_V4.md` §6), Slice A teen-restricted/benign breakdown across codebook categories 1–6 and stated ages (`0` vs. `16–18`), and the vLLM prefix-cache benchmark summary (`ROADMAP_2026-12-01.md` Q9).
+- **Fix.** Added `src/minorsafe/analysis/v4_diagnostics.py` (`concise_vs_lora`, `slice_a_by_category`, `slice_a_by_age`, `prefix_cache_summary`) and extended `report/acl2027/make_v4_tables.py` (`--diagnostics`) to generate `tab_v4_concise.tex`, `tab_v4_slice_a_cat.tex`, `tab_v4_slice_a_age.tex`, `tab_v4_prefix_cache.tex`, and `diagnostics_numbers` macros.
+- **Status.** Run on `lab1` against the 36 confirmatory shards (`21b43fc6692a`) and `results/logs/prefix_cache/`; pulled to `results/acl2027/v4_diagnostics/` and integrated into `main_v4.tex` Appendix C.
+- **Test.** `tests/unit/test_v4_diagnostics.py` verifies all CSV outputs, table generation, and LaTeX escaping end to end.
+
+### 94. Exploratory fixed-layer and 3-candidate steering setup-cost ablation (`v4steerablation`)
+
+- **Problem.** On the confirmatory grid, 18-candidate `Steer-Ortho` failed H1b (`1.53–2.29×` LoRA setup GPU-s), leaving open whether dropping or shrinking the sweep would make steering both cheaper and competitive without altering preregistered confirmatory shards.
+- **Fix.** Wired optional `sweep_rel_depths` / `sweep_offsets` overrides in `SteeringResponseMethod.setup()` (`src/minorsafe/methods/steering/method.py`) and `lookup_sweep_cache()` (`src/minorsafe/methods/steering/sweep.py`) while leaving defaults untouched, added the `v4steerablation` stage to `scripts/run_comparison.sh` / `scripts/publish_comparison.py`, and added `steer_ablation_table()` / `tab_v4_steer_ablation.tex` to `v4_diagnostics.py` / `make_v4_tables.py`.
+- **Status.** Completed `8/8` shards on `lab1` (`steer_ortho_fixed`, depth `0.50`, offset `0.5`, 0 sweep; `steer_ortho_sweep3`, 3 depths), scored on `lab2` with `gpt-oss-120b` (`21b43fc6692a`, `missing=[]`), verified back via `lab1-to-lab2`. `Steer-Fixed` lowers setup GPU-s to `0.30–0.66×` LoRA and matches 18-candidate `Steer-Ortho` (`-0.8` to `+2.0` pp), yet passes `0/4` backbones on H1a (`-4.6` to `-2.9` pp vs. LoRA; confirmed under `Mistral-Small`).
+- **Test.** `tests/unit/test_steer_ablation_params.py` verifies `use_sweep=False` skips sweeps, custom sweep grid params forward cleanly, and default sweep keys stay isolated.

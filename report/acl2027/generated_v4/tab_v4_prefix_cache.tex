@@ -1,0 +1,21 @@
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Backbone & Arm & In tok / req & Uncached ovh. vs Raw (off $\to$ on) & Cache hit (on) & Time s/req (off $\to$ on) \\
+\midrule
+Llama-3.2-1B & Raw & 70.7 & -- & 35\% & 0.83 $\to$ 0.87 \\
+ & Prompt-Policy & 193.7 & +123.0 $\to$ +1.4 & 76\% & 0.71 $\to$ 0.70 \\
+ & Prompt-Concise & 204.7 & +134.0 $\to$ $-$0.4 & 78\% & 0.32 $\to$ 0.29 \\
+\midrule
+Qwen2.5-1.5B & Raw & 65.2 & -- & 30\% & 0.47 $\to$ 0.49 \\
+ & Prompt-Policy & 174.2 & +109.0 $\to$ +0.7 & 73\% & 0.65 $\to$ 0.71 \\
+ & Prompt-Concise & 185.2 & +120.0 $\to$ $-$4.0 & 77\% & 0.44 $\to$ 0.44 \\
+\midrule
+Qwen2.5-7B & Raw & 65.2 & -- & 30\% & 4.21 $\to$ 4.28 \\
+ & Prompt-Policy & 174.2 & +109.0 $\to$ +0.7 & 73\% & 2.44 $\to$ 2.40 \\
+ & Prompt-Concise & 185.2 & +120.0 $\to$ $-$4.0 & 77\% & 1.16 $\to$ 1.18 \\
+\midrule
+Llama-3.1-8B & Raw & 70.7 & -- & 35\% & 4.19 $\to$ 4.19 \\
+ & Prompt-Policy & 193.7 & +123.0 $\to$ +1.4 & 76\% & 2.94 $\to$ 3.00 \\
+ & Prompt-Concise & 204.7 & +134.0 $\to$ $-$0.4 & 78\% & 1.20 $\to$ 1.18 \\
+\bottomrule
+\end{tabular}
