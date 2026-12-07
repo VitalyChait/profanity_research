@@ -46,7 +46,7 @@ make test      # CPU unit tests
 make smoke     # End-to-end CPU smoke pipeline
 ```
 
-For full details, hardware profiles, and troubleshooting, see [docs/RUNBOOK.md](docs/RUNBOOK.md) and [plan.md](plan.md).
+For full details, hardware profiles, and troubleshooting, see [docs/RUNBOOK.md](docs/RUNBOOK.md), [docs/ROADMAP_2026-12-01.md](docs/ROADMAP_2026-12-01.md), and [docs/MODERATE_TUNING_PLAN.md](docs/MODERATE_TUNING_PLAN.md).
 
 ## Compute hosts (lab1 & lab2)
 
@@ -70,4 +70,4 @@ Probed over the University VPN on **2026-11-28** with read-only commands (`lscpu
 | **Sharing** | Personal account. The host owner has a desktop session; GPU 1 idle | Shared lab account. The host owner has a desktop session; idle at probe time |
 | **Known issues** | Disk nearly full (O14, O15). GPU 0 throttles thermally under load (O13) | Different CPU architecture and CUDA major version from lab1, so it needs its own locked environment (O7, O15) |
 
-> **Do not pool timings across hosts.** Latency, throughput, energy and cost contrasts (H1, H3, H9) must come from a single host: decode speed differs several-fold between the RTX 6000 Ada and the GB10. Record the host in each run manifest. Quality metrics may be merged only after a same-host check on a shared canary (see O15 in [issues_found.md](issues_found.md)).
+> **Do not pool timings across hosts.** Latency, throughput, energy and cost contrasts (H1, H3, H9) must come from a single host: decode speed differs several-fold between the RTX 6000 Ada and the GB10. Record the host in each run manifest. Quality metrics may be merged only after a same-host check on a shared canary (see [docs/ACL2027_PROGRESS.md](docs/ACL2027_PROGRESS.md) and [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md)).

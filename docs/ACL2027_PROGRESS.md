@@ -4,7 +4,7 @@
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
-**The plan:** hypotheses H1–H5 (H1 re-tests the study's initial steering hypothesis), the critical path to submission and the risks are in [docs/ROADMAP_2026-12-01.md](ROADMAP_2026-12-01.md).
+**The plan:** hypotheses H1–H5 (H1 re-tests the study's initial steering hypothesis), the critical path to submission and the risks are in [docs/ROADMAP_2026-12-01.md](ROADMAP_2026-12-01.md). Post-freeze moderate-tuning side tests (`v4lorascale`, `v4loramoderate`), time estimates, and consolidated next steps live in [docs/MODERATE_TUNING_PLAN.md](MODERATE_TUNING_PLAN.md).
 
 **Where the work stands:**
 - **Phases 1–3 (Test set, confirmatory grid, secondary judges, Phase 2 & Phase 3 human audits):** **complete** as of 5 December 2026.
@@ -21,11 +21,21 @@ Keep this block current. The dated entries below it record each session, newest 
     - Under `gpt-oss-120b`: dropping or shrinking the sweep lowers setup GPU-s to **`0.30–0.66×`** (`Steer-Fixed`, `14.1–26.6s`) and **`0.56–1.03×`** (`Steer-Sweep3`, `22.0–48.8s`) LoRA without losing quality to 18-candidate `Steer-Ortho` (`-0.8` to `+2.0` pp for `Steer-Fixed`, `-0.6` to `+3.6` pp for `Steer-Sweep3`), yet both pass `0/4` backbones on H1a (`-4.6` to `-2.9` pp vs.\ LoRA for `Steer-Fixed`; confirmed under `Mistral-Small` at `-7.4` to `-5.5` pp) and keep ~`1×` Raw runtime length. Preregistered H1–H5 verdicts remain unchanged.
   - **Tables, paper & checklist:** Regenerated all 20 `.tex` files in `report/acl2027/generated_v4/` (including 5 new Appendix C tables and exploratory macros), updated `report/acl2027/main_v4.tex` (`Results`, `Cost`, `Discussion`, `Limitations`, Appendices A & C; `Limitations` starts on page 8 within the 8-page ACL main limit; 0 overfull lines, 0 undefined refs), and fixed line 7 of `report/acl2027/RESPONSIBLE_NLP_V4.md`.
   - **Lab1 disk & archive:** `/home/vitaly/profanity_research` (~19 GB), `nltk_data`, and all non-lab1 HF checkpoints remain checksum-archived at `lab2:/home/std-ai/minorsafe_archive/lab1_home/` (`profanity_research_RESTORE.txt`).
+  - **Moderate tuning side tests & repo hygiene (ready to run):** Added `adapter_scale`, `target_modules`, and `train_with_system_prompt` controls in `m2_lora`, exploratory comparison stages `v4lorascale` (zero-retraining scaling + prompted steering) and `v4loramoderate` (reduced rank/epochs/attention-only/prompted SFT), step-by-step runbook/time estimates in [docs/MODERATE_TUNING_PLAN.md](MODERATE_TUNING_PLAN.md), and removed 13 superseded audit/planning markdown files.
 - **Remaining work before submission:**
   - **Open owner checks (still pending per owner, 6 Dec):**
     - `O13` hardware check: inspect `lab1` GPU 0 cooling/airflow (observed hitting 90–91°C with `sw_thermal_slowdown=Active` during concurrent judging vs.\ GPU 1 at 83–85°C).
     - Security hygiene: confirm whether the old rotated `HF_TOKEN` has been revoked/replaced.
   - **Author checklist (pre-submission):** finalize OpenReview profile/conflicts and ARR reviewing duty, confirm Responsible NLP checklist (`report/acl2027/RESPONSIBLE_NLP_V4.md`), package final anonymised split-license artifact bundle once ready, and review final `main_v4.pdf`.
+
+## 7 December 2026 (late), Moderate LoRA controls, side-test plan (`v4lorascale` / `v4loramoderate`), and markdown cleanup
+
+- **Moderate tuning controls (`src/minorsafe/methods/lora/{train,method}.py`):**
+  - Added post-training `apply_lora_adapter_scale()` (`W + λ·BA` via `set_scale` prior to `merge_and_unload()`), configurable `target_modules` subsets, and `train_with_system_prompt` supervision while keeping default `m2_lora` setup keys and identities unchanged.
+  - Added exploratory post-freeze stages `v4lorascale` (`lora_s025`, `lora_s050`, `lora_s075`, `prompt_lora_s050`, `prompt_steer_fixed`) and `v4loramoderate` (`lora_mod_attn`, `lora_mod_ep1`, `lora_mod_prompted`) to `scripts/run_comparison.sh` and `scripts/publish_comparison.py`, verified in `tests/unit/test_lora_moderation_params.py`.
+- **Next-phase runbook & repo cleanup:**
+  - Wrote [docs/MODERATE_TUNING_PLAN.md](MODERATE_TUNING_PLAN.md) with zero-retraining and moderate-retraining instructions, grounded `lab1`/`lab2` time estimates, next-phase research upgrades (benign replay, DPO/ORPO, twin-calibrated guards, paired audit), and consolidated owner/vNext backlog.
+  - Removed 13 superseded v1–v3 markdown audit/draft files (preserved in git history and `origin/V0`) and updated [README.md](../README.md) links.
 
 ## 7 December 2026 (overnight), Exploratory diagnostics (A1), steering setup-cost ablation (A2), and Appendix C integration
 
