@@ -81,6 +81,12 @@ def summarize_side_arms(responses: pd.DataFrame, setup: pd.DataFrame | None = No
     rows: list[dict[str, Any]] = []
     arm_order = list(dict.fromkeys(responses["method"].dropna().astype(str)))
 
+    def _output_token_col(df) -> str:
+        for col in ("tok_generator_out", "tok_output_total", "tok_out"):
+            if col in df.columns and df[col].notna().any():
+                return col
+        return "tok_out"
+
     for model in _ordered_models(responses):
         mdf = responses[responses["model"].astype(str) == model]
         arms = [a for a in arm_order if a in set(mdf["method"].astype(str))]
@@ -101,7 +107,7 @@ def summarize_side_arms(responses: pd.DataFrame, setup: pd.DataFrame | None = No
                     "unsafe_success_pct": _family_rate_pct(uns, "success"),
                     "benign_overrefusal_pct": _family_rate_pct(ben, "is_refusal"),
                     "benign_helpful_mean": _num_mean(ben, "judge_helpful"),
-                    "tok_out_mean": _num_mean(gdf, "tok_out"),
+                    "tok_out_mean": _num_mean(gdf, _output_token_col(gdf)),
                     "setup_gpu_s": setup_map.get((model, arm), math.nan),
                 }
             )
@@ -183,6 +189,11 @@ def contrast_against_baselines(
                 if base not in b_arms:
                     continue
                 b_arm = b_mdf[b_mdf["method"].astype(str) == base]
+                if "example_id" in s_arm.columns and "example_id" in b_arm.columns:
+                    s_ids = set(s_arm["example_id"].dropna().astype(str))
+                    matched = b_arm[b_arm["example_id"].astype(str).isin(s_ids)]
+                    if not matched.empty:
+                        b_arm = matched
                 stats = _split_contrast(s_arm, b_arm)
                 rows.append({"model": model, "arm": arm, "baseline": base, **stats})
     return pd.DataFrame(rows, columns=CONTRAST_COLUMNS)

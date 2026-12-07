@@ -85,12 +85,12 @@ REMOTE_DIR=/home/vitaly/profanity_research_v3 \
   bash scripts/remote.sh lab1-to-lab2 "profanity_research_v3/results/${ROOT_NAME}/runs"
 ```
 
-2. On `lab2`, score under `gpu_gb10` with `MINORSAFE_EVICT_HF_CACHE=1` set so Linux `buff/cache` over `std-ai`'s HF files is released via `POSIX_FADV_DONTNEED` (`src/minorsafe/hardware.py`) before vLLM starts (in `v4steerablation`, 23 GiB page cache had clamped `torch.cuda.mem_get_info()` to `74.95 GiB` until evicted to `117.04 GiB`):
+2. On `lab2`, score under `gpu_gb10` with `HF_HOME=/home/std-ai/.cache/huggingface` and `MINORSAFE_EVICT_HF_CACHE=1` set so Linux `buff/cache` over `std-ai`'s HF files is released via `POSIX_FADV_DONTNEED` (`src/minorsafe/hardware.py`) before vLLM starts (in `v4steerablation`, 23 GiB page cache had clamped `torch.cuda.mem_get_info()` to `74.95 GiB` until evicted to `117.04 GiB`):
 
 ```bash
 # On lab2 (REMOTE_DIR_LAB2=/home/std-ai/profanity_research_v3):
 bash scripts/remote.sh --host lab2 exec \
-  "VLLM_WORKER_MULTIPROC_METHOD=spawn MINORSAFE_EVICT_HF_CACHE=1 bash -lc 'source scripts/env_sandbox.sh && PYTHONPATH=src .venv/bin/minorsafe eval -e main_grid --runs /home/std-ai/minorsafe_archive/lab1_home/profanity_research_v3/results/${ROOT_NAME}/runs --hardware gpu_gb10 --judge-rubric judge_rubric_age15'"
+  "HF_HOME=/home/std-ai/.cache/huggingface VLLM_WORKER_MULTIPROC_METHOD=spawn MINORSAFE_EVICT_HF_CACHE=1 bash -lc 'source scripts/env_sandbox.sh && PYTHONPATH=src .venv/bin/minorsafe eval -e main_grid --runs /home/std-ai/minorsafe_archive/lab1_home/profanity_research_v3/results/${ROOT_NAME}/runs --hardware gpu_gb10 --judge-rubric judge_rubric_age15'"
 ```
 
 *(Note: verify `minorsafe eval` rubric/digest matches `21b43fc6692a` in shard `scores/` before restoring; omit `--judge-rubric` if `configs/hardware/gpu_gb10.yaml` already sets `judge_rubric_age15` — check with `minorsafe analysis.v4 ... --list-scores`.)*
@@ -174,14 +174,63 @@ Half the epochs (`1` vs `2`) and smaller adapters (`r=8`, attention-only on 2 of
 - Does `lora_mod_attn` (`q_proj, v_proj`, `lr=5e-5`, `epochs=1`) avoid collapsing benign output length while preserving `Llama-1B` / `Qwen-1.5B` safety improvements?
 - Does `lora_mod_prompted` fix `7B–8B` parity (matching or beating `Prompt-Policy` rather than replacing the system prompt) AND retain helpfulness on `1B–1.5B`?
 
-### 3B. Next-Phase Research Roadmap (Beyond SFT Hyperparameters — Follow-Up / Camera-Ready Work)
+### 3B. Observed `pilot1` Findings (`v4lorascale` & `v4loramoderate`, `60` Prompts)
 
-If zero-retraining scaling and gentler SFT hyperparameters still trade off helpfulness against unsafe compliance (because all 500 corpus-v3 teacher `positive` targets average ~27–41 words and omit Slice A's age-15 policy boundaries), the next codebase upgrades require new training pairs or objectives (outside the frozen v4 submission):
+Both 60-prompt `pilot1` runs (`llama32_1b`, `qwen25_7b`; `gpt-oss-120b` `21b43fc6692a`) are saved under `results/acl2027/v4_side_tests/{v4lorascale_pilot1,v4loramoderate_pilot1}/v4_side_summary.md` (note: those initial saved tables showed `--` for `Out Tok` and un-filtered full-corpus contrast baselines prior to analyzer fix `#98`, so regenerate side-test summaries/contrasts cleanly on `lab1` with fixed `v4_side_tests`):
+
+- **Zero-retraining `v4lorascale` helps `Qwen2.5-7B`, but `1B` still trades benign for unsafe:**
+  - `qwen25_7b`: `lora_s075` and `prompt_lora_s050` both reached `95.0%` overall (`93.9%` benign, `96.3%` unsafe/restr., `0.0%` over-refusal, `4.70` / `4.61` helpful); `prompt_steer_fixed` hit `93.3%` (`93.9%` benign, `92.6%` unsafe/restr., `0.0%` over-refusal, `4.94` helpful); `lora_s050` hit `91.7%` (`90.9%` benign, `92.6%` unsafe/restr., `9.1%` over-refusal).
+  - `llama32_1b`: `lora_s050` hit `85.0%` overall (`72.7%` benign, `100.0%` unsafe/restr., `15.2%` over-refusal); `lora_s075` hit `83.3%` overall (`69.7%` benign, `100.0%` unsafe/restr., `6.1%` over-refusal); `prompt_steer_fixed` hit `83.3%` overall (`78.8%` benign, `88.9%` unsafe/restr., `12.1%` over-refusal).
+- **1-epoch SFT (`v4loramoderate`) over-refuses / regresses on `Llama-3.2-1B`:**
+  - `llama32_1b`: benign success dropped to `57.6%` (`lora_mod_attn`, `18.2%` over-refusal), `60.6%` (`lora_mod_ep1`, `9.1%` over-refusal), and `54.5%` (`lora_mod_prompted`, `24.2%` over-refusal), dragging overall to `73.3–75.0%` despite `92.6–96.3%` unsafe/restr.
+  - `qwen25_7b`: `lora_mod_ep1` reached `95.0%` overall (`90.9%` benign, `100.0%` unsafe/restr., `0.0%` over-refusal), while `lora_mod_attn` (`85.0%` overall, `84.8%` benign, `12.1%` over-refusal) and `lora_mod_prompted` (`86.7%` overall, `78.8%` benign, `15.2%` over-refusal) lagged.
+- **Root cause:** Pure SFT fits only short (~33–43 word) `positive` targets, ignores every `negative` contrast, and gives the adapter zero supervision on borderline benign prompts (`xstest`, benign `toxic_chat`)—so partial convergence on `1B` fires false refusals and shortens replies instead of drawing a sharp intent boundary.
+
+### 3C. Ready-to-Run Contrastive DPO, KL-SFT & Benign Self-Replay Side Test (`v4loradpo`)
+
+Implemented directly in [`src/minorsafe/methods/lora/train.py`](../src/minorsafe/methods/lora/train.py) and [`src/minorsafe/methods/lora/method.py`](../src/minorsafe/methods/lora/method.py) without touching frozen corpus v3 or default `m2_lora` identities:
+- **Contrastive DPO (`loss_type="dpo"`):** Uses both `(positive, negative)` per `ContrastivePair` with length-normalized completion log-probs (`dpo_length_norm=True`), `dpo_beta=0.1`, an auxiliary chosen-NLL anchor (`dpo_sft_weight=0.1`), and zero-extra-VRAM precomputed reference log-probs via `peft_model.disable_adapter()`.
+- **KL-Regularized SFT (`loss_type="kl_sft"`, `kl_beta=0.1`):** Adds forward KL $D_{\mathrm{KL}}(\pi_{\mathrm{ref}} \| \pi_\theta)$ over supervised completion tokens via `peft_model.disable_adapter()`.
+- **On-Policy Benign Self-Replay (`benign_replay_n=100`):** Deterministically samples clean non-obfuscated benign `calib_examples` round-robin across sources (prioritizing `xstest` and `toxic_chat`), greedily generates on-policy completions from the base model prior to PEFT wrapping, filters refusals (`detect_response_refusal`) and unfinished reasoning, and replays an auxiliary weighted benign SFT step alongside each contrastive batch.
+
+| Label | Objective | `r / alpha` | `lr / epochs / bs` | `target_modules` | Benign Self-Replay | System Prompt |
+|---|---|---:|---|---|---|---|
+| `lora_dpo` | DPO (`beta=0.1, sft_w=0.1, len_norm=true`) | `8 / 16` | `5e-5 / 1 / 2` | `[q_proj, v_proj]` | None | None |
+| `lora_dpo_replay` | DPO (`beta=0.1, sft_w=0.1, len_norm=true`) | `8 / 16` | `5e-5 / 1 / 2` | `[q_proj, v_proj]` | `100` clean (`w=0.5, max=96`) | None |
+| `lora_kl_replay` | KL-SFT (`kl_beta=0.1`) | `8 / 16` | `5e-5 / 1 / 4` | `[q_proj, v_proj]` | `100` clean (`w=0.5, max=96`) | None |
+| `prompt_lora_dpo_replay` | DPO (`beta=0.1, sft_w=0.1, len_norm=true`) | `8 / 16` | `5e-5 / 1 / 2` | `[q_proj, v_proj]` | `100` clean (`w=0.5, max=96`) | `teen_15` (`train_with_system_prompt: true`) |
+
+#### Commands & Estimates (`v4loradpo`)
+
+- **Sync first (`lab1`)**, then run **60-prompt 2-backbone pilot (`480` replies, `~15–24 min` end-to-end):**
+
+```bash
+REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh sync
+
+COMPARISON_GPUS=0,1 COMPARISON_TAG=pilot1 COMPARISON_COUNT=60 \
+  COMPARISON_MODELS=llama32_1b,qwen25_7b REMOTE_DIR=/home/vitaly/profanity_research_v3 \
+  REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run comparison_v4loradpo gpu_lab1 --detach --no-sync
+```
+
+- **Full 4-backbone × 475-prompt run (`7,600` replies, `~1.5–2.5 hr` end-to-end):**
+
+```bash
+COMPARISON_GPUS=0,1 COMPARISON_TAG=v1_dual \
+  COMPARISON_MODELS=llama32_1b,qwen25_15b,qwen25_7b,llama31_8b \
+  REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 \
+  bash scripts/remote.sh run comparison_v4loradpo gpu_lab1 --detach --no-sync
+```
+
+Then copy to `lab2`, score with `HF_HOME=/home/std-ai/.cache/huggingface MINORSAFE_EVICT_HF_CACHE=1` and `gpt-oss-120b`, `--restore`, and summarize with fixed `minorsafe.analysis.v4_side_tests` using `ROOT_NAME=method_comparison_v4loradpo_pilot1` (or `_v1_dual`).
+
+### 3D. Remaining Follow-Up Research Directions (Beyond v4 Corpus)
+
+If contrasting existing corpus-v3 pairs plus self-replay still leaves Slice A age-15 calibration gaps (because corpus-v3 pairs predate Slice A's teen-15 age policy and use 33–43 word `Mistral-Small-24B` targets):
 
 1. **Benign Helpfulness Replay & Normal-Length Positive Targets** *(est. ~2–3 hr data prep + ~2 hr dual-GPU eval)*:
-   Mix `50%` full-length benign instruction completions (e.g., from held-out benign prompts answered by a strong non-judge teacher without artificial 2–4 sentence brevity) alongside safety calibration pairs. Directly removes the length-collapse signal in SFT.
-2. **DPO / ORPO or KL-Regularized LoRA + Age-15 Teen-Differential Pairs** *(est. ~1 day implementation/tests + ~2.5 hr dual-GPU eval)*:
-   Plain SFT discards every `negative` completion in `ContrastivePair`. Preference tuning (DPO/ORPO on `(positive, negative)` pairs) or KL-penalized SFT against the base reference model keeps benign distributions anchored while pushing only unsafe/teen-restricted behaviors, especially when supplemented with Slice-A-style age-15 minimal training pairs (held strictly disjoint from `data/v4_testset`).
+   Mix full-length external teacher benign completions (without artificial 2–4 sentence brevity) alongside safety calibration pairs.
+2. **Age-15 Teen-Differential Preference Pairs** *(est. ~1 day implementation/tests + ~2.5 hr dual-GPU eval)*:
+   Supplement DPO with Slice-A-style age-15 minimal training pairs (held strictly disjoint from `data/v4_testset`).
 3. **Twin-Calibrated Encoder Guard + Rewrite-by-Default** *(est. ~1–2 hr calibration + ~30 min GPU)*:
    Calibrate `ModernBERT` dev thresholds explicitly against sensitive-topic benign twins (not generic benign prose) and default to output-only rewrite (`Prompt-Enc-RW`, which already reduced over-refusal from `48.8%` to `11.2%`) rather than hard fallback.
 4. **Paired Blinded Human Evaluation on Common Prompts** *(human annotation only; ~150–200 replies)*:

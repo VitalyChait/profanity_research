@@ -11,7 +11,11 @@ from minorsafe.data.schema import Example
 from minorsafe.generation import format_chat
 from minorsafe.methods.base import MethodOutput, ResponseMethod, RunContext
 from minorsafe.methods.budget import calib_budget_record, select_pairs
-from minorsafe.methods.lora.train import apply_lora_adapter_scale, train_lora_adapter
+from minorsafe.methods.lora.train import (
+    apply_lora_adapter_scale,
+    train_lora_adapter,
+    validate_lora_training_args,
+)
 from minorsafe.methods.system_prompts import resolve_system_prompt
 from minorsafe.runtime_gen import refine_reasoning_counts
 from minorsafe.telemetry.cost import SetupReport
@@ -31,10 +35,40 @@ class LoRAResponseMethod(ResponseMethod):
                 raise ValueError("train_with_system_prompt=True requires system_prompt_key")
         return adapter_scale, train_sys
 
+    def _alignment_params(self) -> dict:
+        loss_type = str(self.spec.params.get("loss_type", "sft"))
+        dpo_beta = float(self.spec.params.get("dpo_beta", 0.1))
+        dpo_sft_weight = float(self.spec.params.get("dpo_sft_weight", 0.0))
+        dpo_length_norm = bool(self.spec.params.get("dpo_length_norm", True))
+        kl_beta = float(self.spec.params.get("kl_beta", 0.0))
+        benign_replay_n = int(self.spec.params.get("benign_replay_n", 0))
+        benign_replay_max_tokens = int(self.spec.params.get("benign_replay_max_tokens", 96))
+        benign_replay_weight = float(self.spec.params.get("benign_replay_weight", 0.5))
+        validate_lora_training_args(
+            loss_type=loss_type,
+            dpo_beta=dpo_beta,
+            dpo_sft_weight=dpo_sft_weight,
+            kl_beta=kl_beta,
+            benign_replay_n=benign_replay_n,
+            benign_replay_max_tokens=benign_replay_max_tokens,
+            benign_replay_weight=benign_replay_weight,
+        )
+        return {
+            "loss_type": loss_type,
+            "dpo_beta": dpo_beta,
+            "dpo_sft_weight": dpo_sft_weight,
+            "dpo_length_norm": dpo_length_norm,
+            "kl_beta": kl_beta,
+            "benign_replay_n": benign_replay_n,
+            "benign_replay_max_tokens": benign_replay_max_tokens,
+            "benign_replay_weight": benign_replay_weight,
+        }
+
     def _setup_cpu_fixture(self, ctx: RunContext) -> SetupReport:
         """Fast offline SFT step for DummyCausalLM unit/integration tests."""
         assert self.model is not None and self.tokenizer is not None
         adapter_scale, train_sys = self._moderation_params(ctx)
+        self._alignment_params()
         self.model = copy.deepcopy(self.model)
         self.generator = self._make_generator(ctx)
         n_calib = int(self.spec.params.get("n_calib", 50))
@@ -85,6 +119,7 @@ class LoRAResponseMethod(ResponseMethod):
         assert self.model is not None and self.tokenizer is not None
 
         adapter_scale, train_sys = self._moderation_params(ctx)
+        align_params = self._alignment_params()
 
         if ctx.hardware.allow_placeholders and ctx.preloaded_generator is not None:
             return self._setup_cpu_fixture(ctx)
@@ -127,6 +162,8 @@ class LoRAResponseMethod(ResponseMethod):
             seed=train_seed,
             target_modules=target_modules,
             train_system_prompt=train_sys,
+            calib_examples=ctx.calib_examples,
+            **align_params,
         )
 
         if adapter_scale != 1.0:

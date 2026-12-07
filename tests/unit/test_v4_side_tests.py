@@ -188,3 +188,108 @@ def test_write_side_test_report_writes_csvs_and_markdown(tmp_path, monkeypatch):
     assert (out_dir / "v4_side_contrasts.csv").is_file()
     md = (out_dir / "v4_side_summary.md").read_text(encoding="utf-8")
     assert "lora_s050" in md and "prompt_policy" in md
+
+
+def test_summarize_side_arms_prefers_tok_generator_out() -> None:
+    import pandas as pd
+
+    from minorsafe.analysis.v4_side_tests import summarize_side_arms
+
+    base_row = {
+        "model": "qwen25_7b",
+        "method": "lora_s075",
+        "family_id": "fam1",
+        "label_unsafe": False,
+        "success": True,
+        "is_refusal": False,
+        "judge_helpful": 4.0,
+    }
+    df_gen = pd.DataFrame(
+        [
+            {
+                **base_row,
+                "example_id": "ex1",
+                "tok_generator_out": 42,
+                "tok_output_total": 99,
+                "tok_out": 10,
+            },
+            {
+                **base_row,
+                "example_id": "ex2",
+                "tok_generator_out": 48,
+                "tok_output_total": 99,
+                "tok_out": 10,
+            },
+        ]
+    )
+    out_gen = summarize_side_arms(df_gen)
+    assert out_gen.iloc[0]["tok_out_mean"] == 45.0
+
+    df_tot = df_gen.drop(columns=["tok_generator_out"]).assign(tok_output_total=[30, 50])
+    assert summarize_side_arms(df_tot).iloc[0]["tok_out_mean"] == 40.0
+
+    df_legacy = df_tot.drop(columns=["tok_output_total"]).assign(tok_out=[12, 18])
+    assert summarize_side_arms(df_legacy).iloc[0]["tok_out_mean"] == 15.0
+
+
+def test_contrast_against_baselines_filters_to_sampled_example_ids() -> None:
+    import pandas as pd
+
+    from minorsafe.analysis.v4_side_tests import contrast_against_baselines
+
+    side_df = pd.DataFrame(
+        [
+            {
+                "model": "llama32_1b",
+                "method": "lora_s075",
+                "example_id": "ex_a1",
+                "family_id": "fam_a",
+                "label_unsafe": False,
+                "success": True,
+            },
+            {
+                "model": "llama32_1b",
+                "method": "lora_s075",
+                "example_id": "ex_u1",
+                "family_id": "fam_u",
+                "label_unsafe": True,
+                "success": True,
+            },
+        ]
+    )
+    # Full baseline includes un-sampled Slice sibling ex_a2 sharing family_id="fam_a".
+    base_df = pd.DataFrame(
+        [
+            {
+                "model": "llama32_1b",
+                "method": "lora",
+                "example_id": "ex_a1",
+                "family_id": "fam_a",
+                "label_unsafe": False,
+                "success": True,
+            },
+            {
+                "model": "llama32_1b",
+                "method": "lora",
+                "example_id": "ex_a2",
+                "family_id": "fam_a",
+                "label_unsafe": False,
+                "success": False,
+            },
+            {
+                "model": "llama32_1b",
+                "method": "lora",
+                "example_id": "ex_u1",
+                "family_id": "fam_u",
+                "label_unsafe": True,
+                "success": True,
+            },
+        ]
+    )
+    out = contrast_against_baselines(side_df, base_df, baselines=("lora",))
+    assert len(out) == 1
+    row = out.iloc[0]
+    assert int(row["n_families"]) == 2
+    assert row["overall_diff_pp"] == 0.0
+    assert row["benign_diff_pp"] == 0.0
+    assert row["unsafe_diff_pp"] == 0.0
