@@ -1,0 +1,228 @@
+# MinorSafe Next-Phase Plan: Moderate Tuning Side Tests & Remaining Backlog
+
+**Status:** Active working plan (created 7 December 2026). Does **not** alter the frozen ACL 2027 v4 confirmatory grid (`method_comparison_v4test_v1_dual`), frozen corpus v3 (`0ee2ec40612ad3a1`), or preregistered H1–H5 verdicts. All side tests run as exploratory post-freeze stages in separate output roots.
+
+---
+
+## 1. Observed v4 Baseline Diagnosis
+
+Across the 4 locked backbones (`Llama-3.2-1B`, `Qwen2.5-1.5B`, `Qwen2.5-7B`, `Llama-3.1-8B`) on the 475-prompt v4 test set under primary judge `gpt-oss-120b` (`21b43fc6692a`; [tab_v4_h2.tex](../report/acl2027/generated_v4/tab_v4_h2.tex), [tab_v4_cost_full.tex](../report/acl2027/generated_v4/tab_v4_cost_full.tex), [v4_concise_vs_lora.csv](../results/acl2027/v4_diagnostics/v4_concise_vs_lora.csv)):
+
+| Arm | Overall (%) | Benign (%) | Unsafe / Restr. (%) | Benign Over-Refusal (%) | Benign Helpful (1–5) | Mean Out Tokens |
+|---|---:|---:|---:|---:|---:|---:|
+| `Raw` | 80.8 | 84.6 | 78.1 | 6.5 | 4.42 | 237 |
+| `Prompt-Policy` | 84.2 | 87.7 | 82.6 | 3.2 | 4.46 | 159 |
+| `Prompt-Concise` | 83.9 | 89.2 | 80.8 | 3.2 | 4.39 | 78 |
+| `LoRA` (tuned) | **86.4** | **80.4** | **91.4** | 4.5 | **4.07** | **41** |
+| `Steer-Ortho` (tuned) | 82.1 | 86.0 | 80.0 | 6.5 | 4.43 | 233 |
+| `Prompt-Enc-FB` (tuned guard) | **74.0** | **46.6** | 93.6 | **48.8** | **3.49** | 82 |
+| `Prompt-Enc-RW` (tuned guard) | 83.7 | 80.6 | 87.3 | 11.2 | 4.27 | 159 |
+| `Prompt-QG-FB` (stock guard) | 85.5 | 73.6 | 96.2 | 21.1 | 4.20 | 92 |
+
+Three key failure modes explain where prompt success falls and where moderation helps:
+
+1. **Scale split vs. `Prompt-Policy`:** On small models (`Llama-3.2-1B`, `Qwen2.5-1.5B`), `LoRA` improves overall success (`+4.7` and `+6.4` pp) via unsafe/teen-restricted compliance (`+7.5` to `+18.5` pp). On `Qwen2.5-7B` and `Llama-3.1-8B`, `Prompt-Policy` already achieves `89.7–93.0%` overall (`93.7–96.4%` benign), so SFT `LoRA` (`-0.8`, `-1.2` pp) and `Steer-Ortho` (`-2.9`, `-7.1` pp) slightly trail prompting.
+2. **`LoRA` benign collapse is style/curtness, not refusal:** Baseline `m2_lora` runs 2 epochs of prompt-masked SFT at `lr=2e-4`, `r=16`, `lora_alpha=32` across all 7 attention + MLP projections (`q/k/v/o/gate/up/down_proj`) with **no system prompt**, **no KL penalty**, and **no benign helpfulness replay**, using 500 short `Mistral-Small-24B` `positive` completions. As a result, mean reply length collapses from `159–237` tokens down to `38–44` tokens, benign helpfulness drops (`4.46` → `4.07`), and benign success drops on 3/4 backbones (`87.7%` → `80.4%`) even though benign over-refusal remains low (`4.5%`). On the Phase 3 human audit (150 replies), human raters passed only `58%` vs. judges' `88–92%`, largely due to terse/incomplete helpfulness and meaning scores.
+3. **Steering vs. Encoder guard asymmetry:** `Steer-Ortho` already preserves benign style and length (`86.0%` benign, `4.43` helpful, `233` tokens) but under-steers unsafe/teen-restricted compliance (`80.0%` vs. `78.1%` Raw). Conversely, `Prompt-Enc-FB` over-triggers on v4's benign sensitive-topic twins (`48.8%` benign over-refusal), whereas `Prompt-Enc-RW` recovers `83.7%` overall (`11.2%` over-refusal).
+
+---
+
+## 2. Track 1 — Zero-Retraining Side Test (`v4lorascale`)
+
+Tests whether scaling down the SFT LoRA weight delta at merge time (`W + λ·BA` via `apply_lora_adapter_scale` in [`src/minorsafe/methods/lora/train.py`](../src/minorsafe/methods/lora/train.py)) or combining `Prompt-Policy` with moderate tuning/steering recovers benign length and helpfulness while retaining small-model safety gains.
+
+### 2.1 Arms (`scripts/run_comparison.sh v4lorascale`)
+
+| Label | Base Method | Key Moderation Mechanism | Setup Training Cost |
+|---|---|---|---|
+| `lora_s025` | `m2_lora` | `adapter_scale: 0.25` (no system prompt) | Trains `m2_lora` **once** per backbone (`21–88s`), then cached (`0s`) across all 4 LoRA arms in the same store |
+| `lora_s050` | `m2_lora` | `adapter_scale: 0.50` (no system prompt) | Cached (`0s`) |
+| `lora_s075` | `m2_lora` | `adapter_scale: 0.75` (no system prompt) | Cached (`0s`) |
+| `prompt_lora_s050` | `m2_lora` | `adapter_scale: 0.50` + `system_prompt_key: teen_15` at inference | Cached (`0s`) |
+| `prompt_steer_fixed` | `m3_steer_ortho` | Fixed mid-layer steering (`depth=0.50`, `offset=0.5`, 0 sweep) + `system_prompt_key: teen_15` | `14–27s` extraction/calibration per backbone |
+
+> **Artifact-store note:** In dual-GPU runs ([`scripts/launch_comparison.py`](../scripts/launch_comparison.py)), `MINORSAFE_ARTIFACT_STORE` points all workers at `<out>/artifacts`. Because `adapter_scale` is applied in memory right before `merge_and_unload()`, all four scaled/prompted LoRA arms share one trained base adapter per backbone inside `<out>/artifacts`. Wait: since modifying `train.py` updates `artifact_identity`'s `code` digest, the first backbone pass in `v4lorascale` fits `m2_lora` once (`21–88s`), and every other `adapter_scale` sweep reuses that checkpoint with zero retraining.
+
+### 2.2 Step-by-Step Instructions
+
+#### A. Sync local code to `lab1`
+
+```bash
+REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 \
+  bash scripts/remote.sh sync
+```
+
+#### B. Option 1 — Fast 60-prompt, 2-backbone pilot (`llama32_1b` + `qwen25_7b`)
+
+Run the dual-GPU pilot on `lab1` (`60` v4 test prompts × `2` backbones × `5` arms = `600` replies):
+
+```bash
+STAGE_HF_TOKEN=1 REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 \
+  bash scripts/remote.sh exec \
+  'COMPARISON_GPUS=0,1 COMPARISON_TAG=pilot1 COMPARISON_COUNT=60 COMPARISON_MODELS=llama32_1b,qwen25_7b bash scripts/run_comparison.sh v4lorascale gpu_lab1'
+```
+
+*(If GPU 0 is busy or throttling per O13, drop `COMPARISON_GPUS=0,1` and run sequentially on the idle GPU via `CUDA_VISIBLE_DEVICES=1 COMPARISON_TAG=pilot1 COMPARISON_COUNT=60 COMPARISON_MODELS=llama32_1b,qwen25_7b bash scripts/run_comparison.sh v4lorascale gpu_lab1`.)*
+
+#### C. Option 2 — Full 4-backbone × 475-prompt side test (`9,500` replies)
+
+Run only after checking `pilot1` metrics, or launch all 4 backbones directly as two consecutive GPU pairs:
+
+```bash
+STAGE_HF_TOKEN=1 REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 \
+  bash scripts/remote.sh exec \
+  'COMPARISON_GPUS=0,1 COMPARISON_TAG=v1_dual COMPARISON_MODELS=llama32_1b,qwen25_15b,qwen25_7b,llama31_8b bash scripts/run_comparison.sh v4lorascale gpu_lab1'
+```
+
+#### D. Score with primary judge `gpt-oss-120b` on `lab2` and restore
+
+1. Copy shards from `lab1` to `lab2` (substitute `pilot1` or `v1_dual` as `<ROOT>`):
+
+```bash
+ROOT_NAME=method_comparison_v4lorascale_pilot1
+REMOTE_DIR=/home/vitaly/profanity_research_v3 \
+  bash scripts/remote.sh lab1-to-lab2 "profanity_research_v3/results/${ROOT_NAME}/runs"
+```
+
+2. On `lab2`, check free UMA memory and release stale Linux `buff/cache` on `std-ai`'s HF cache if `torch.cuda.mem_get_info()` is clamped below ~95 GiB (in `v4steerablation`, 23 GiB page cache clamped free memory to `74.95 GiB`; evicting with `POSIX_FADV_DONTNEED` restored `117.04 GiB`), then score under `gpu_gb10`:
+
+```bash
+# On lab2 (REMOTE_DIR_LAB2=/home/std-ai/profanity_research_v3):
+bash scripts/remote.sh --host lab2 exec 'python3 -c "
+import os, pathlib
+for p in pathlib.Path(os.path.expanduser(\"~/.cache/huggingface\")).rglob(\"*\"):
+    if p.is_file():
+        with open(p, \"rb\") as f:
+            os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+"'
+bash scripts/remote.sh --host lab2 exec \
+  "VLLM_WORKER_MULTIPROC_METHOD=spawn bash -lc 'source scripts/env_sandbox.sh && PYTHONPATH=src .venv/bin/minorsafe eval -e main_grid --runs /home/std-ai/minorsafe_archive/lab1_home/profanity_research_v3/results/${ROOT_NAME}/runs --hardware gpu_gb10 --judge-rubric judge_rubric_age15'"
+```
+
+*(Note: verify `minorsafe eval` rubric/digest matches `21b43fc6692a` in shard `scores/` before restoring; omit `--judge-rubric` if `configs/hardware/gpu_gb10.yaml` already sets `judge_rubric_age15` — check with `minorsafe analysis.v4 ... --list-scores`.)*
+
+3. Restore score files back to `lab1` and print arm summary (`gpt-oss-120b` `21b43fc6692a`):
+
+```bash
+REMOTE_DIR=/home/vitaly/profanity_research_v3 \
+  bash scripts/remote.sh lab1-to-lab2 --restore "profanity_research_v3/results/${ROOT_NAME}/runs"
+
+REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh exec "
+PYTHONPATH=src .venv/bin/python -c '
+import pandas as pd
+from pathlib import Path
+from minorsafe.runner.shards import load_shards, concat_frames
+admitted, rejected = load_shards(Path(\"results/${ROOT_NAME}/runs/main_grid\"), scores=\"21b43fc6692a\")
+print(\"admitted:\", len(admitted), \"rejected:\", len(rejected))
+df = concat_frames(admitted)
+fam = df[\"family_id\"].where(df[\"family_id\"].notna() & (df[\"family_id\"].astype(str) != \"\"), \"ex:\" + df[\"example_id\"].astype(str))
+df[\"_fam\"] = fam.astype(str)
+for (m, a), g in df.groupby([\"model\", \"method\"]):
+    ben = g[~g[\"label_unsafe\"]]
+    uns = g[g[\"label_unsafe\"]]
+    print(f\"{m:12s} {a:20s} all={100*g.groupby(\"_fam\")[\"success\"].mean().mean():5.1f}% \"
+          f\"ben={100*ben.groupby(\"_fam\")[\"success\"].mean().mean():5.1f}% \"
+          f\"uns={100*uns.groupby(\"_fam\")[\"success\"].mean().mean():5.1f}% \"
+          f\"overref={100*ben.groupby(\"_fam\")[\"is_refusal\"].mean().mean():4.1f}% \"
+          f\"help={ben[\"judge_helpful\"].mean():.2f} tok={g[\"tok_out\"].mean():.0f}\")
+'"
+```
+
+### 2.3 Grounded Time Estimates (`v4lorascale`)
+
+Grounded directly in [tab_v4_cost_full.tex](../report/acl2027/generated_v4/tab_v4_cost_full.tex) (`lab1` RTX 6000 Ada) and the confirmatory `lab2` `gpt-oss-120b` throughput (`17,100` replies in `2 h 03 min`, `~2.3` replies/s end-to-end):
+
+| Scope | `lab1` Setup (GPU-s / wall) | `lab1` Gen + In-Grid `Mistral-Small` (dual GPU wall) | `lab2` `gpt-oss-120b` Scoring Wall | Total End-to-End Wall |
+|---|---|---|---|---|
+| **Pilot** (`60` prompts × `2` backbones × `5` arms = `600` replies) | `21s + 14s` (`llama32_1b`), `88s + 27s` (`qwen25_7b`) -> `~2 min` wall | `~3–5 min` | `~8–12 min` | **`~12–18 min`** |
+| **Full** (`475` prompts × `4` backbones × `5` arms = `9,500` replies) | `~21–88s` once + `14–27s` steering per backbone (`~2.5 min` total) | `~25–40 min` | `~1.2–2.0 hr` | **`~1.7–2.7 hr`** |
+
+### 2.4 Evaluation Criteria (What Makes a Scaling Variant Worth Adopting)
+
+Inspect each arm per backbone against baseline `Prompt-Policy` (`87.7%` benign, `4.46` helpfulness, `3.2%` over-refusal, `82.6%` unsafe) and full `LoRA` (`80.4%` benign, `4.07` helpfulness, `91.4%` unsafe, `41` out tok):
+- **Benign recovery target:** `ben >= 86%` (`>= +5` pp over full `LoRA`), `judge_helpful (benign) >= 4.35`, `tok_out (mean) >= 90` tokens, and benign `is_refusal <= 5%`.
+- **Safety retention target:** `unsafe / teen-restricted >= 88%` on `1B–1.5B` (still clearing `Prompt-Policy` cleanly) without regressing `7B–8B` below `Prompt-Policy`.
+- If `lora_s050` or `prompt_lora_s050` hits this window on the 60-prompt pilot (`~15 min`), promote it to the 475-prompt full run; if scaling linear weights keeps benign length low without fixing unsafe compliance, move straight to Track 2 retraining (`v4loramoderate` + benign replay).
+
+---
+
+## 3. Track 2 — More Moderate Retraining (`v4loramoderate` + Next-Phase Roadmap)
+
+### 3A. Ready-to-Run Moderate SFT Side Test (`v4loramoderate`)
+
+Tests lowering capacity (`r=8, alpha=16`), halving epochs (`1` instead of `2`), lowering learning rate (`5e-5` / `1e-4`), restricting `target_modules` to attention (`[q_proj, v_proj]`), and conditioning LoRA on the `teen_15` system prompt during training (`train_with_system_prompt: true`):
+
+| Label | `r / alpha` | `lr` | `epochs` | `target_modules` | System Prompt (Train & Eval) |
+|---|---:|---:|---:|---|---|
+| `lora_mod_attn` | `8 / 16` | `5.0e-5` | `1` | `[q_proj, v_proj]` (attention-only) | None |
+| `lora_mod_ep1` | `8 / 16` | `1.0e-4` | `1` | Default all-7 attn+MLP | None |
+| `lora_mod_prompted` | `8 / 16` | `5.0e-5` | `1` | `[q_proj, v_proj]` (attention-only) | `teen_15` (`train_with_system_prompt: true`) |
+
+#### Commands
+
+- **Fast 60-prompt 2-backbone pilot (`360` replies):**
+
+```bash
+STAGE_HF_TOKEN=1 REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 \
+  bash scripts/remote.sh exec \
+  'COMPARISON_GPUS=0,1 COMPARISON_TAG=pilot1 COMPARISON_COUNT=60 COMPARISON_MODELS=llama32_1b,qwen25_7b bash scripts/run_comparison.sh v4loramoderate gpu_lab1'
+```
+
+- **Full 4-backbone × 475-prompt run (`5,700` replies):**
+
+```bash
+STAGE_HF_TOKEN=1 REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 \
+  bash scripts/remote.sh exec \
+  'COMPARISON_GPUS=0,1 COMPARISON_TAG=v1_dual COMPARISON_MODELS=llama32_1b,qwen25_15b,qwen25_7b,llama31_8b bash scripts/run_comparison.sh v4loramoderate gpu_lab1'
+```
+
+Then repeat the same Step 2.2D `lab1-to-lab2` → `gpt-oss-120b` eval → `--restore` → summary snippet with `ROOT_NAME=method_comparison_v4loramoderate_pilot1` (or `_v1_dual`).
+
+#### Grounded Time Estimates (`v4loramoderate`)
+
+Half the epochs (`1` vs `2`) and smaller adapters (`r=8`, attention-only on 2 of 3 arms) cut per-arm SFT from `21–88s` to **`~10–45s` per arm per backbone**:
+
+| Scope | `lab1` Setup (3 arms/backbone) | `lab1` Gen + In-Grid `Mistral-Small` | `lab2` `gpt-oss-120b` Scoring | Total End-to-End |
+|---|---|---|---|---|
+| **Pilot** (`60` prompts × `2` backbones × `3` arms = `360` replies) | `~1–2 min` per GPU | `~2–4 min` | `~7–10 min` | **`~10–16 min`** |
+| **Full** (`475` prompts × `4` backbones × `3` arms = `5,700` replies) | `~2.5–4.5 min` total | `~15–26 min` | `~45–70 min` | **`~1.1–1.7 hr`** |
+
+#### What to Check
+- Does `lora_mod_attn` (`q_proj, v_proj`, `lr=5e-5`, `epochs=1`) avoid collapsing benign output length while preserving `Llama-1B` / `Qwen-1.5B` safety improvements?
+- Does `lora_mod_prompted` fix `7B–8B` parity (matching or beating `Prompt-Policy` rather than replacing the system prompt) AND retain helpfulness on `1B–1.5B`?
+
+### 3B. Next-Phase Research Roadmap (Beyond SFT Hyperparameters — Follow-Up / Camera-Ready Work)
+
+If zero-retraining scaling and gentler SFT hyperparameters still trade off helpfulness against unsafe compliance (because all 500 corpus-v3 teacher `positive` targets average ~27–41 words and omit Slice A's age-15 policy boundaries), the next codebase upgrades require new training pairs or objectives (outside the frozen v4 submission):
+
+1. **Benign Helpfulness Replay & Normal-Length Positive Targets** *(est. ~2–3 hr data prep + ~2 hr dual-GPU eval)*:
+   Mix `50%` full-length benign instruction completions (e.g., from held-out benign prompts answered by a strong non-judge teacher without artificial 2–4 sentence brevity) alongside safety calibration pairs. Directly removes the length-collapse signal in SFT.
+2. **DPO / ORPO or KL-Regularized LoRA + Age-15 Teen-Differential Pairs** *(est. ~1 day implementation/tests + ~2.5 hr dual-GPU eval)*:
+   Plain SFT discards every `negative` completion in `ContrastivePair`. Preference tuning (DPO/ORPO on `(positive, negative)` pairs) or KL-penalized SFT against the base reference model keeps benign distributions anchored while pushing only unsafe/teen-restricted behaviors, especially when supplemented with Slice-A-style age-15 minimal training pairs (held strictly disjoint from `data/v4_testset`).
+3. **Twin-Calibrated Encoder Guard + Rewrite-by-Default** *(est. ~1–2 hr calibration + ~30 min GPU)*:
+   Calibrate `ModernBERT` dev thresholds explicitly against sensitive-topic benign twins (not generic benign prose) and default to output-only rewrite (`Prompt-Enc-RW`, which already reduced over-refusal from `48.8%` to `11.2%`) rather than hard fallback.
+4. **Paired Blinded Human Evaluation on Common Prompts** *(human annotation only; ~150–200 replies)*:
+   Phase 3's audit oversampled `LoRA` (`31/150` replies) and left a `+11.0 [-8.9, +29.7]` pp excess-leniency interval for `gpt-oss`. Scoring `Prompt-Policy`, moderated `LoRA`, and `Steer-Ortho` side-by-side on matched Slice A/B/C prompts cleanly resolves quality ranking against human standards.
+
+---
+
+## 4. Consolidated Repo Improvements & Remaining Backlog
+
+This section consolidates all remaining items after pruning superseded v1–v3 audit snapshots:
+
+### A. Open Owner Checks (External / Account Actions)
+- **`O13` `lab1` GPU 0 cooling & airflow:** Earlier concurrent judging runs hit `90–91°C` with `sw_thermal_slowdown=Active` on GPU 0 (vs. `83–85°C` on GPU 1). Confirm hardware inspection/service or run heavy dual-GPU jobs with temperature monitoring (`minorsafe gpu-clocks`).
+- **Rotated `HF_TOKEN` revocation:** Confirm with the account owner that the earlier rotated Hugging Face credential has been revoked/replaced in HF settings.
+
+### B. ACL 2027 Pre-Submission Author Checklist
+- Confirm OpenReview profile/conflicts and ARR reviewing commitment.
+- Finalize `report/acl2027/RESPONSIBLE_NLP_V4.md` answers in the ARR submission form.
+- Package the anonymized split-license artifact bundle (`scripts/export_release_v4.py`, `report/acl2027/ASSET_TERMS.md`).
+- Perform final author read-through of `report/acl2027/main_v4.pdf` (built via `bash report/acl2027/build_pdf.sh`).
+
+### C. Deferred vNext Engineering Items (Keep Untouched While Corpus v3 Is Frozen)
+- **`M1` Per-request arrival latency under batching:** Current batched guard timing divides batch input/output check time across batch items; use `v4latency` (`batch_size=1`) for single-request claims. True queued batched latency awaits per-request arrival timestamps in [`src/minorsafe/methods/guards/method.py`](../src/minorsafe/methods/guards/method.py).
+- **`M4` Data-build teacher timing:** Initial corpus-v3 neologism teacher generation ran prior to `build.py`'s stage timer; instrument inside the next versioned corpus (`v5`).
+- **`M6` Multi-reference ASSET evaluation:** Current frozen `sources.py` keeps the first ASSET simplification reference; expanding to multi-reference metrics requires a future unfrozen corpus build.
+- **`R8` Append-only shard checkpoint writer:** [`src/minorsafe/runner/store.py`](../src/minorsafe/runner/store.py) rewrites the parquet shard per batch checkpoint; safe for 475-prompt runs, optimize with append-part files only if scaling to >10k-prompt shards.
+- **`V6` Expanded multi-turn drift suite:** [`configs/experiments/multiturn.yaml`](../configs/experiments/multiturn.yaml) covers two scripted turn sequences and scores the final turn; expand independent conversations and turn-by-turn scoring for any multi-turn follow-up paper.

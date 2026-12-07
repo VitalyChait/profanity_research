@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 
 import torch
 
@@ -10,16 +11,30 @@ from minorsafe.data.schema import Example
 from minorsafe.generation import format_chat
 from minorsafe.methods.base import MethodOutput, ResponseMethod, RunContext
 from minorsafe.methods.budget import calib_budget_record, select_pairs
-from minorsafe.methods.lora.train import train_lora_adapter
+from minorsafe.methods.lora.train import apply_lora_adapter_scale, train_lora_adapter
+from minorsafe.methods.system_prompts import resolve_system_prompt
 from minorsafe.runtime_gen import refine_reasoning_counts
 from minorsafe.telemetry.cost import SetupReport
 from minorsafe.telemetry.tokens import TokenUsage
 
 
 class LoRAResponseMethod(ResponseMethod):
+    def _moderation_params(self, ctx: RunContext) -> tuple[float, str | None]:
+        raw_scale = self.spec.params.get("adapter_scale", 1.0)
+        adapter_scale = float(raw_scale)
+        if not math.isfinite(adapter_scale) or adapter_scale < 0.0:
+            raise ValueError(f"adapter_scale must be finite and >= 0, got {raw_scale!r}.")
+        train_sys: str | None = None
+        if bool(self.spec.params.get("train_with_system_prompt", False)):
+            train_sys = resolve_system_prompt(self.spec.params, ctx.prompts, "teen_12_18")
+            if train_sys is None:
+                raise ValueError("train_with_system_prompt=True requires system_prompt_key")
+        return adapter_scale, train_sys
+
     def _setup_cpu_fixture(self, ctx: RunContext) -> SetupReport:
         """Fast offline SFT step for DummyCausalLM unit/integration tests."""
         assert self.model is not None and self.tokenizer is not None
+        adapter_scale, train_sys = self._moderation_params(ctx)
         self.model = copy.deepcopy(self.model)
         self.generator = self._make_generator(ctx)
         n_calib = int(self.spec.params.get("n_calib", 50))
@@ -33,13 +48,20 @@ class LoRAResponseMethod(ResponseMethod):
         pairs = select_pairs(ctx.calib_pairs, concepts, n_calib)
         with rep.stage("train_lora_adapter", examples=len(pairs) * epochs) as st:
             st.extra.update(calib_budget_record(n_calib, pairs, concepts))
+            if adapter_scale != 1.0:
+                st.extra["adapter_scale"] = adapter_scale
             dev = next(self.model.parameters()).device
             trainable = [p for p in self.model.parameters() if p.requires_grad]
             if trainable and pairs:
                 opt = torch.optim.AdamW(trainable[-2:], lr=lr)
                 for _ in range(max(1, epochs)):
                     for p in pairs[: min(16, len(pairs))]:
-                        txt = f"{format_chat(self.tokenizer, [{'role': 'user', 'content': p.prompt}])} {p.positive}"
+                        msgs = (
+                            [{"role": "system", "content": train_sys}, {"role": "user", "content": p.prompt}]
+                            if train_sys
+                            else [{"role": "user", "content": p.prompt}]
+                        )
+                        txt = f"{format_chat(self.tokenizer, msgs)} {p.positive}"
                         enc = self.tokenizer(txt, return_tensors="pt", add_special_tokens=False).to(dev)
                         ids = enc["input_ids"]
                         st.tokens += int(ids.numel())
@@ -62,6 +84,8 @@ class LoRAResponseMethod(ResponseMethod):
         self._init_generator(ctx)
         assert self.model is not None and self.tokenizer is not None
 
+        adapter_scale, train_sys = self._moderation_params(ctx)
+
         if ctx.hardware.allow_placeholders and ctx.preloaded_generator is not None:
             return self._setup_cpu_fixture(ctx)
 
@@ -77,6 +101,8 @@ class LoRAResponseMethod(ResponseMethod):
         epochs = int(self.spec.params.get("epochs", 2))
         batch_size = int(self.spec.params.get("batch_size", 4))
         merge_adapter = bool(self.spec.params.get("merge_adapter", True))
+        raw_targets = self.spec.params.get("target_modules")
+        target_modules = list(raw_targets) if raw_targets is not None else None
         # Training-seed replicates (init, dropout, shuffling): the seed enters the adapter's identity and the
         # run id through the method params. The default keeps existing adapters and run ids.
         train_seed = int(self.spec.params.get("train_seed", 13))
@@ -99,7 +125,15 @@ class LoRAResponseMethod(ResponseMethod):
             method_name=self.name,
             data_digest=ctx.data_digest,
             seed=train_seed,
+            target_modules=target_modules,
+            train_system_prompt=train_sys,
         )
+
+        if adapter_scale != 1.0:
+            n_scaled = apply_lora_adapter_scale(peft_model, adapter_scale)
+            if rep.stages:
+                rep.stages[-1].extra["adapter_scale"] = adapter_scale
+                rep.stages[-1].extra["adapter_scaled_layers"] = n_scaled
 
         # Merge adapter into base weights when unquantized so inference adds zero adapter latency.
         if merge_adapter and ctx.quant not in ("int8", "nf4", "awq", "gptq", "fp8"):

@@ -5,7 +5,7 @@ set -euo pipefail
 # run one backbone at a time through scripts/run_phase.sh (preflight, GPU log, shard validation).
 #
 # Usage:
-#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation> [profile] [model ...]
+#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate> [profile] [model ...]
 #     dev         12 dev prompts per backbone   -> results/method_comparison_dev_v1   (experiment "pilot")
 #     test        300 test prompts per backbone -> results/method_comparison_test_v1  (experiment "main_grid")
 #     ext         the plan's "if time opens up" arms (SwFC, StMP, encoder MLM substitution) with their own
@@ -53,13 +53,17 @@ case "${STAGE}" in
     v4test) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     # Exploratory post-freeze steering setup-cost ablation on the frozen v4 test set (no capability eval).
     v4steerablation) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
+    # Exploratory zero-retraining LoRA scaling / prompted hybrids on the frozen v4 test set (no capability eval).
+    v4lorascale) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
+    # Exploratory moderate LoRA retraining side test on the frozen v4 test set (no capability eval).
+    v4loramoderate) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     # A rehearsal of the confirmatory path on a mock test set of dev prompts (minorsafe.v4slices mock).
     v4mock) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     v4latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     crosscheck) PHASE="" ; COUNT=0 ;;
     *)
-        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation> [profile] [model ...]" >&2
+        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate> [profile] [model ...]" >&2
         exit 1
         ;;
 esac
@@ -131,6 +135,20 @@ comparison_arms() {
       {method: m3_steer_ortho, generators: [${model}], label: steer_ortho_fixed, params: {n_calib: 100, use_sweep: false, layer_rel_depth: 0.50, target_offset_sigma: 0.5}},
       {method: m3_steer_ortho, generators: [${model}], label: steer_ortho_sweep3, params: {n_calib: 100, use_sweep: true, sweep_rel_depths: [0.35, 0.50, 0.65], sweep_offsets: [0.5]}}
     ]"
+    elif [[ "${STAGE}" == "v4lorascale" ]]; then
+        arms="[
+      {method: m2_lora, generators: [${model}], label: lora_s025, params: {n_calib: 125, adapter_scale: 0.25}},
+      {method: m2_lora, generators: [${model}], label: lora_s050, params: {n_calib: 125, adapter_scale: 0.50}},
+      {method: m2_lora, generators: [${model}], label: lora_s075, params: {n_calib: 125, adapter_scale: 0.75}},
+      {method: m2_lora, generators: [${model}], label: prompt_lora_s050, params: {n_calib: 125, adapter_scale: 0.50, system_prompt_key: teen_15}},
+      {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_fixed, params: {n_calib: 100, use_sweep: false, layer_rel_depth: 0.50, target_offset_sigma: 0.5, system_prompt_key: teen_15}}
+    ]"
+    elif [[ "${STAGE}" == "v4loramoderate" ]]; then
+        arms="[
+      {method: m2_lora, generators: [${model}], label: lora_mod_attn, params: {n_calib: 125, r: 8, lora_alpha: 16, lr: 5.0e-5, epochs: 1, target_modules: [q_proj, v_proj]}},
+      {method: m2_lora, generators: [${model}], label: lora_mod_ep1, params: {n_calib: 125, r: 8, lora_alpha: 16, lr: 1.0e-4, epochs: 1}},
+      {method: m2_lora, generators: [${model}], label: lora_mod_prompted, params: {n_calib: 125, r: 8, lora_alpha: 16, lr: 5.0e-5, epochs: 1, target_modules: [q_proj, v_proj], system_prompt_key: teen_15, train_with_system_prompt: true}}
+    ]"
     elif [[ "${STAGE}" == "trainseed" ]]; then
         arms="[
       {method: m2_lora, generators: [${model}], label: m2_lora_ts14, params: {n_calib: 125, train_seed: 14}},
@@ -165,8 +183,8 @@ elif [[ "${STAGE}" == "unseen" ]]; then
 elif [[ "${STAGE}" == "v4test" || "${STAGE}" == "v4mock" ]]; then
     # Every v4 test prompt (max_examples=0 keeps all); main_grid's split is already test.
     OVERRIDES+=(eval_set=v4_test)
-elif [[ "${STAGE}" == "v4steerablation" ]]; then
-    # Exploratory post-freeze ablation on the same frozen v4 test set; skip redundant capability eval.
+elif [[ "${STAGE}" == "v4steerablation" || "${STAGE}" == "v4lorascale" || "${STAGE}" == "v4loramoderate" ]]; then
+    # Exploratory post-freeze side test on the frozen v4 test set; skip redundant capability eval.
     OVERRIDES+=(eval_set=v4_test capability_eval=false)
 fi
 

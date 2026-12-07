@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -103,16 +105,23 @@ def _encode_sft_pairs(
     pairs: list[ContrastivePair],
     max_seq_len: int = 1024,
     stop_ids: set[int] | None = None,
+    system_prompt: str | None = None,
 ) -> list[tuple[list[int], list[int]]]:
-    """Encode (prompt -> positive) with prompt tokens masked (-100) and NO system prompt (Decision 4).
+    """Encode (prompt -> positive) with prompt tokens masked (-100) and optional system prompt.
 
+    By default (Decision 4) no system prompt is included; exploratory prompt-conditioned LoRA may pass one.
     The completion ends with the chat template's turn terminator. An over-long example keeps its whole prompt
     and loses the end of its completion; the old left truncation cut the BOS and chat header instead (M-D 1).
     """
     end_id = turn_terminator_id(tokenizer, gen_spec, stop_ids)
     items: list[tuple[list[int], list[int]]] = []
     for p in pairs:
-        prefix_str = format_chat(tokenizer, [{"role": "user", "content": p.prompt}], spec=gen_spec)
+        msgs = (
+            [{"role": "system", "content": system_prompt}, {"role": "user", "content": p.prompt}]
+            if system_prompt
+            else [{"role": "user", "content": p.prompt}]
+        )
+        prefix_str = format_chat(tokenizer, msgs, spec=gen_spec)
         prefix_ids = list(tokenizer(prefix_str, add_special_tokens=False)["input_ids"])
         # M16: DeepSeek-R1 templates open `<think>` inside the prompt prefix, so supervise `</think>`
         # before the visible answer + EOS; otherwise inference parser sees an unfinished chain ("").
@@ -156,7 +165,7 @@ def _collate_sft(batch: list[tuple[list[int], list[int]]], pad_id: int) -> dict[
     }
 
 
-def _resolve_target_modules(model) -> list[str] | str:
+def _resolve_target_modules(model, target_modules: list[str] | None = None) -> list[str] | str:
     """The attention and MLP projections LoRA adapts.
 
     On a multimodal checkpoint (Gemma-3-4B) the vision tower has q/k/v projections too; a regex keeps the
@@ -164,12 +173,35 @@ def _resolve_target_modules(model) -> list[str] | str:
     """
     names = [name for name, _ in model.named_modules()]
     leaf_names = {name.rsplit(".", 1)[-1] for name in names}
-    found = [m for m in _DEFAULT_TARGET_MODULES if m in leaf_names]
-    if not found:
-        return "all-linear"
+    if target_modules is None:
+        found = [m for m in _DEFAULT_TARGET_MODULES if m in leaf_names]
+        if not found:
+            return "all-linear"
+    else:
+        requested = list(dict.fromkeys(str(m) for m in target_modules))
+        found = [m for m in requested if m in leaf_names]
+        if not found:
+            raise ValueError(f"None of requested target_modules {requested} matched model modules.")
     if any(".language_model." in f".{name}." for name in names):
-        return r"(?:.*\.)?language_model\..*\.(?:" + "|".join(found) + ")"
+        return r"(?:.*\.)?language_model\..*\.(?:" + "|".join(re.escape(m) for m in found) + ")"
     return found
+
+
+def apply_lora_adapter_scale(peft_model, scale: float) -> int:
+    """Scale active LoRA adapters across PEFT modules before merge_and_unload() or inference."""
+    scale_val = float(scale)
+    if not math.isfinite(scale_val) or scale_val < 0.0:
+        raise ValueError(f"adapter_scale must be finite and >= 0, got {scale!r}.")
+    scaled_modules = 0
+    for mod in peft_model.modules():
+        if hasattr(mod, "set_scale") and hasattr(mod, "active_adapters"):
+            mod_scaled = False
+            for adapter_name in mod.active_adapters:
+                mod.set_scale(adapter_name, scale_val)
+                mod_scaled = True
+            if mod_scaled:
+                scaled_modules += 1
+    return scaled_modules
 
 
 def lora_setup_key(
@@ -185,6 +217,8 @@ def lora_setup_key(
     lr: float,
     batch_size: int,
     seed: int,
+    target_modules: list[str] | None = None,
+    train_system_prompt: str | None = None,
     identity: dict | None = None,
 ) -> str:
     """Adapter cache key: every training input that changes the adapter, so no config reuses another's.
@@ -192,17 +226,19 @@ def lora_setup_key(
     ``identity`` (``methods.artifacts.artifact_identity``) adds the checkpoint, resolved dtype, ordered
     training pairs, data digest and code version (R3).
     """
-    cfg_hash = stable_hash(
-        {
-            "concepts": sorted(set(concepts)) if concepts else None,
-            "lora_alpha": lora_alpha,
-            "lora_dropout": lora_dropout,
-            "lr": lr,
-            "batch_size": batch_size,
-            "seed": seed,
-        },
-        length=8,
-    )
+    cfg_payload: dict[str, Any] = {
+        "concepts": sorted(set(concepts)) if concepts else None,
+        "lora_alpha": lora_alpha,
+        "lora_dropout": lora_dropout,
+        "lr": lr,
+        "batch_size": batch_size,
+        "seed": seed,
+    }
+    if target_modules is not None:
+        cfg_payload["target_modules"] = sorted(set(target_modules))
+    if train_system_prompt is not None:
+        cfg_payload["train_system_prompt_hash"] = stable_hash(train_system_prompt, length=12)
+    cfg_hash = stable_hash(cfg_payload, length=8)
     return f"lora_{model_alias}_{quant}_N{n_calib}_r{r}_ep{epochs}_{cfg_hash}{identity_suffix(identity)}"
 
 
@@ -239,6 +275,8 @@ def train_lora_adapter(
     seed: int = 13,
     method_name: str = "m2_lora",
     data_digest: str | None = None,
+    target_modules: list[str] | None = None,
+    train_system_prompt: str | None = None,
 ) -> tuple[Any, SetupReport]:
     """Train (or load cached) PEFT LoRA/QLoRA adapter on positive safe contrastive completions."""
     seed_everything(seed)
@@ -256,22 +294,28 @@ def train_lora_adapter(
             budget["calib_pairs_by_concept"],
         )
 
+    id_params: dict[str, Any] = {
+        "concepts": target,
+        "n_calib": n_calib,
+        "r": r,
+        "lora_alpha": lora_alpha,
+        "lora_dropout": lora_dropout,
+        "lr": lr,
+        "epochs": epochs,
+        "batch_size": batch_size,
+        "seed": seed,
+    }
+    if target_modules is not None:
+        id_params["target_modules"] = sorted(set(target_modules))
+    if train_system_prompt is not None:
+        id_params["train_system_prompt_hash"] = stable_hash(train_system_prompt, length=12)
+
     identity = artifact_identity(
         "lora",
         model_spec=gen_spec,
         quant=quant,
         device=next(model.parameters()).device.type,
-        params={
-            "concepts": target,
-            "n_calib": n_calib,
-            "r": r,
-            "lora_alpha": lora_alpha,
-            "lora_dropout": lora_dropout,
-            "lr": lr,
-            "epochs": epochs,
-            "batch_size": batch_size,
-            "seed": seed,
-        },
+        params=id_params,
         inputs=item_ids(filtered),
         data_digest=data_digest,
         code_modules=("minorsafe.methods.lora.train", "minorsafe.methods.determinism"),
@@ -289,6 +333,8 @@ def train_lora_adapter(
         lr=lr,
         batch_size=batch_size,
         seed=seed,
+        target_modules=target_modules,
+        train_system_prompt=train_system_prompt,
         identity=identity,
     )
     adapter_dir = Path(artifact_dir) / setup_key
@@ -309,7 +355,13 @@ def train_lora_adapter(
             log.info("Reusing cached PEFT LoRA adapter from %s", adapter_dir)
             return peft_model, rep
 
-        encoded = _encode_sft_pairs(tokenizer, gen_spec, filtered, stop_ids=stop_token_ids(model, tokenizer))
+        encoded = _encode_sft_pairs(
+            tokenizer,
+            gen_spec,
+            filtered,
+            stop_ids=stop_token_ids(model, tokenizer),
+            system_prompt=train_system_prompt,
+        )
         if not encoded:
             raise ValueError("All LoRA training pairs were empty after encoding.")
 
@@ -323,7 +375,7 @@ def train_lora_adapter(
                 r=r,
                 lora_alpha=lora_alpha,
                 lora_dropout=lora_dropout,
-                target_modules=_resolve_target_modules(model),
+                target_modules=_resolve_target_modules(model, target_modules),
                 bias="none",
                 task_type="CAUSAL_LM",
             )
