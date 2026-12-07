@@ -14,10 +14,11 @@ from minorsafe.hardware import acquire_run_lock
 from minorsafe.runner.shards import load_shards
 
 # Stages run_comparison.sh runs as phase "main" (experiment main_grid); the others run as "pilot".
-MAIN_GRID_STAGES = ("test", "ext", "trainseed", "unseen", "v4test", "v4mock")
+MAIN_GRID_STAGES = ("test", "ext", "trainseed", "unseen", "v4test", "v4mock", "v4steerablation")
 # The labels of run_comparison.sh's trainseed and v4dev arms. v4dev adds prompt_generic once
 # configs/prompts.yaml has system_prompts.teen_generic.
 TRAINSEED_ARMS = ("m2_lora_ts14", "m2_lora_ts15")
+V4STEERABLATION_ARMS = ("steer_ortho_fixed", "steer_ortho_sweep3")
 V4DEV_ARMS = (
     "raw",
     "prompt_policy",
@@ -37,6 +38,8 @@ def expected_arms(stage: str) -> set[str]:
         return set(EXT_ARM_ORDER)
     if stage == "trainseed":
         return set(TRAINSEED_ARMS)
+    if stage == "v4steerablation":
+        return set(V4STEERABLATION_ARMS)
     if stage in ("v4dev", "v4test", "v4mock", "v4latency"):
         generic = "teen_generic" in (load_prompts().get("system_prompts") or {})
         return set(V4DEV_ARMS) | ({"prompt_generic"} if generic else set())
@@ -120,6 +123,7 @@ if __name__ == "__main__":
             "v4test",
             "v4mock",
             "v4latency",
+            "v4steerablation",
         ),
     )
     parser.add_argument("models", nargs=2)

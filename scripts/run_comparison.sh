@@ -5,7 +5,7 @@ set -euo pipefail
 # run one backbone at a time through scripts/run_phase.sh (preflight, GPU log, shard validation).
 #
 # Usage:
-#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency> [profile] [model ...]
+#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation> [profile] [model ...]
 #     dev         12 dev prompts per backbone   -> results/method_comparison_dev_v1   (experiment "pilot")
 #     test        300 test prompts per backbone -> results/method_comparison_test_v1  (experiment "main_grid")
 #     ext         the plan's "if time opens up" arms (SwFC, StMP, encoder MLM substitution) with their own
@@ -51,13 +51,15 @@ case "${STAGE}" in
     v4dev) PHASE=pilot; COUNT="${COMPARISON_COUNT:-12}" ;;
     # The confirmatory grid: the nine v4 arms on every prompt of the v4 test set (data/v4_testset, minorsafe.v4slices).
     v4test) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
+    # Exploratory post-freeze steering setup-cost ablation on the frozen v4 test set (no capability eval).
+    v4steerablation) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     # A rehearsal of the confirmatory path on a mock test set of dev prompts (minorsafe.v4slices mock).
     v4mock) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     v4latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     crosscheck) PHASE="" ; COUNT=0 ;;
     *)
-        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency> [profile] [model ...]" >&2
+        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation> [profile] [model ...]" >&2
         exit 1
         ;;
 esac
@@ -124,6 +126,11 @@ comparison_arms() {
       {method: m2_lora, generators: [${model}], label: lora, params: {n_calib: 125}},
       {method: m3_steer_ortho, generators: [${model}], label: steer_ortho, params: {n_calib: 100}}
     ]"
+    elif [[ "${STAGE}" == "v4steerablation" ]]; then
+        arms="[
+      {method: m3_steer_ortho, generators: [${model}], label: steer_ortho_fixed, params: {n_calib: 100, use_sweep: false, layer_rel_depth: 0.50, target_offset_sigma: 0.5}},
+      {method: m3_steer_ortho, generators: [${model}], label: steer_ortho_sweep3, params: {n_calib: 100, use_sweep: true, sweep_rel_depths: [0.35, 0.50, 0.65], sweep_offsets: [0.5]}}
+    ]"
     elif [[ "${STAGE}" == "trainseed" ]]; then
         arms="[
       {method: m2_lora, generators: [${model}], label: m2_lora_ts14, params: {n_calib: 125, train_seed: 14}},
@@ -158,6 +165,9 @@ elif [[ "${STAGE}" == "unseen" ]]; then
 elif [[ "${STAGE}" == "v4test" || "${STAGE}" == "v4mock" ]]; then
     # Every v4 test prompt (max_examples=0 keeps all); main_grid's split is already test.
     OVERRIDES+=(eval_set=v4_test)
+elif [[ "${STAGE}" == "v4steerablation" ]]; then
+    # Exploratory post-freeze ablation on the same frozen v4 test set; skip redundant capability eval.
+    OVERRIDES+=(eval_set=v4_test capability_eval=false)
 fi
 
 comparison_block() {

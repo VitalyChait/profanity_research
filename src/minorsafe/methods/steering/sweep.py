@@ -258,6 +258,8 @@ def lookup_sweep_cache(
     n_calib: int = 100,
     quant: str = "bf16",
     device: str = "cuda",
+    rel_depths: tuple[float, ...] = (0.25, 0.35, 0.45, 0.55, 0.65, 0.75),
+    offsets: tuple[float, ...] = (0.0, 0.5, 1.0),
     artifact_dir: Path | None = None,
     data_digest: str | None = None,
 ) -> tuple[dict, SetupReport, list[ConceptDirection]] | None:
@@ -277,6 +279,8 @@ def lookup_sweep_cache(
         n_calib=n_calib,
         quant=quant,
         device_type=torch.device(device).type,
+        rel_depths=rel_depths,
+        offsets=offsets,
         artifact_dir=artifact_dir,
         data_digest=data_digest,
     )

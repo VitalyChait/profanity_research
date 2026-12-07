@@ -75,6 +75,12 @@ class SteeringResponseMethod(ResponseMethod):
         )
         should_sweep = want_sweep and not (self.vector_source_quant == "bf16" and ctx.quant != "bf16")
 
+        sweep_grid_kwargs: dict[str, tuple[float, ...]] = {}
+        if (sweep_rel_depths := self.spec.params.get("sweep_rel_depths")) is not None:
+            sweep_grid_kwargs["rel_depths"] = tuple(float(d) for d in sweep_rel_depths)
+        if (sweep_offsets := self.spec.params.get("sweep_offsets")) is not None:
+            sweep_grid_kwargs["offsets"] = tuple(float(o) for o in sweep_offsets)
+
         sweep_rep: SetupReport | None = None
         if should_sweep:
             swept_best, sweep_rep, directions = sweep_steering_hyperparams(
@@ -92,6 +98,7 @@ class SteeringResponseMethod(ResponseMethod):
                 quant=ctx.quant,
                 artifact_dir=use_artifact_dir,
                 data_digest=ctx.data_digest,
+                **sweep_grid_kwargs,
             )
             target_layer = int(swept_best["layer_idx"])
             self.alpha = float(swept_best.get("alpha", self.alpha))
@@ -112,6 +119,7 @@ class SteeringResponseMethod(ResponseMethod):
                 device=ctx.hardware.device,
                 artifact_dir=use_artifact_dir,
                 data_digest=ctx.data_digest,
+                **sweep_grid_kwargs,
             )
             if cached_sweep is not None:
                 swept_best, sweep_rep, directions = cached_sweep
@@ -136,6 +144,7 @@ class SteeringResponseMethod(ResponseMethod):
                         quant="bf16",
                         artifact_dir=use_artifact_dir,
                         data_digest=ctx.data_digest,
+                        **sweep_grid_kwargs,
                     )
                 finally:
                     del bf16_model, bf16_tok

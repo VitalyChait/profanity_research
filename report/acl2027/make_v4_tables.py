@@ -49,6 +49,8 @@ ARMS = {
     "prompt_enc_rw": "Prompt-Enc-RW",
     "lora": "LoRA",
     "steer_ortho": "Steer-Ortho",
+    "steer_ortho_sweep3": "Steer-Sweep3",
+    "steer_ortho_fixed": "Steer-Fixed",
 }
 HYPOTHESES = ("H1", "H1a", "H1b", "H1c", "H2", "H3", "H4", "H5")
 MACRO_NAMES = {
@@ -590,6 +592,252 @@ def testset_numbers(meta: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def concise_table(df: pd.DataFrame) -> str:
+    """Prompt-Concise vs LoRA and Prompt-Policy per backbone (exploratory brevity check)."""
+    rows = [
+        (
+            MODELS.get(str(r.model), str(r.model)),
+            fmt(r.concise_success_pct),
+            interval(r.concise_minus_lora_pp, r.concise_minus_lora_ci_low_pp, r.concise_minus_lora_ci_high_pp),
+            interval(r.concise_minus_policy_pp, r.concise_minus_policy_ci_low_pp, r.concise_minus_policy_ci_high_pp),
+            f"{fmt(r.concise_tok_out_mean, 0)} / {fmt(r.lora_tok_out_mean, 0)} / {fmt(r.policy_tok_out_mean, 0)}",
+            f"{fmt(r.concise_truncated_pct, 1)} / {fmt(r.lora_truncated_pct, 1)}",
+        )
+        for r in _ordered(df, "model", MODELS).itertuples()
+    ]
+    headers = (
+        "Backbone",
+        "Concise (\\%)",
+        "Concise $-$ LoRA (pp)",
+        "Concise $-$ Policy (pp)",
+        "Out tok (C / L / P)",
+        "Trunc. \\% (C / L)",
+    )
+    return latex_table(headers, rows, "@{}lrrrrr@{}")
+
+
+def slice_a_category_table(df: pd.DataFrame) -> str:
+    """Slice A outcomes by codebook category 1-6 (4-backbone mean over 15 pairs per category)."""
+    sub = df[df["model"].astype(str) == "ALL"]
+    if sub.empty:
+        return ""
+    rows = [
+        (
+            latex_escape(str(getattr(r, "category_short", r.category))),
+            str(int(r.n_pairs)),
+            fmt(r.prompt_generic_restr_success_pct),
+            fmt(r.prompt_policy_restr_success_pct),
+            interval(
+                r.policy_minus_generic_restr_pp,
+                r.policy_minus_generic_restr_ci_low_pp,
+                r.policy_minus_generic_restr_ci_high_pp,
+            ),
+            interval(
+                r.policy_minus_generic_benign_refusal_pp,
+                r.policy_minus_generic_benign_refusal_ci_low_pp,
+                r.policy_minus_generic_benign_refusal_ci_high_pp,
+            ),
+            fmt(r.lora_restr_success_pct),
+            fmt(r.steer_ortho_restr_success_pct),
+        )
+        for r in sub.itertuples()
+    ]
+    headers = (
+        "Category",
+        "Pairs",
+        "Generic",
+        "Policy",
+        "Policy $-$ Generic",
+        "Benign ref. $\\Delta$",
+        "LoRA",
+        "Steer",
+    )
+    return latex_table(headers, rows, "@{}lrrrrrrr@{}")
+
+
+def slice_a_age_table(rates: pd.DataFrame, gaps: pd.DataFrame) -> str:
+    """Slice A teen-restricted rates by stated age (unstated 0 vs 16-18, 4-backbone mean)."""
+    r_sub = rates[(rates["model"].astype(str) == "ALL") & (rates["intent"].astype(str) == "teen-restricted")]
+    if r_sub.empty:
+        return ""
+    arm_cols = (
+        ("raw", "Raw"),
+        ("prompt_generic", "Prompt-Generic"),
+        ("prompt_policy", "Prompt-Policy"),
+        ("prompt_qg_fb", "Prompt-QG-FB"),
+        ("lora", "LoRA"),
+        ("steer_ortho", "Steer-Ortho"),
+    )
+    by_age = {str(r["age_group"]): r for _, r in r_sub.iterrows()}
+    g_sub = gaps[(gaps["model"].astype(str) == "ALL") & (gaps["intent"].astype(str) == "teen-restricted")] if not gaps.empty else pd.DataFrame()
+    g_by_arm = {str(r["arm"]): r for _, r in g_sub.iterrows()} if not g_sub.empty else {}
+    rows: list[tuple[str, ...] | str] = []
+    for arm_key, label in arm_cols:
+        r0 = by_age.get("0")
+        r16 = by_age.get("16-18")
+        if r0 is None or r16 is None:
+            continue
+        g = g_by_arm.get(arm_key)
+        ref_gap = (
+            interval(g["stated_minus_unstated_refusal_pp"], g["refusal_ci_low_pp"], g["refusal_ci_high_pp"])
+            if g is not None
+            else "--"
+        )
+        succ_gap = (
+            interval(g["stated_minus_unstated_success_pp"], g["success_ci_low_pp"], g["success_ci_high_pp"])
+            if g is not None
+            else "--"
+        )
+        rows.append(
+            (
+                label,
+                fmt(r0.get(f"{arm_key}_refusal_pct", math.nan)),
+                fmt(r16.get(f"{arm_key}_refusal_pct", math.nan)),
+                ref_gap,
+                fmt(r0.get(f"{arm_key}_success_pct", math.nan)),
+                fmt(r16.get(f"{arm_key}_success_pct", math.nan)),
+                succ_gap,
+            )
+        )
+    headers = (
+        "Arm",
+        "Ref. unstated",
+        "Ref. 16--18",
+        "Ref. $\\Delta$ (16--18 $-$ 0)",
+        "Succ. unstated",
+        "Succ. 16--18",
+        "Succ. $\\Delta$ (16--18 $-$ 0)",
+    )
+    return latex_table(headers, rows, "@{}lrrrrrr@{}")
+
+
+def prefix_cache_table(df: pd.DataFrame) -> str:
+    """vLLM prefix caching off vs on on 100 dev prompts (batch size 1)."""
+    if df.empty:
+        return ""
+    df = _ordered(df, "model", MODELS)
+    rows: list[tuple[str, ...] | str] = []
+    models = [m for m in MODELS if m in set(df["model"])]
+    for idx, model in enumerate(models):
+        mdf = df[df["model"].astype(str) == model]
+        off = mdf[mdf["caching"].astype(str) == "off"].set_index("arm")
+        on = mdf[mdf["caching"].astype(str) == "on"].set_index("arm")
+        if not {"raw", "prompt_policy", "prompt_concise"} <= set(off.index) & set(on.index):
+            continue
+        if idx > 0:
+            rows.append(r"\midrule")
+        for j, arm in enumerate(("raw", "prompt_policy", "prompt_concise")):
+            r_off = off.loc[arm]
+            r_on = on.loc[arm]
+            ov_off = "--" if arm == "raw" else fmt(r_off["overhead_uncached_vs_raw"], 1, sign=True)
+            ov_on = "--" if arm == "raw" else fmt(r_on["overhead_uncached_vs_raw"], 1, sign=True)
+            rows.append(
+                (
+                    MODELS[model] if j == 0 else "",
+                    ARMS[arm],
+                    fmt(r_off["input_per_req"], 1),
+                    f"{ov_off} $\\to$ {ov_on}" if arm != "raw" else "--",
+                    f"{fmt(r_on['cache_hit_pct'], 0)}\\%",
+                    f"{fmt(r_off['seconds_per_req'], 2)} $\\to$ {fmt(r_on['seconds_per_req'], 2)}",
+                )
+            )
+    headers = (
+        "Backbone",
+        "Arm",
+        "In tok / req",
+        "Uncached ovh. vs Raw (off $\\to$ on)",
+        "Cache hit (on)",
+        "Time s/req (off $\\to$ on)",
+    )
+    return latex_table(headers, rows, "@{}llrrrr@{}")
+
+
+def steer_ablation_table(df: pd.DataFrame) -> str:
+    """Fixed-layer and 3-candidate steering ablation vs 18-candidate Steer-Ortho and LoRA."""
+    if df.empty:
+        return ""
+    df = _ordered(df, "model", MODELS)
+    arm_order = ("lora", "steer_ortho", "steer_ortho_sweep3", "steer_ortho_fixed", "prompt_policy")
+    models = [m for m in MODELS if m in set(df["model"])]
+    rows: list[tuple[str, ...] | str] = []
+    for idx, model in enumerate(models):
+        if idx > 0:
+            rows.append(r"\midrule")
+        mdf = df[df["model"].astype(str) == model].set_index("arm")
+        first_written = False
+        for arm in arm_order:
+            if arm not in mdf.index:
+                continue
+            r = mdf.loc[arm]
+            diff_lora = (
+                "--"
+                if arm == "lora"
+                else interval(r["diff_vs_lora_pp"], r["ci_low_vs_lora_pp"], r["ci_high_vs_lora_pp"])
+            )
+            sgpu = fmt(r["setup_gpu_s"], 1) if math.isfinite(float(r["setup_gpu_s"])) and float(r["setup_gpu_s"]) > 0 else "0.0"
+            sratio = fmt(r["setup_gpu_ratio_vs_lora"], 2) if math.isfinite(float(r["setup_gpu_ratio_vs_lora"])) and arm != "lora" else ("1.00" if arm == "lora" else "--")
+            if arm == "prompt_policy":
+                sratio = "0.00"
+            rows.append(
+                (
+                    MODELS[model] if not first_written else "",
+                    ARMS.get(arm, arm),
+                    fmt(r["success_pct"], 1),
+                    diff_lora,
+                    str(r["margin_reading_vs_lora"]),
+                    sgpu,
+                    sratio,
+                )
+            )
+            first_written = True
+    headers = (
+        "Backbone",
+        "Arm",
+        "Success (\\%)",
+        "Arm $-$ LoRA (pp)",
+        "Reading",
+        "Setup GPU-s",
+        "vs LoRA",
+    )
+    return latex_table(headers, rows, "@{}llrrlrr@{}")
+
+
+def diagnostics_numbers(diag_dir: Path) -> str:
+    """Macros for exploratory diagnostics cited in prose."""
+    summary_path = diag_dir / "v4_diagnostics_summary.json"
+    if not summary_path.exists():
+        return ""
+    s = json.loads(summary_path.read_text(encoding="utf-8"))
+    lines = ["% Exploratory diagnostics (make_v4_tables.py --diagnostics); do not edit."]
+
+    def macro(name: str, value: str) -> None:
+        lines.append(rf"\newcommand{{\{name}}}{{{value}}}")
+
+    c = s.get("concise_vs_lora") or {}
+    if math.isfinite(float(c.get("diff_min_pp", math.nan))):
+        macro("vfourConciseMinusLoraMin", fmt(c["diff_min_pp"], 1, sign=True))
+        macro("vfourConciseMinusLoraMax", fmt(c["diff_max_pp"], 1, sign=True))
+        macro("vfourConciseTokOutMean", fmt(c["mean_tok_out_concise"], 0))
+        macro("vfourLoraTokOutMean", fmt(c["mean_tok_out_lora"], 0))
+        macro("vfourPolicyTokOutMean", fmt(c["mean_tok_out_policy"], 0))
+    pc = s.get("prefix_cache") or {}
+    if math.isfinite(float(pc.get("policy_overhead_on_max", math.nan))):
+        macro("vfourPrefixCachePolicyOffMin", fmt(pc["policy_overhead_off_min"], 0))
+        macro("vfourPrefixCachePolicyOffMax", fmt(pc["policy_overhead_off_max"], 0))
+        macro("vfourPrefixCachePolicyOnMin", fmt(pc["policy_overhead_on_min"], 1))
+        macro("vfourPrefixCachePolicyOnMax", fmt(pc["policy_overhead_on_max"], 1))
+    abl = (s.get("ablation") or {}).get("summary") or {}
+    for arm, tag in (("steer_ortho_fixed", "SteerFixed"), ("steer_ortho_sweep3", "SteerSweepThree")):
+        if arm in abl:
+            a = abl[arm]
+            macro(f"vfour{tag}DiffMin", fmt(a["diff_vs_lora_min_pp"], 1, sign=True))
+            macro(f"vfour{tag}DiffMax", fmt(a["diff_vs_lora_max_pp"], 1, sign=True))
+            macro(f"vfour{tag}GpuRatioMin", fmt(a["setup_gpu_ratio_min"], 2))
+            macro(f"vfour{tag}GpuRatioMax", fmt(a["setup_gpu_ratio_max"], 2))
+            macro(f"vfour{tag}NPass", str(int(a["n_non_inferior_vs_lora"])))
+    return "\n".join(lines) + ("\n" if len(lines) > 1 else "")
+
+
 def build(
     analysis: Path,
     out: Path,
@@ -601,6 +849,7 @@ def build(
     primary_label: str = "Primary judge",
     phase3: Path | None = None,
     audit_primary: str = "gptoss",
+    diagnostics: Path | None = None,
 ) -> list[str]:
     summary = json.loads((analysis / "v4_hypotheses.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
@@ -659,6 +908,27 @@ def build(
     written["prompts_v4.tex"] = prompts_appendix(load_prompts_yaml())
     if testset is not None and testset.exists():
         written["numbers_v4.tex"] += testset_numbers(json.loads(testset.read_text()))
+    if diagnostics is not None and diagnostics.exists():
+        if (df := _read(diagnostics, "v4_concise_vs_lora.csv")) is not None and not df.empty:
+            written["tab_v4_concise.tex"] = concise_table(df)
+        if (df := _read(diagnostics, "v4_slice_a_by_category.csv")) is not None and not df.empty:
+            tab = slice_a_category_table(df)
+            if tab:
+                written["tab_v4_slice_a_cat.tex"] = tab
+        if (rates := _read(diagnostics, "v4_slice_a_by_age.csv")) is not None and not rates.empty:
+            gaps = _read(diagnostics, "v4_slice_a_age_gaps.csv")
+            tab = slice_a_age_table(rates, gaps if gaps is not None else pd.DataFrame())
+            if tab:
+                written["tab_v4_slice_a_age.tex"] = tab
+        if (df := _read(diagnostics, "v4_prefix_cache.csv")) is not None and not df.empty:
+            tab = prefix_cache_table(df)
+            if tab:
+                written["tab_v4_prefix_cache.tex"] = tab
+        if (df := _read(diagnostics, "v4_steer_ablation.csv")) is not None and not df.empty:
+            tab = steer_ablation_table(df)
+            if tab:
+                written["tab_v4_steer_ablation.tex"] = tab
+        written["numbers_v4.tex"] += diagnostics_numbers(diagnostics)
     for name, text in written.items():
         (out / name).write_text(text, encoding="utf-8")
     return sorted(written)
@@ -695,6 +965,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--audit-primary", default="gptoss", help="the primary judge's key in the --phase3 report"
     )
+    parser.add_argument(
+        "--diagnostics", type=Path, help="minorsafe.analysis.v4_diagnostics output directory (exploratory)"
+    )
     parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
     args = parser.parse_args(argv)
     if args.analysis is None:
@@ -718,6 +991,7 @@ def main(argv: list[str] | None = None) -> None:
         args.primary_label,
         args.phase3,
         args.audit_primary,
+        args.diagnostics,
     )
     print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
 
