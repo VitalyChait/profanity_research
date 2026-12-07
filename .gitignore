@@ -242,3 +242,11 @@ id_rsa*
 
 # Source stamp written by scripts/remote.sh sync (the remote copy has no .git)
 .minorsafe_source.json
+
+# Triple-judge Codespace secrets, private unblinding keys, and run outputs
+triple_judge/.env
+triple_judge/.env.*
+!triple_judge/.env.example
+triple_judge/private/
+triple_judge/workspace/
+triple_judge/runs/

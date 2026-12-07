@@ -6,6 +6,7 @@ No hidden lexicon post-processing: the returned text is exactly what the steered
 
 from __future__ import annotations
 
+import math
 import time
 
 import torch
@@ -45,7 +46,19 @@ class SteeringResponseMethod(ResponseMethod):
         self.action: str = str(spec.params.get("action", "fallback"))
         self.vector_source_quant: str = str(spec.params.get("vector_source_quant", "native"))
         self.use_sweep: bool = bool(spec.params.get("use_sweep", False))
+        self.prefill: bool = bool(spec.params.get("prefill", False))
+        self.step_scale: float = float(spec.params.get("step_scale", 1.0))
+        if not math.isfinite(self.step_scale) or self.step_scale < 0.0:
+            raise ValueError(f"step_scale must be finite and >= 0, got {self.step_scale!r}.")
+        self.mutual_orthogonalize: bool = bool(spec.params.get("mutual_orthogonalize", False))
+        raw_depths = spec.params.get("layer_rel_depths")
+        self.layer_rel_depths: list[float] | None = (
+            [float(d) for d in raw_depths] if raw_depths is not None else None
+        )
+        if self.layer_rel_depths is not None and not self.layer_rel_depths:
+            raise ValueError("layer_rel_depths cannot be empty when specified.")
         self.hook: ResidualSteeringHook | None = None
+        self.hooks: list[ResidualSteeringHook] = []
         self.probe: ResidualLinearProbe | None = None
         self._mlm: MLMRecomposer | None = None
         self._cpu_fixture_mode: bool = False
@@ -61,8 +74,19 @@ class SteeringResponseMethod(ResponseMethod):
         n_layers = len(get_decoder_layers(self.model, layers_path=ctx.generator_spec.layers_path))
         rel_depth = float(self.spec.params.get("layer_rel_depth", 0.50))
         target_layer = max(0, min(n_layers - 1, int(round(rel_depth * (n_layers - 1)))))
+        band_layers = (
+            list(
+                dict.fromkeys(
+                    max(0, min(n_layers - 1, int(round(d * (n_layers - 1))))) for d in self.layer_rel_depths
+                )
+            )
+            if self.layer_rel_depths is not None
+            else [target_layer]
+        )
+        per_layer = self.layer_rel_depths is not None
         want_sweep = (
             self.use_sweep
+            and not per_layer
             and self.mode != "probe_guard"
             and bool(ctx.dev_examples)
             and (not ctx.hardware.allow_placeholders or bool(self.spec.params.get("force_sweep", False)))
@@ -186,24 +210,28 @@ class SteeringResponseMethod(ResponseMethod):
                 device=ctx.hardware.device,
                 estimator=self.estimator,
                 pooling=self.pooling,
-                layer_indices=[target_layer],
+                layer_indices=band_layers,
                 n_calib=n_calib,
                 concepts=self.concepts,
                 orthogonal_concept=self.orthogonal_concept,
                 pairs=ctx.calib_pairs,
                 data_digest=ctx.data_digest,
                 tokenizer=self.tokenizer,
+                per_layer=per_layer,
+                mutual_orthogonalize=self.mutual_orthogonalize,
             )
             bf16_key = steering_setup_key(
                 ctx.generator_spec.alias,
                 "bf16",
                 self.estimator,
                 self.pooling,
-                [target_layer],
+                band_layers,
                 n_calib,
                 self.concepts,
                 self.orthogonal_concept,
                 bf16_identity,
+                per_layer=per_layer,
+                mutual_orthogonalize=self.mutual_orthogonalize,
             )
             cached = (
                 load_steering_artifact(ctx.artifact_dir, bf16_key, bf16_identity)
@@ -218,7 +246,9 @@ class SteeringResponseMethod(ResponseMethod):
                 # Never hold the quantized generator and a full BF16 copy at once: release the generator,
                 # extract on BF16 (which caches the artifact), then reload the quantized generator.
                 self._release_generator()
-                directions, rep = self._extract_bf16_directions(ctx, target_layer, n_calib)
+                directions, rep = self._extract_bf16_directions(
+                    ctx, band_layers, n_calib, per_layer=per_layer
+                )
                 self._init_generator(ctx)
         else:
             directions, rep = extract_or_load_directions(
@@ -228,7 +258,7 @@ class SteeringResponseMethod(ResponseMethod):
                 quant=ctx.quant,
                 pairs=ctx.calib_pairs,
                 concepts=self.concepts,
-                layer_indices=[target_layer],
+                layer_indices=band_layers,
                 artifact_dir=use_artifact_dir,
                 estimator=self.estimator,
                 orthogonal_concept=self.orthogonal_concept,
@@ -237,17 +267,31 @@ class SteeringResponseMethod(ResponseMethod):
                 n_calib=n_calib,
                 model_spec=ctx.generator_spec,
                 data_digest=ctx.data_digest,
+                per_layer=per_layer,
+                mutual_orthogonalize=self.mutual_orthogonalize,
             )
 
         rep.method = self.name
-        self.hook = ResidualSteeringHook(
-            directions=directions,
-            mode=self.mode,
-            alpha=self.alpha,
-            prefill=False,
-        )
         layers = get_decoder_layers(self.model, layers_path=ctx.generator_spec.layers_path)
-        self.hook.attach(layers[target_layer])
+        self.hooks = []
+        hooked_layers = sorted({int(cd.layer_idx) for cd in directions}) if directions else band_layers[:1]
+        for l_idx in hooked_layers:
+            layer_dirs = (
+                directions
+                if (len(hooked_layers) == 1 and all(int(cd.layer_idx) == l_idx for cd in directions))
+                else [cd for cd in directions if int(cd.layer_idx) == l_idx]
+            )
+            if not layer_dirs:
+                continue
+            hk = ResidualSteeringHook(
+                directions=layer_dirs,
+                mode=self.mode,
+                alpha=self.alpha,
+                prefill=self.prefill,
+                step_scale=self.step_scale,
+            ).attach(layers[l_idx])
+            self.hooks.append(hk)
+        self.hook = self.hooks[0] if self.hooks else None
         return rep
 
     def _release_generator(self) -> None:
@@ -259,7 +303,9 @@ class SteeringResponseMethod(ResponseMethod):
         self.generator = None
         free_model()
 
-    def _extract_bf16_directions(self, ctx: RunContext, target_layer: int, n_calib: int):
+    def _extract_bf16_directions(
+        self, ctx: RunContext, layer_indices: list[int], n_calib: int, *, per_layer: bool = False
+    ):
         bf16_model, bf16_tok, _ = load_decoder(ctx.generator_spec, quant="bf16", device=ctx.hardware.device)
         try:
             return extract_or_load_directions(
@@ -269,7 +315,7 @@ class SteeringResponseMethod(ResponseMethod):
                 quant="bf16",
                 pairs=ctx.calib_pairs,
                 concepts=self.concepts,
-                layer_indices=[target_layer],
+                layer_indices=layer_indices,
                 artifact_dir=ctx.artifact_dir,
                 estimator=self.estimator,
                 orthogonal_concept=self.orthogonal_concept,
@@ -278,6 +324,8 @@ class SteeringResponseMethod(ResponseMethod):
                 n_calib=n_calib,
                 model_spec=ctx.generator_spec,
                 data_digest=ctx.data_digest,
+                per_layer=per_layer,
+                mutual_orthogonalize=self.mutual_orthogonalize,
             )
         finally:
             del bf16_model, bf16_tok
@@ -494,8 +542,9 @@ class SteeringResponseMethod(ResponseMethod):
         if self.mode == "probe_guard":
             return self._respond_probe_guard(batch, age_band, seed)
 
-        if self.hook is not None:
-            self.hook.reset_stats()
+        active_hooks = self.hooks if self.hooks else ([self.hook] if self.hook is not None else [])
+        for hk in active_hooks:
+            hk.reset_stats()
 
         # Decision 4: no system prompt for M3, unless a v4 config wraps one with ``system_prompt_key``. The
         # directions and the sweep are set up without it and shared with the unwrapped arm.
@@ -504,15 +553,19 @@ class SteeringResponseMethod(ResponseMethod):
 
         # Normalize batch hook counts per item so aggregating across rows never multiplies by B (M13).
         n_items = max(1, len(batch))
-        raw_hook = self.hook.stats() if self.hook is not None else {}
         hook_stats: dict[str, float | int] = {}
-        if raw_hook:
+        if active_hooks:
+            per_hook = [hk.stats() for hk in active_hooks]
+            tot_eval = sum(float(s["tokens_evaluated"]) for s in per_hook)
+            tot_steered = sum(float(s["tokens_steered"]) for s in per_hook)
             hook_stats = {
-                "tokens_evaluated": round(float(raw_hook["tokens_evaluated"]) / n_items, 2),
-                "tokens_steered": round(float(raw_hook["tokens_steered"]) / n_items, 2),
+                "tokens_evaluated": round(tot_eval / n_items, 2),
+                "tokens_steered": round(tot_steered / n_items, 2),
                 "hook_batch_size": len(batch),
-                "intervention_rate": float(raw_hook["intervention_rate"]),
-                "mean_projection_rho": float(raw_hook["mean_projection_rho"]),
+                "intervention_rate": float(tot_steered / tot_eval) if tot_eval > 0 else 0.0,
+                "mean_projection_rho": float(
+                    sum(float(s["mean_projection_rho"]) for s in per_hook) / len(per_hook)
+                ),
             }
         outputs: list[MethodOutput] = []
 
@@ -561,9 +614,12 @@ class SteeringResponseMethod(ResponseMethod):
         return outputs
 
     def teardown(self) -> None:
-        if self.hook is not None:
+        for hk in self.hooks:
+            hk.detach()
+        if self.hook is not None and self.hook not in self.hooks:
             self.hook.detach()
-            self.hook = None
+        self.hooks = []
+        self.hook = None
         if self._mlm is not None:
             self._mlm.close()
             self._mlm = None

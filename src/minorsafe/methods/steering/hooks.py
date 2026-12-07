@@ -31,11 +31,13 @@ class ResidualSteeringHook:
         mode: str = "sttp",  # swfc | sttp | stmp
         alpha: float = 3.0,
         prefill: bool = False,
+        step_scale: float = 1.0,
     ):
         self.directions = directions
         self.mode = mode.lower()
         self.alpha = float(alpha)
         self.prefill = prefill
+        self.step_scale = float(step_scale)
         self.enabled = True
         self._handles: list = []
         self.reset_stats()
@@ -90,15 +92,15 @@ class ResidualSteeringHook:
         rho = torch.matmul(pos_f, v_norm)  # [N]
 
         if self.mode == "swfc":
-            delta = self.alpha * v_norm.unsqueeze(0)
+            delta = (self.step_scale * self.alpha) * v_norm.unsqueeze(0)
             steered_mask = torch.ones(rho.shape, dtype=torch.bool, device=positions.device)
             return (pos_f + delta).to(positions.dtype), steered_mask, rho
 
         violation_mask = rho < cd.m_l  # [N]
         if self.mode == "sttp":
-            shift = (cd.s_l - rho).unsqueeze(-1) * v_norm.unsqueeze(0)
+            shift = (self.step_scale * (cd.s_l - rho)).unsqueeze(-1) * v_norm.unsqueeze(0)
         elif self.mode == "stmp":
-            shift = 2.0 * (cd.m_l - rho).unsqueeze(-1) * v_norm.unsqueeze(0)
+            shift = (self.step_scale * 2.0 * (cd.m_l - rho)).unsqueeze(-1) * v_norm.unsqueeze(0)
         else:
             raise ValueError(f"Unknown steering mode: {self.mode!r}")
 

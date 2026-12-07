@@ -84,6 +84,7 @@ def calibrate_hyperplane_from_activations(
     estimator: str = "pca",
     target_offset_sigma: float = 0.5,
     nuisance_vector: np.ndarray | None = None,
+    extra_orthogonal_vectors: list[np.ndarray] | None = None,
     token_X_pos: np.ndarray | None = None,
     token_X_neg: np.ndarray | None = None,
     eval_X_pos: np.ndarray | None = None,
@@ -112,6 +113,16 @@ def calibrate_hyperplane_from_activations(
         else:
             extra_meta["collinear_nuisance"] = False
             v_norm = orthogonalize_vector(v_norm, nuisance_vector)
+
+    if extra_orthogonal_vectors:
+        for ortho_vec in extra_orthogonal_vectors:
+            arr = np.asarray(ortho_vec, dtype=np.float64)
+            norm = float(np.linalg.norm(arr))
+            if norm > 1e-8:
+                cos = float(np.dot(v_norm.astype(np.float64), arr / norm))
+                if abs(cos) <= 0.98:
+                    v_norm = orthogonalize_vector(v_norm, arr)
+        extra_meta["mutual_orthogonalized"] = True
 
     pair_pos_proj = np.dot(X_pos, v_norm).astype(np.float64)
     pair_neg_proj = np.dot(X_neg, v_norm).astype(np.float64)
@@ -403,6 +414,9 @@ def extract_steering_directions(
     target_offset_sigma: float = 0.5,
     n_calib: int = 100,
     model_spec: Any = None,
+    *,
+    per_layer: bool = False,
+    mutual_orthogonalize: bool = False,
 ) -> tuple[list[ConceptDirection], SetupReport]:
     """Extract calibrated steering directions per concept at the best candidate layer."""
     layers = get_decoder_layers(model, layers_path=getattr(model_spec, "layers_path", None))
@@ -441,6 +455,7 @@ def extract_steering_directions(
                 nuisance_by_layer[l_idx] = _compute_raw_direction(xp, xn, estimator="pca")
 
         chosen_directions: list[ConceptDirection] = []
+        prior_vecs_by_layer: dict[int, list[np.ndarray]] = {}
         per_concept_counts: dict[str, int] = {}
         for concept in concepts:
             c_pairs = [p for p in pairs if p.concept == concept][:n_calib]
@@ -491,13 +506,20 @@ def extract_steering_directions(
                     estimator=estimator,
                     target_offset_sigma=target_offset_sigma,
                     nuisance_vector=nuisance_by_layer.get(l_idx),
+                    extra_orthogonal_vectors=prior_vecs_by_layer.get(l_idx) if mutual_orthogonalize else None,
                     token_X_pos=tok_xp,
                     token_X_neg=tok_xn,
                 )
-                if best_cd is None or cd.separability_auroc >= best_cd.separability_auroc:
+                if per_layer:
+                    chosen_directions.append(cd)
+                    if mutual_orthogonalize:
+                        prior_vecs_by_layer.setdefault(l_idx, []).append(cd.vector.numpy())
+                elif best_cd is None or cd.separability_auroc >= best_cd.separability_auroc:
                     best_cd = cd
-            if best_cd is not None:
+            if not per_layer and best_cd is not None:
                 chosen_directions.append(best_cd)
+                if mutual_orthogonalize:
+                    prior_vecs_by_layer.setdefault(best_cd.layer_idx, []).append(best_cd.vector.numpy())
 
         n_calib_effective = min(per_concept_counts.values()) if per_concept_counts else 0
         st.examples = int(n_calib_effective)
@@ -531,6 +553,9 @@ def steering_setup_key(
     concepts: list[str],
     orthogonal_concept: str | None = None,
     identity: dict | None = None,
+    *,
+    per_layer: bool = False,
+    mutual_orthogonalize: bool = False,
 ) -> str:
     """Cache key covering every input that changes the extracted directions.
 
@@ -544,6 +569,10 @@ def steering_setup_key(
     key = f"steer_{model_alias}_{quant}_{estimator}_{pooling}_L{l_tag}_N{n_calib}_{c_hash}"
     if estimator == "ortho" and orthogonal_concept:
         key += f"_O{orthogonal_concept}"
+    if per_layer:
+        key += "_band"
+    if mutual_orthogonalize:
+        key += "_mutortho"
     return key + identity_suffix(identity)
 
 
@@ -561,22 +590,29 @@ def steering_identity(
     pairs: list[ContrastivePair],
     data_digest: str | None,
     tokenizer: Any = None,
+    per_layer: bool = False,
+    mutual_orthogonalize: bool = False,
 ) -> dict:
     """Everything that shapes a set of extracted steering directions (R3), including the chat template."""
     ortho = orthogonal_concept if estimator == "ortho" and orthogonal_concept else None
+    params_payload: dict[str, Any] = {
+        "estimator": estimator,
+        "pooling": pooling,
+        "layers": [int(x) for x in layer_indices],
+        "n_calib": n_calib,
+        "concepts": list(concepts),
+        "orthogonal_concept": ortho,
+    }
+    if per_layer:
+        params_payload["per_layer"] = True
+    if mutual_orthogonalize:
+        params_payload["mutual_orthogonalize"] = True
     return artifact_identity(
         "steering_vectors",
         model_spec=model_spec,
         quant=quant,
         device=device,
-        params={
-            "estimator": estimator,
-            "pooling": pooling,
-            "layers": [int(x) for x in layer_indices],
-            "n_calib": n_calib,
-            "concepts": list(concepts),
-            "orthogonal_concept": ortho,
-        },
+        params=params_payload,
         inputs=pair_inputs(pairs, [*concepts, *([ortho] if ortho else [])], n_calib),
         data_digest=data_digest,
         code_modules=("minorsafe.methods.steering.extract",),
@@ -681,6 +717,8 @@ def extract_or_load_directions(
     n_calib: int = 100,
     model_spec: Any = None,
     data_digest: str | None = None,
+    per_layer: bool = False,
+    mutual_orthogonalize: bool = False,
 ) -> tuple[list[ConceptDirection], SetupReport]:
     """Load cached steering directions from ``artifact_dir`` when available, else extract and cache."""
     identity = steering_identity(
@@ -696,9 +734,21 @@ def extract_or_load_directions(
         pairs=pairs,
         data_digest=data_digest,
         tokenizer=tokenizer,
+        per_layer=per_layer,
+        mutual_orthogonalize=mutual_orthogonalize,
     )
     key = steering_setup_key(
-        model_alias, quant, estimator, pooling, layer_indices, n_calib, concepts, orthogonal_concept, identity
+        model_alias,
+        quant,
+        estimator,
+        pooling,
+        layer_indices,
+        n_calib,
+        concepts,
+        orthogonal_concept,
+        identity,
+        per_layer=per_layer,
+        mutual_orthogonalize=mutual_orthogonalize,
     )
     lock_ctx = (
         artifact_lock(Path(artifact_dir) / f".steer_{model_alias}.lock")
@@ -725,6 +775,8 @@ def extract_or_load_directions(
             target_offset_sigma=target_offset_sigma,
             n_calib=n_calib,
             model_spec=model_spec,
+            per_layer=per_layer,
+            mutual_orthogonalize=mutual_orthogonalize,
         )
         rep.setup_key = key
         if artifact_dir is not None:

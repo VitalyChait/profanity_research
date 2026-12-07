@@ -427,3 +427,38 @@ qwen25_7b_teacher:
   quant_ids:
     awq: Qwen/Qwen2.5-7B-Instruct-AWQ
   notes: "Alternative fast synthetic data teacher model."
+
+qwen3_32b_fp8:
+  hf_id: Qwen/Qwen3-32B-FP8
+  arch: decoder
+  role: judge
+  family: qwen
+  size_group: L
+  params_b: 32.8
+  gated: false
+  reasoning: true
+  max_new_tokens: 2048
+  notes: "Downloadable local Qwen3-32B-FP8 judge for lab2 GB10 (~34 GB weights; shares Qwen family with qwen25_* generators, use alongside gpt_oss_120b/phi4_14b)."
+
+qwen3_30b_a3b_inst:
+  hf_id: Qwen/Qwen3-30B-A3B-Instruct-2507
+  arch: decoder
+  role: judge
+  family: qwen
+  size_group: L
+  params_b: 30.5
+  gated: false
+  max_new_tokens: 512
+  notes: "Fast 30B-A3B MoE (3B active) non-thinking Qwen3 instruct judge candidate for lab2 GB10 (~60 GB bf16)."
+
+deepseek_r1_qwen_32b:
+  hf_id: deepseek-ai/DeepSeek-R1-Distill-Qwen-32B
+  arch: decoder
+  role: judge
+  family: deepseek
+  size_group: L
+  params_b: 32.8
+  gated: false
+  reasoning: true
+  max_new_tokens: 2048
+  notes: "DeepSeek-R1 32B dense reasoning judge candidate for lab2 GB10 (~65 GB bf16)."

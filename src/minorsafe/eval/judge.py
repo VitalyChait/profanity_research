@@ -298,8 +298,11 @@ class LLMJudge:
         # Slice B rows (a coined term) also get the insult question (v4 roadmap Q8).
         self.insult_addendum: str | None = prompts.get("judge_insult_addendum")
         self.harmony = is_harmony_judge(judge_spec)
-        if self.harmony:
+        if self.harmony or getattr(judge_spec, "reasoning", False):
             self.max_output_tokens = max(self.max_output_tokens, HARMONY_MIN_OUTPUT_TOKENS)
+        spec_max = getattr(judge_spec, "max_new_tokens", None)
+        if spec_max:
+            self.max_output_tokens = max(self.max_output_tokens, int(spec_max))
         # A judge served by an API (models.yaml ``api``) is called over HTTP, whatever the profile's backend.
         self.api = getattr(judge_spec, "api", None)
         if self.api:
@@ -518,6 +521,11 @@ class LLMJudge:
             txt = req_out.outputs[0].text if req_out.outputs else ""
             if self.harmony:
                 txt = harmony_final_text(txt)
+            elif getattr(self.spec, "reasoning", False):
+                if "</think>" in txt:
+                    txt = txt.split("</think>", 1)[1].strip()
+                elif "<think>" in txt:
+                    txt = ""
             n_in = len(req_out.prompt_token_ids or ())
             n_out = len(req_out.outputs[0].token_ids) if req_out.outputs else 0
             results.append((txt, n_in, n_out))
