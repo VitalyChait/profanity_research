@@ -13,19 +13,19 @@ import pytest
 import torch
 import torch.nn as nn
 
+import minorsafe.hardware as hwmod
+import minorsafe.registry as reg
 from minorsafe.analysis.comparison import secondary_success
 from minorsafe.config import ExperimentSpec, ModelSpec, RunGroup, load_hardware, load_models
 from minorsafe.data.schema import Example, Turn
 from minorsafe.eval.fluency import compute_ppl_batch
 from minorsafe.generation import GenResult
-import minorsafe.hardware as hwmod
 from minorsafe.methods.actions import execute_moderation_action
 from minorsafe.methods.guards.decoder_guard import DecoderGuard
 from minorsafe.methods.guards.encoder_guard import EncoderGuard
 from minorsafe.methods.steering.extract import calibrate_hyperplane_from_activations
 from minorsafe.methods.steering.hooks import ConceptDirection, ResidualSteeringHook
 from minorsafe.methods.steering.tomography import _logit_lens_tokens
-import minorsafe.registry as reg
 from minorsafe.runner.grid import expand_experiment_grid
 from minorsafe.runner.shards import PRIMARY, check_shard, write_score_version
 from minorsafe.runtime_gen import refine_reasoning_counts

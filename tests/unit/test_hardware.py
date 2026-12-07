@@ -497,3 +497,45 @@ def test_status_flags_a_running_live_status_that_stopped_updating():
     assert _stale_live_note({"state": "running", "updated_at": fresh}, now=now) is None
     assert _stale_live_note({"state": "done", "updated_at": old}, now=now) is None
     assert _stale_live_note({"state": "running", "updated_at": "garbage"}, now=now) is None
+
+
+def test_evict_hf_page_cache_and_maybe_evict_uma(tmp_path: Path, monkeypatch):
+    sub = tmp_path / "hub" / "model"
+    sub.mkdir(parents=True)
+    f1 = sub / "weights.safetensors"
+    f2 = sub / "config.json"
+    f1.write_bytes(b"weights")
+    f2.write_text("{}", encoding="utf-8")
+
+    called: list[int] = []
+
+    def _fake_fadvise(fd: int, offset: int, length: int, advice: int) -> None:
+        assert offset == 0 and length == 0
+        called.append(fd)
+
+    monkeypatch.setattr(hw.os, "posix_fadvise", _fake_fadvise, raising=False)
+    monkeypatch.setattr(hw.os, "POSIX_FADV_DONTNEED", 4, raising=False)
+    assert hw.evict_hf_page_cache(tmp_path / "missing") == 0
+    assert hw.evict_hf_page_cache(tmp_path) == 2
+    assert len(called) == 2
+
+    # Error on one file must be skipped cleanly rather than aborting eviction
+    def _flaky_fadvise(fd: int, offset: int, length: int, advice: int) -> None:
+        if len(called) == 2:
+            called.append(-1)
+            raise OSError("busy")
+        called.append(fd)
+
+    monkeypatch.setattr(hw.os, "posix_fadvise", _flaky_fadvise, raising=False)
+    assert hw.evict_hf_page_cache(tmp_path) == 1
+
+    # maybe_evict_uma_page_cache honors MINORSAFE_EVICT_HF_CACHE=1 without initializing CUDA
+    called.clear()
+    monkeypatch.setenv("HF_HOME", str(tmp_path))
+    monkeypatch.setenv("MINORSAFE_EVICT_HF_CACHE", "1")
+    assert hw.maybe_evict_uma_page_cache() == 2
+
+    # When env flag is off on a non-GB10 host (or uninitialized CUDA), no files are evicted
+    called.clear()
+    monkeypatch.delenv("MINORSAFE_EVICT_HF_CACHE", raising=False)
+    assert hw.maybe_evict_uma_page_cache() == 0

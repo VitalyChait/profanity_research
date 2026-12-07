@@ -17,7 +17,7 @@ set -euo pipefail
 #   test-all [profile] [flags]   Sync and execute full local/GPU verification suite (`run_all_tests.sh`)
 #   autopilot [profile] [flags]  Sync, validate setup/preflight/HF gates, then launch full unattended sequence in background
 #   run <phase> [profile] [--detach] [--no-sync]
-#                                phase may also be comparison_<dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency>[_<model>]
+#                                phase may also be comparison_<dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate>[_<model>]
 #                                (scripts/run_comparison.sh); COMPARISON_MODELS=a,b,c sets the backbones of a single-GPU run;
 #                                with COMPARISON_GPUS=0,1, an even number of backbones runs as consecutive pairs
 #                                Sync and execute a phase, or use the deployed checkout with --no-sync
@@ -638,7 +638,7 @@ EOF
         CMP_STAGE=""
         CMP_MODEL=""
         DUAL=0
-        if [[ "${PHASE}" =~ ^comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency)(_([a-z0-9_]+))?$ ]]; then
+        if [[ "${PHASE}" =~ ^comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate)(_([a-z0-9_]+))?$ ]]; then
             CMP_STAGE="${BASH_REMATCH[1]}"
             CMP_MODEL="${BASH_REMATCH[3]}"
         fi
@@ -663,7 +663,7 @@ EOF
         fi
         ENV_PRE="$(remote_env_prefix "${RUN_PROFILE}" "${DUAL}" "${NO_SYNC}")"
         if [[ "${PHASE}" == "msba" ]]; then
-            RUN_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_msba.sh '${RUN_PROFILE}'"
+            RUN_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash backup/scripts/run_msba.sh '${RUN_PROFILE}'"
         elif [[ -n "${CMP_STAGE}" ]]; then
             CMP_ENV=""
             if [[ -n "${COMPARISON_MODELS:-}" && ! "${COMPARISON_MODELS}" =~ ^[a-z0-9_]+(,[a-z0-9_]+)*$ ]]; then
@@ -1045,7 +1045,7 @@ echo '[lab1-to-lab2] verified ${rel}'"
         fi
 
         stage_remote_hf_token
-        AUTO_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_autopilot.sh '${PROF}'"
+        AUTO_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash backup/scripts/run_autopilot.sh '${PROF}'"
         if [[ "${#AUTO_ARGS[@]}" -gt 0 ]]; then
             for arg in "${AUTO_ARGS[@]}"; do
                 AUTO_CMD+=" $(printf '%q' "${arg}")"

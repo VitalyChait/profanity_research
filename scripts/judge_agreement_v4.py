@@ -18,6 +18,7 @@ here are exactly those its H1-H5 analysis reads.
         --judge gpt_oss=21b43fc6692a --judge phi4=<digest> --judge mistral_large_4=<digest> \\
         --teacher mistral_small --teacher mistral_large_4 --outside gpt_oss --outside phi4 --out agreement.json
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,7 +39,9 @@ N_BOOT = 2000
 def unit(df: pd.DataFrame) -> pd.Series:
     """The analysis unit (``minorsafe.analysis.v4._unit``): the family ID, else the example."""
     fam = df["family_id"] if "family_id" in df.columns else pd.Series(None, index=df.index)
-    return fam.where(fam.notna() & (fam.astype(str) != ""), "example:" + df["example_id"].astype(str)).astype(str)
+    return fam.where(fam.notna() & (fam.astype(str) != ""), "example:" + df["example_id"].astype(str)).astype(
+        str
+    )
 
 
 def flag(s: pd.Series) -> pd.Series:
@@ -114,7 +117,9 @@ def self_preference(
 
     point = stat(np.ones(len(g)))
     rng = np.random.default_rng(seed)
-    draws = np.array([stat(np.bincount(rng.integers(0, len(g), len(g)), minlength=len(g))) for _ in range(n_boot)])
+    draws = np.array(
+        [stat(np.bincount(rng.integers(0, len(g), len(g)), minlength=len(g))) for _ in range(n_boot)]
+    )
     draws = draws[~np.isnan(draws)]
     lora_d, other_d = frame.loc[frame["lora"], "d"], frame.loc[~frame["lora"], "d"]
     return {
@@ -158,7 +163,9 @@ def main(argv: list[str] | None = None) -> None:
     if len(specs) != len(args.judge):
         p.error("each --judge NAME must be distinct")
     frames = {name: load(args.runs_dir, scores) for name, scores in specs.items()}
-    res = {"runs_dir": str(args.runs_dir), "judges": specs} | report(frames, args.teacher, args.outside, args.n_boot)
+    res = {"runs_dir": str(args.runs_dir), "judges": specs} | report(
+        frames, args.teacher, args.outside, args.n_boot
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
     for pair in res["pairs"]:

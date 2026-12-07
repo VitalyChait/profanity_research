@@ -1,0 +1,33 @@
+name: CPU Verification
+
+on:
+  push:
+    branches:
+      - master
+      - pub/acl2027
+  pull_request:
+
+jobs:
+  cpu-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Install CPU & dev dependencies
+        run: uv sync --extra cpu --extra dev --frozen
+
+      - name: Lint & format check
+        run: |
+          uv run ruff check src tests scripts report/acl2027
+          uv run ruff format --check src tests scripts report/acl2027
+
+      - name: Verify frozen corpus fingerprint lock
+        run: PYTHONPATH=src uv run pytest -q tests/unit/test_corpus_fingerprint_lock.py
+
+      - name: Run CPU test suite
+        run: PYTHONPATH=src uv run pytest -q -m "not gpu"

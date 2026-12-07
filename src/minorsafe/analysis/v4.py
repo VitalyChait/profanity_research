@@ -664,9 +664,7 @@ def write_report(
         if strict:
             cerrs = validate_completeness(check_responses)
             if cerrs:
-                raise ValueError(
-                    "Incomplete teacher-check grid in publication mode: " + "; ".join(cerrs)
-                )
+                raise ValueError("Incomplete teacher-check grid in publication mode: " + "; ".join(cerrs))
             p_keys = set(
                 zip(
                     responses["model"].astype(str),
@@ -787,7 +785,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.out_dir is None:
         parser.error("out_dir is required unless --list-scores is given")
-    print(write_report(args.runs_dir, args.out_dir, args.scores, args.teacher_check_scores, strict=args.strict))
+    print(
+        write_report(args.runs_dir, args.out_dir, args.scores, args.teacher_check_scores, strict=args.strict)
+    )
 
 
 if __name__ == "__main__":

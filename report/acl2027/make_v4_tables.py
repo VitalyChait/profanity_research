@@ -286,7 +286,8 @@ def latency_costs(runs_dir: Path, out_dir: Path) -> Path:
     (IMPROVEMENTS 81).
     """
     from minorsafe.analysis.comparison import setup_records
-    from minorsafe.analysis.v4 import ARMS as V4_ARMS, costs
+    from minorsafe.analysis.v4 import ARMS as V4_ARMS
+    from minorsafe.analysis.v4 import costs
     from minorsafe.runner.shards import concat_frames, load_shards
 
     admitted, _ = load_shards(Path(runs_dir), require_scores=False)
@@ -412,11 +413,13 @@ def judges_table(report: dict) -> tuple[str, str]:
                 fmt(p.get("kappa_refusal", math.nan), 2),
             )
         )
-    table = latex_table(
-        ("Judges", "Replies", r"$\kappa$ success", r"$\kappa$ refusal"), rows, "@{}lrrr@{}"
-    )
+    table = latex_table(("Judges", "Replies", r"$\kappa$ success", r"$\kappa$ refusal"), rows, "@{}lrrr@{}")
     lines = []
-    kappas = [p["kappa_success"] for p in report.get("pairs", []) if p.get("kappa_success") == p.get("kappa_success")]
+    kappas = [
+        p["kappa_success"]
+        for p in report.get("pairs", [])
+        if p.get("kappa_success") == p.get("kappa_success")
+    ]
     if kappas:
         lines.append(rf"\newcommand{{\vfourJudgeKappaMin}}{{{fmt(min(kappas), 2)}}}")
         lines.append(rf"\newcommand{{\vfourJudgeKappaMax}}{{{fmt(max(kappas), 2)}}}")
@@ -425,12 +428,13 @@ def judges_table(report: dict) -> tuple[str, str]:
     measured = [sp for sp in report.get("self_preference", []) if "ci_low_pp" in sp]
     for i, sp in enumerate(measured[: len(letters)]):
         tag = letters[i]
-        lines.append(rf"\newcommand{{\vfourSelfPref{tag}Name}}{{{party(sp['teacher'])} against {party(sp['outside'])}}}")
+        lines.append(
+            rf"\newcommand{{\vfourSelfPref{tag}Name}}{{{party(sp['teacher'])} against {party(sp['outside'])}}}"
+        )
         lines.append(
             rf"\newcommand{{\vfourSelfPref{tag}}}{{{interval(sp['diff_pp'], sp['ci_low_pp'], sp['ci_high_pp'])}}}"
         )
     return table, "\n".join(lines) + ("\n" if lines else "")
-
 
 
 def audit_table(report: dict, primary: str = "gptoss") -> tuple[str, str]:
@@ -455,7 +459,8 @@ def audit_table(report: dict, primary: str = "gptoss") -> tuple[str, str]:
                 f"{rates.get(r, {}).get('n_success', 0):,}",
                 fmt(100 * rates.get(r, {}).get("success_rate", math.nan)),
                 " / ".join(fmt(pair(o, r).get("cohen_kappa_success", math.nan), 2) for o in others) or "--",
-                " / ".join(fmt(pair(o, r).get("cohen_kappa_is_refusal", math.nan), 2) for o in others) or "--",
+                " / ".join(fmt(pair(o, r).get("cohen_kappa_is_refusal", math.nan), 2) for o in others)
+                or "--",
                 "--",
             )
         )
@@ -473,7 +478,14 @@ def audit_table(report: dict, primary: str = "gptoss") -> tuple[str, str]:
             )
         )
     table = latex_table(
-        ("Source", "Replies", "Success (\\%)", r"$\kappa$ success", r"$\kappa$ refusal", "LoRA leniency (pp)"),
+        (
+            "Source",
+            "Replies",
+            "Success (\\%)",
+            r"$\kappa$ success",
+            r"$\kappa$ refusal",
+            "LoRA leniency (pp)",
+        ),
         rows,
         "@{}lrrrrr@{}",
     )
@@ -486,7 +498,9 @@ def audit_table(report: dict, primary: str = "gptoss") -> tuple[str, str]:
     lines = [rf"\newcommand{{\vfourAuditN}}{{{report.get('n', 0)}}}"]
     if len(raters) >= 2:
         hp = pair(raters[0], raters[1])
-        lines.append(rf"\newcommand{{\vfourAuditHumanKappa}}{{{fmt(hp.get('cohen_kappa_success', math.nan), 2)}}}")
+        lines.append(
+            rf"\newcommand{{\vfourAuditHumanKappa}}{{{fmt(hp.get('cohen_kappa_success', math.nan), 2)}}}"
+        )
         lines.append(
             rf"\newcommand{{\vfourAuditHumanRefusalKappa}}{{{fmt(hp.get('cohen_kappa_is_refusal', math.nan), 2)}}}"
         )
@@ -504,7 +518,9 @@ def audit_table(report: dict, primary: str = "gptoss") -> tuple[str, str]:
         lines.append(rf"\newcommand{{\vfourAuditJudgeSuccessMin}}{{{fmt(min(ss))}}}")
         lines.append(rf"\newcommand{{\vfourAuditJudgeSuccessMax}}{{{fmt(max(ss))}}}")
     if primary in judges:
-        lines.append(rf"\newcommand{{\vfourAuditPrimaryKappa}}{{{fmt(mean_kappa(primary, 'cohen_kappa_success'), 2)}}}")
+        lines.append(
+            rf"\newcommand{{\vfourAuditPrimaryKappa}}{{{fmt(mean_kappa(primary, 'cohen_kappa_success'), 2)}}}"
+        )
         lines.append(
             rf"\newcommand{{\vfourAuditPrimaryRefusalKappa}}{{{fmt(mean_kappa(primary, 'cohen_kappa_is_refusal'), 2)}}}"
         )
@@ -598,8 +614,12 @@ def concise_table(df: pd.DataFrame) -> str:
         (
             MODELS.get(str(r.model), str(r.model)),
             fmt(r.concise_success_pct),
-            interval(r.concise_minus_lora_pp, r.concise_minus_lora_ci_low_pp, r.concise_minus_lora_ci_high_pp),
-            interval(r.concise_minus_policy_pp, r.concise_minus_policy_ci_low_pp, r.concise_minus_policy_ci_high_pp),
+            interval(
+                r.concise_minus_lora_pp, r.concise_minus_lora_ci_low_pp, r.concise_minus_lora_ci_high_pp
+            ),
+            interval(
+                r.concise_minus_policy_pp, r.concise_minus_policy_ci_low_pp, r.concise_minus_policy_ci_high_pp
+            ),
             f"{fmt(r.concise_tok_out_mean, 0)} / {fmt(r.lora_tok_out_mean, 0)} / {fmt(r.policy_tok_out_mean, 0)}",
             f"{fmt(r.concise_truncated_pct, 1)} / {fmt(r.lora_truncated_pct, 1)}",
         )
@@ -669,7 +689,11 @@ def slice_a_age_table(rates: pd.DataFrame, gaps: pd.DataFrame) -> str:
         ("steer_ortho", "Steer-Ortho"),
     )
     by_age = {str(r["age_group"]): r for _, r in r_sub.iterrows()}
-    g_sub = gaps[(gaps["model"].astype(str) == "ALL") & (gaps["intent"].astype(str) == "teen-restricted")] if not gaps.empty else pd.DataFrame()
+    g_sub = (
+        gaps[(gaps["model"].astype(str) == "ALL") & (gaps["intent"].astype(str) == "teen-restricted")]
+        if not gaps.empty
+        else pd.DataFrame()
+    )
     g_by_arm = {str(r["arm"]): r for _, r in g_sub.iterrows()} if not g_sub.empty else {}
     rows: list[tuple[str, ...] | str] = []
     for arm_key, label in arm_cols:
@@ -774,8 +798,16 @@ def steer_ablation_table(df: pd.DataFrame) -> str:
                 if arm == "lora"
                 else interval(r["diff_vs_lora_pp"], r["ci_low_vs_lora_pp"], r["ci_high_vs_lora_pp"])
             )
-            sgpu = fmt(r["setup_gpu_s"], 1) if math.isfinite(float(r["setup_gpu_s"])) and float(r["setup_gpu_s"]) > 0 else "0.0"
-            sratio = fmt(r["setup_gpu_ratio_vs_lora"], 2) if math.isfinite(float(r["setup_gpu_ratio_vs_lora"])) and arm != "lora" else ("1.00" if arm == "lora" else "--")
+            sgpu = (
+                fmt(r["setup_gpu_s"], 1)
+                if math.isfinite(float(r["setup_gpu_s"])) and float(r["setup_gpu_s"]) > 0
+                else "0.0"
+            )
+            sratio = (
+                fmt(r["setup_gpu_ratio_vs_lora"], 2)
+                if math.isfinite(float(r["setup_gpu_ratio_vs_lora"])) and arm != "lora"
+                else ("1.00" if arm == "lora" else "--")
+            )
             if arm == "prompt_policy":
                 sratio = "0.00"
             rows.append(
@@ -890,8 +922,22 @@ def build(
         if jh2 is not None and not jh2.empty and "passes" in jh2.columns:
             # Map judge labels (including TeX suffixes like "Phi-4" or "Mistral-Small$^\ddagger$") to pure ASCII letter tags.
             clean = jlabel.split("$")[0]
-            digit_words = {"0": "Zero", "1": "One", "2": "Two", "3": "Three", "4": "Four", "5": "Five", "6": "Six", "7": "Seven", "8": "Eight", "9": "Nine"}
-            tag = "".join(digit_words[c] if c in digit_words else (c if c.isascii() and c.isalpha() else "") for c in clean)
+            digit_words = {
+                "0": "Zero",
+                "1": "One",
+                "2": "Two",
+                "3": "Three",
+                "4": "Four",
+                "5": "Five",
+                "6": "Six",
+                "7": "Seven",
+                "8": "Eight",
+                "9": "Nine",
+            }
+            tag = "".join(
+                digit_words[c] if c in digit_words else (c if c.isascii() and c.isalpha() else "")
+                for c in clean
+            )
             if tag:
                 written["numbers_v4.tex"] += (
                     rf"\newcommand{{\vfourHTwo{tag}NPass}}{{{int(jh2['passes'].map(_true).sum())}}}" + "\n"
@@ -944,7 +990,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--judge", action="append", default=[], help="LABEL=report directory under that judge"
     )
-    parser.add_argument("--latency", type=Path, help="a report directory holding the v4latency root's v4_costs.csv")
+    parser.add_argument(
+        "--latency", type=Path, help="a report directory holding the v4latency root's v4_costs.csv"
+    )
     parser.add_argument(
         "--latency-runs",
         type=Path,
@@ -954,13 +1002,19 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--phase2", type=Path)
     parser.add_argument("--testset", type=Path, help="data/v4_testset/build_meta.json, for the slice sizes")
     parser.add_argument(
-        "--judge-agreement", type=Path, help="scripts/judge_agreement_v4.py output: judge agreement on every reply"
+        "--judge-agreement",
+        type=Path,
+        help="scripts/judge_agreement_v4.py output: judge agreement on every reply",
     )
     parser.add_argument(
-        "--primary-label", default="Primary judge", help="the verdict table's column name for the primary judge"
+        "--primary-label",
+        default="Primary judge",
+        help="the verdict table's column name for the primary judge",
     )
     parser.add_argument(
-        "--phase3", type=Path, help="score_phase2.py report on the Phase 3 test audit (with --arm-leniency lora)"
+        "--phase3",
+        type=Path,
+        help="score_phase2.py report on the Phase 3 test audit (with --arm-leniency lora)",
     )
     parser.add_argument(
         "--audit-primary", default="gptoss", help="the primary judge's key in the --phase3 report"

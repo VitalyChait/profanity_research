@@ -149,7 +149,7 @@ make main PROFILE=gpu_80gb
 
 # Fast single-node GB10/lab1 pilot (~8-35 min assumption test) & full MSBA suite (`gpu_lab1` pins GPU 0)
 bash scripts/run_phase.sh pilot gpu_lab1
-bash scripts/run_msba.sh gpu_lab1
+bash backup/scripts/run_msba.sh gpu_lab1   # legacy v1-v2 MSBA runner
 bash scripts/run_all_tests.sh gpu_lab1   # automated lint + preflight + CPU/GPU verification suite
 
 # Or single phases:
@@ -166,7 +166,7 @@ make multiturn PROFILE=gpu_80gb
 minorsafe status
 ```
 
-### Focused method comparison (docs/METHOD_COMPARISON_PLAN.md)
+### Focused method comparison (legacy v3 reference; active v4 stages in `docs/ROADMAP_2026-12-01.md` and `docs/MODERATE_TUNING_PLAN.md`)
 
 `scripts/run_comparison.sh <dev|test> [profile] [model ...]` runs the seven matched arms (M0a, M0b, encoder guard with fallback, Qwen3Guard-4B with fallback, encoder guard with LLM rewrite, LoRA, StTP) for one backbone at a time: `qwen25_15b`, then `llama32_1b`. Settings: seed 0, temperature 0.7, 256 new tokens, batch 64. `dev` uses 12 dev-measure prompts in `results/method_comparison_dev_v1` (experiment `pilot`). `test` uses 300 test prompts in `results/method_comparison_test_v1` (experiment `main_grid`, `--final`). Each root has its own artifact store, so setup costs are measured fresh. `COMPARISON_COUNT` overrides the prompt count. Set `COMPARISON_TAG=v2` to write a new root after any change that affects generation.
 
@@ -287,7 +287,7 @@ To coordinate across checkouts on the same host, set `MINORSAFE_GPU_LOCK_DIR` to
 
 ```bash
 mkdir -p results/logs   # SLURM does not create the --output directory
-sbatch --export=ALL,PROFILE=gpu_80gb scripts/slurm/run_grid.sbatch
+sbatch --export=ALL,PROFILE=gpu_80gb backup/scripts/slurm/run_grid.sbatch
 ```
 
 Array tasks `0-5` map to phases `main guards recomposition subculture rampup quant`. Run `make data` before submitting, and `make analyze` after all tasks finish.

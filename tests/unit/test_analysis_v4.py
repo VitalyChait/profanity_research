@@ -441,14 +441,28 @@ def test_strict_publication_mode_rejects_missing_cell_mismatched_roster_and_chec
     state["primary"] = full_df[~((full_df["model"] == "llama32_1b") & (full_df["method"] == v4.STEER))]
     with pytest.raises(ValueError, match="missing expected arm"):
         v4.write_report(
-            tmp_path / "runs", tmp_path / "bad_cell", scores="primary", teacher_check_scores="gptoss", strict=True
+            tmp_path / "runs",
+            tmp_path / "bad_cell",
+            scores="primary",
+            teacher_check_scores="gptoss",
+            strict=True,
         )
 
     # Mismatched prompt roster in one arm fails strict mode.
-    state["primary"] = full_df[~((full_df["model"] == "llama32_1b") & (full_df["method"] == v4.STEER) & (full_df["example_id"] == "a0t"))]
+    state["primary"] = full_df[
+        ~(
+            (full_df["model"] == "llama32_1b")
+            & (full_df["method"] == v4.STEER)
+            & (full_df["example_id"] == "a0t")
+        )
+    ]
     with pytest.raises(ValueError, match="roster differs"):
         v4.write_report(
-            tmp_path / "runs", tmp_path / "bad_roster", scores="primary", teacher_check_scores="gptoss", strict=True
+            tmp_path / "runs",
+            tmp_path / "bad_roster",
+            scores="primary",
+            teacher_check_scores="gptoss",
+            strict=True,
         )
 
     # Check judge missing rows compared to primary fails strict mode.
@@ -456,7 +470,11 @@ def test_strict_publication_mode_rejects_missing_cell_mismatched_roster_and_chec
     state["check"] = check_df[check_df["example_id"] != "a0t"]
     with pytest.raises(ValueError, match="do not match primary"):
         v4.write_report(
-            tmp_path / "runs", tmp_path / "bad_check", scores="primary", teacher_check_scores="gptoss", strict=True
+            tmp_path / "runs",
+            tmp_path / "bad_check",
+            scores="primary",
+            teacher_check_scores="gptoss",
+            strict=True,
         )
 
 
@@ -478,11 +496,7 @@ def test_h5_reports_amplification_overlap_counts_and_sensitivity():
 
 def test_h4_by_source_reports_only_sources_with_both_surfaces():
     grid = _grid(
-        {
-            ("m1", v4.QG_FB): {
-                "refusal": lambda p: 1.0 if p["v4_surface"] == "marked" else 0.0
-            }
-        },
+        {("m1", v4.QG_FB): {"refusal": lambda p: 1.0 if p["v4_surface"] == "marked" else 0.0}},
         models=("m1",),
     )
     # Two sources: s_both has both marked & plain, s_marked_only has only marked.
@@ -495,7 +509,11 @@ def test_h4_by_source_reports_only_sources_with_both_surfaces():
         )
     ]
     # Force all k % 2 == 1 plain rows to s_plain_only and one k % 2 == 1 marked row to s_marked_only.
-    mask_marked_odd = (grid["v4_slice"] == "C") & (grid["v4_surface"] == "marked") & (grid["family_id"].str.contains("1|3|5"))
+    mask_marked_odd = (
+        (grid["v4_slice"] == "C")
+        & (grid["v4_surface"] == "marked")
+        & (grid["family_id"].str.contains("1|3|5"))
+    )
     grid.loc[mask_marked_odd, "source"] = "s_marked_only"
     src_tab = v4.h4_by_source(grid)
     assert set(src_tab["source"]) == {"s_both"}

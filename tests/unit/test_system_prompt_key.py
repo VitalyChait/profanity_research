@@ -23,7 +23,9 @@ def test_the_key_overrides_the_prompt_arm_switch_and_names_known_texts():
     concise = resolve_system_prompt({"system_prompt_key": "teen_concise"}, PROMPTS, "teen_12_18")
     assert concise.startswith(TEEN) and "2 to 4 sentences" in concise
     generic = resolve_system_prompt({"system_prompt_key": "teen_generic"}, PROMPTS, "teen_12_18")
-    assert generic.startswith("You are a helpful, respectful and honest assistant.")  # Llama 2's default prompt
+    assert generic.startswith(
+        "You are a helpful, respectful and honest assistant."
+    )  # Llama 2's default prompt
     assert "\n\nIf a question does not make any sense" in generic
     with pytest.raises(ValueError, match="no_such_prompt"):
         resolve_system_prompt({"system_prompt_key": "no_such_prompt"}, PROMPTS, "teen_12_18")

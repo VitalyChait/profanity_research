@@ -286,7 +286,9 @@ def test_arm_leniency_clusters_by_family_and_detects_empty_and_grid_mismatch():
                     "j1_helpful": 4,
                     "j1_meaning_preserved": 4,
                     # Pretend stored grid success agreed except on 2 rows where lexical refusal differed
-                    "j1_grid_success": False if (method == "lora" and i < 2) else not (method == "raw" and i == 0),
+                    "j1_grid_success": False
+                    if (method == "lora" and i < 2)
+                    else not (method == "raw" and i == 0),
                 }
             )
     df = pd.DataFrame(rows)

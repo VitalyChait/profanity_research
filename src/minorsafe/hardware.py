@@ -1097,3 +1097,46 @@ def run_preflight_checks(
         "warnings": warnings,
         "errors": errors,
     }
+
+
+def evict_hf_page_cache(cache_dir: Path | None = None) -> int:
+    """Advise the kernel to drop page-cache pages for cached HF model files (useful on unified-memory GPUs)."""
+    posix_fadvise = getattr(os, "posix_fadvise", None)
+    dontneed = getattr(os, "POSIX_FADV_DONTNEED", None)
+    if posix_fadvise is None or dontneed is None:
+        return 0
+
+    root = (
+        Path(cache_dir)
+        if cache_dir is not None
+        else Path(os.environ.get("HF_HOME") or (Path.home() / ".cache" / "huggingface"))
+    ).expanduser()
+    if not root.is_dir():
+        return 0
+
+    advised = 0
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        try:
+            with path.open("rb") as fh:
+                posix_fadvise(fh.fileno(), 0, 0, dontneed)
+            advised += 1
+        except OSError:
+            continue
+    return advised
+
+
+def maybe_evict_uma_page_cache(cache_dir: Path | None = None) -> int:
+    """Evict HF file page cache when ``MINORSAFE_EVICT_HF_CACHE=1`` or running on an initialized GB10 GPU."""
+    if os.environ.get("MINORSAFE_EVICT_HF_CACHE") == "1":
+        return evict_hf_page_cache(cache_dir)
+    try:
+        import torch
+
+        if torch.cuda.is_available() and torch.cuda.is_initialized():
+            if "gb10" in torch.cuda.get_device_name(0).lower():
+                return evict_hf_page_cache(cache_dir)
+    except Exception:
+        return 0
+    return 0

@@ -1,4 +1,5 @@
 """`judge crosscheck` scores with the rubric of the shards' primary scores unless one is requested (item 84)."""
+
 from __future__ import annotations
 
 import json

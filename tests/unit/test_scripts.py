@@ -88,6 +88,18 @@ def test_remote_script_dry_run_subcommands(tmp_path: Path):
         (["check-gates", "gpu_lab1"], ["rsync", "ssh", "download_models.py", "--check-gates", "gpu_lab1"]),
         (["run", "main", "gpu_80gb"], ["rsync", "ssh", "run_phase.sh", "main", "gpu_80gb"]),
         (["run", "main", "gpu_80gb", "--detach"], ["rsync", "ssh", "tmux", "minorsafe_main"]),
+        (
+            ["run", "comparison_v4steerablation", "gpu_lab1"],
+            ["rsync", "ssh", "run_comparison.sh 'v4steerablation' 'gpu_lab1'"],
+        ),
+        (
+            ["run", "comparison_v4lorascale", "gpu_lab1"],
+            ["rsync", "ssh", "run_comparison.sh 'v4lorascale' 'gpu_lab1'"],
+        ),
+        (
+            ["run", "comparison_v4loramoderate", "gpu_lab1"],
+            ["rsync", "ssh", "run_comparison.sh 'v4loramoderate' 'gpu_lab1'"],
+        ),
         (["stop"], ["ssh", "tmux kill-session", ".minorsafe.lock"]),
         (["reset"], ["ssh", "tmux kill-session", "data/processed", "results/runs"]),
         (["status"], ["ssh", "minorsafe.cli status", "nvidia-smi", "latest.log"]),

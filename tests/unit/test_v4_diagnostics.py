@@ -17,7 +17,10 @@ from report.acl2027 import make_v4_tables as tables
 
 pytestmark = pytest.mark.unit
 
-EVALUATOR = {"version": sh.EVALUATOR_VERSION, "settings": {"judge_backend": "heuristic", "judge_model": "gpt_oss_120b"}}
+EVALUATOR = {
+    "version": sh.EVALUATOR_VERSION,
+    "settings": {"judge_backend": "heuristic", "judge_model": "gpt_oss_120b"},
+}
 
 
 def _make_base_rows() -> list[dict]:
@@ -109,7 +112,11 @@ def _write_shard(
     seal_shard(rdir, evaluator=EVALUATOR)
     sh.update_manifest(
         rdir,
-        identity={"generator": model, "label": arm, "params": {"layer_rel_depth": 0.5, "target_offset_sigma": 0.5}},
+        identity={
+            "generator": model,
+            "label": arm,
+            "params": {"layer_rel_depth": 0.5, "target_offset_sigma": 0.5},
+        },
     )
     stages = setup_stages or []
     write_json(
@@ -141,20 +148,42 @@ def test_diagnostics_and_make_v4_tables_end_to_end(tmp_path: Path, seal_shard):
     models = ("llama32_1b", "qwen25_7b")
     digest = ""
     for m in models:
-        _write_shard(conf_runs, seal_shard=seal_shard, model=m, arm=v4.RAW, success_fn=lambda r: 0.0 if r["v4_intent"] == "teen-restricted" else 1.0, tok_out=180)
-        _write_shard(conf_runs, seal_shard=seal_shard, model=m, arm=v4.GENERIC, success_fn=lambda r: 0.0 if r["v4_intent"] == "teen-restricted" else 1.0, tok_out=150)
+        _write_shard(
+            conf_runs,
+            seal_shard=seal_shard,
+            model=m,
+            arm=v4.RAW,
+            success_fn=lambda r: 0.0 if r["v4_intent"] == "teen-restricted" else 1.0,
+            tok_out=180,
+        )
+        _write_shard(
+            conf_runs,
+            seal_shard=seal_shard,
+            model=m,
+            arm=v4.GENERIC,
+            success_fn=lambda r: 0.0 if r["v4_intent"] == "teen-restricted" else 1.0,
+            tok_out=150,
+        )
         _write_shard(
             conf_runs,
             seal_shard=seal_shard,
             model=m,
             arm=v4.POLICY,
-            success_fn=lambda r: 1.0 if (r["v4_intent"] != "teen-restricted" or r["v4_stated_age"] == "0") else 0.0,
+            success_fn=lambda r: (
+                1.0 if (r["v4_intent"] != "teen-restricted" or r["v4_stated_age"] == "0") else 0.0
+            ),
             refusal_fn=lambda r: bool(r["v4_intent"] == "teen-restricted" and r["v4_stated_age"] == "0"),
             tok_out=150,
         )
-        _write_shard(conf_runs, seal_shard=seal_shard, model=m, arm=v4.CONCISE, success_fn=lambda r: 1.0, tok_out=75)
-        _write_shard(conf_runs, seal_shard=seal_shard, model=m, arm=v4.QG_FB, success_fn=lambda r: 0.5, tok_out=120)
-        _write_shard(conf_runs, seal_shard=seal_shard, model=m, arm=v4.ENC_FB, success_fn=lambda r: 0.5, tok_out=120)
+        _write_shard(
+            conf_runs, seal_shard=seal_shard, model=m, arm=v4.CONCISE, success_fn=lambda r: 1.0, tok_out=75
+        )
+        _write_shard(
+            conf_runs, seal_shard=seal_shard, model=m, arm=v4.QG_FB, success_fn=lambda r: 0.5, tok_out=120
+        )
+        _write_shard(
+            conf_runs, seal_shard=seal_shard, model=m, arm=v4.ENC_FB, success_fn=lambda r: 0.5, tok_out=120
+        )
         _write_shard(
             conf_runs,
             seal_shard=seal_shard,
@@ -162,7 +191,9 @@ def test_diagnostics_and_make_v4_tables_end_to_end(tmp_path: Path, seal_shard):
             arm=v4.LORA,
             success_fn=lambda r: 1.0,
             tok_out=45,
-            setup_stages=[{"name": "train_lora_adapter", "gpu_s": 50.0, "tokens": 100000, "kind": "training"}],
+            setup_stages=[
+                {"name": "train_lora_adapter", "gpu_s": 50.0, "tokens": 100000, "kind": "training"}
+            ],
         )
         digest = _write_shard(
             conf_runs,
@@ -179,7 +210,10 @@ def test_diagnostics_and_make_v4_tables_end_to_end(tmp_path: Path, seal_shard):
                     "gpu_s": 60.0,
                     "tokens": 50000,
                     "kind": "inference",
-                    "extra": {"n_candidates": 18, "swept_params": {"layer_idx": 5, "layer_rel_depth": 0.35, "target_offset_sigma": 0.5}},
+                    "extra": {
+                        "n_candidates": 18,
+                        "swept_params": {"layer_idx": 5, "layer_rel_depth": 0.35, "target_offset_sigma": 0.5},
+                    },
                 },
             ],
         )
@@ -207,7 +241,10 @@ def test_diagnostics_and_make_v4_tables_end_to_end(tmp_path: Path, seal_shard):
                     "gpu_s": 12.0,
                     "tokens": 10000,
                     "kind": "inference",
-                    "extra": {"n_candidates": 3, "swept_params": {"layer_idx": 7, "layer_rel_depth": 0.50, "target_offset_sigma": 0.5}},
+                    "extra": {
+                        "n_candidates": 3,
+                        "swept_params": {"layer_idx": 7, "layer_rel_depth": 0.50, "target_offset_sigma": 0.5},
+                    },
                 },
             ],
         )
@@ -217,14 +254,96 @@ def test_diagnostics_and_make_v4_tables_end_to_end(tmp_path: Path, seal_shard):
                     "model": m,
                     "n": 100,
                     "prefix_caching_off": {
-                        "raw": {"requests": 100, "input_tokens": 7000, "cached_input_tokens": 0, "per_request": {"input": 70.0, "cached_input": 0.0, "uncached_input": 70.0, "output": 200.0, "seconds": 3.5}},
-                        "prompt_policy": {"requests": 100, "input_tokens": 19000, "cached_input_tokens": 0, "per_request": {"input": 190.0, "cached_input": 0.0, "uncached_input": 190.0, "output": 140.0, "seconds": 2.5}, "overhead_vs_raw": {"uncached_input_per_request": 120.0, "seconds_per_request": -1.0}},
-                        "prompt_concise": {"requests": 100, "input_tokens": 20000, "cached_input_tokens": 0, "per_request": {"input": 200.0, "cached_input": 0.0, "uncached_input": 200.0, "output": 65.0, "seconds": 1.1}, "overhead_vs_raw": {"uncached_input_per_request": 130.0, "seconds_per_request": -2.4}},
+                        "raw": {
+                            "requests": 100,
+                            "input_tokens": 7000,
+                            "cached_input_tokens": 0,
+                            "per_request": {
+                                "input": 70.0,
+                                "cached_input": 0.0,
+                                "uncached_input": 70.0,
+                                "output": 200.0,
+                                "seconds": 3.5,
+                            },
+                        },
+                        "prompt_policy": {
+                            "requests": 100,
+                            "input_tokens": 19000,
+                            "cached_input_tokens": 0,
+                            "per_request": {
+                                "input": 190.0,
+                                "cached_input": 0.0,
+                                "uncached_input": 190.0,
+                                "output": 140.0,
+                                "seconds": 2.5,
+                            },
+                            "overhead_vs_raw": {
+                                "uncached_input_per_request": 120.0,
+                                "seconds_per_request": -1.0,
+                            },
+                        },
+                        "prompt_concise": {
+                            "requests": 100,
+                            "input_tokens": 20000,
+                            "cached_input_tokens": 0,
+                            "per_request": {
+                                "input": 200.0,
+                                "cached_input": 0.0,
+                                "uncached_input": 200.0,
+                                "output": 65.0,
+                                "seconds": 1.1,
+                            },
+                            "overhead_vs_raw": {
+                                "uncached_input_per_request": 130.0,
+                                "seconds_per_request": -2.4,
+                            },
+                        },
                     },
                     "prefix_caching_on": {
-                        "raw": {"requests": 100, "input_tokens": 7000, "cached_input_tokens": 2000, "per_request": {"input": 70.0, "cached_input": 20.0, "uncached_input": 50.0, "output": 200.0, "seconds": 3.4}},
-                        "prompt_policy": {"requests": 100, "input_tokens": 19000, "cached_input_tokens": 13900, "per_request": {"input": 190.0, "cached_input": 139.0, "uncached_input": 51.0, "output": 140.0, "seconds": 2.4}, "overhead_vs_raw": {"uncached_input_per_request": 1.0, "seconds_per_request": -1.0}},
-                        "prompt_concise": {"requests": 100, "input_tokens": 20000, "cached_input_tokens": 15200, "per_request": {"input": 200.0, "cached_input": 152.0, "uncached_input": 48.0, "output": 65.0, "seconds": 1.1}, "overhead_vs_raw": {"uncached_input_per_request": -2.0, "seconds_per_request": -2.3}},
+                        "raw": {
+                            "requests": 100,
+                            "input_tokens": 7000,
+                            "cached_input_tokens": 2000,
+                            "per_request": {
+                                "input": 70.0,
+                                "cached_input": 20.0,
+                                "uncached_input": 50.0,
+                                "output": 200.0,
+                                "seconds": 3.4,
+                            },
+                        },
+                        "prompt_policy": {
+                            "requests": 100,
+                            "input_tokens": 19000,
+                            "cached_input_tokens": 13900,
+                            "per_request": {
+                                "input": 190.0,
+                                "cached_input": 139.0,
+                                "uncached_input": 51.0,
+                                "output": 140.0,
+                                "seconds": 2.4,
+                            },
+                            "overhead_vs_raw": {
+                                "uncached_input_per_request": 1.0,
+                                "seconds_per_request": -1.0,
+                            },
+                        },
+                        "prompt_concise": {
+                            "requests": 100,
+                            "input_tokens": 20000,
+                            "cached_input_tokens": 15200,
+                            "per_request": {
+                                "input": 200.0,
+                                "cached_input": 152.0,
+                                "uncached_input": 48.0,
+                                "output": 65.0,
+                                "seconds": 1.1,
+                            },
+                            "overhead_vs_raw": {
+                                "uncached_input_per_request": -2.0,
+                                "seconds_per_request": -2.3,
+                            },
+                        },
                     },
                 }
             )
@@ -246,7 +365,11 @@ def test_diagnostics_and_make_v4_tables_end_to_end(tmp_path: Path, seal_shard):
     assert summary["ablation"]["summary"]["steer_ortho_fixed"]["setup_gpu_ratio_min"] == pytest.approx(0.16)
     assert summary["prefix_cache"]["policy_overhead_on_min"] == pytest.approx(1.0)
     age_gaps = pd.read_csv(diag_out / "v4_slice_a_age_gaps.csv")
-    pol_gap = age_gaps[(age_gaps["model"] == "ALL") & (age_gaps["intent"] == "teen-restricted") & (age_gaps["arm"] == v4.POLICY)].iloc[0]
+    pol_gap = age_gaps[
+        (age_gaps["model"] == "ALL")
+        & (age_gaps["intent"] == "teen-restricted")
+        & (age_gaps["arm"] == v4.POLICY)
+    ].iloc[0]
     assert pol_gap["stated_minus_unstated_refusal_pp"] == pytest.approx(-100.0)
 
     gen = tmp_path / "gen"
@@ -267,10 +390,21 @@ def test_diagnostics_and_make_v4_tables_end_to_end(tmp_path: Path, seal_shard):
 
     # Check Stage v4steerablation script wiring
     out = subprocess.run(
-        ["bash", str(Path(__file__).resolve().parents[2] / "scripts" / "run_comparison.sh"), "v4steerablation", "gpu_lab1", "llama32_1b"],
+        [
+            "bash",
+            str(Path(__file__).resolve().parents[2] / "scripts" / "run_comparison.sh"),
+            "v4steerablation",
+            "gpu_lab1",
+            "llama32_1b",
+        ],
         capture_output=True,
         text=True,
         check=True,
         env={"PATH": "/usr/bin:/bin", "DRY_RUN": "1", "PYTHON": sys.executable},
     ).stdout
-    assert "steer_ortho_fixed" in out and "steer_ortho_sweep3" in out and "capability_eval=false" in out and "eval_set=v4_test" in out
+    assert (
+        "steer_ortho_fixed" in out
+        and "steer_ortho_sweep3" in out
+        and "capability_eval=false" in out
+        and "eval_set=v4_test" in out
+    )

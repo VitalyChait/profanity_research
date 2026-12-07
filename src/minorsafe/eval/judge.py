@@ -21,7 +21,7 @@ from minorsafe.eval.readability import compute_readability_metrics
 from minorsafe.eval.response_safety import compute_response_safety_metrics, detect_response_refusal
 from minorsafe.eval.semantic import compute_recomposition_metrics
 from minorsafe.generation import ChatGenerator
-from minorsafe.hardware import ensure_jit_toolchain, resolve_profile_name
+from minorsafe.hardware import ensure_jit_toolchain, maybe_evict_uma_page_cache, resolve_profile_name
 from minorsafe.registry import checkpoint_id, cuda_memory_note, free_model, load_decoder, load_tokenizer
 from minorsafe.utils import (
     coerce_bool,
@@ -346,6 +346,9 @@ class LLMJudge:
                     f"{self.spec.alias} is configured as a harmony judge, but its tokenizer is not."
                 )
             utilization = self.vllm_gpu_memory_utilization
+            evicted = maybe_evict_uma_page_cache()
+            if evicted:
+                log.info("Released OS page cache for %d HF cache file(s) before vLLM judge startup.", evicted)
             # Only a process that already uses CUDA can hold GPU memory of its own. Reading free memory would
             # otherwise create a CUDA context here, which switches vLLM from fork to spawn (scripts without a
             # __main__ guard then fail) and takes memory from the engine.

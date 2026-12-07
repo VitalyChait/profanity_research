@@ -153,5 +153,5 @@ def test_the_console_summary_never_shows_the_sheets_composition(tmp_path):
     meta = mod.build(df, tmp_path / "p3", n=54, phase=3, min_arm={"lora": 9})
     text = mod.public_summary(meta, tmp_path / "p3")
     assert "54 replies" in text and "private" in text
-    for secret in ("lora", "by_arm", "by_slice", "by_model", "\"A\"", "min_arm"):
+    for secret in ("lora", "by_arm", "by_slice", "by_model", '"A"', "min_arm"):
         assert secret not in text

@@ -1,4 +1,5 @@
 """scripts/export_sheet_verdicts.py: a score version's verdicts on a sheet's replies, for score_phase2.py (item 85)."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -49,7 +50,12 @@ def test_the_export_holds_each_sheet_reply_once_and_score_phase2_reads_it(tmp_pa
     mod = _module("export_sheet_verdicts")
     grid = _grid().assign(family_id="fam_a", is_empty=False)
     key = pd.DataFrame(
-        {"sample_id": ["s1", "s2", "s3"], "run_id": ["run0", "run2", "run1"], "example_id": ["e1", "e0", "e3"], "seed": [0, 0, 0]}
+        {
+            "sample_id": ["s1", "s2", "s3"],
+            "run_id": ["run0", "run2", "run1"],
+            "example_id": ["e1", "e0", "e3"],
+            "seed": [0, 0, 0],
+        }
     )
     out = mod.export(grid, key)
     assert len(out) == 3 and set(out["run_id"]) == {"run0", "run1", "run2"}

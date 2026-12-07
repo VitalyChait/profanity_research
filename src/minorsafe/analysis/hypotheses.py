@@ -688,7 +688,11 @@ def _h9(df: pd.DataFrame) -> Verdict:
                 ok = tr >= 2.0 and er >= 2.0 and not on_front
                 tag = " [>5x upper bound]" if (tr > 5.0 or er > 5.0) else ""
                 results.append(
-                    (f"{rmodel}~{ref}/{quant}", ok, f"tok x{tr:.2f}, e2e x{er:.2f}, on_pareto={on_front}{tag}")
+                    (
+                        f"{rmodel}~{ref}/{quant}",
+                        ok,
+                        f"tok x{tr:.2f}, e2e x{er:.2f}, on_pareto={on_front}{tag}",
+                    )
                 )
     return _combine(
         "H9", rule, results, "No main_grid M0a rows for a reasoning model and its matched reference."

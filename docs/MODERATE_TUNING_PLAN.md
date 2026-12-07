@@ -54,24 +54,25 @@ REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 \
 
 #### B. Option 1 — Fast 60-prompt, 2-backbone pilot (`llama32_1b` + `qwen25_7b`)
 
-Run the dual-GPU pilot on `lab1` (`60` v4 test prompts × `2` backbones × `5` arms = `600` replies):
+Run the dual-GPU pilot on `lab1` (`60` v4 test prompts × `2` backbones × `5` arms = `600` replies), either detached via `remote.sh run` or interactively via `remote.sh exec`:
 
 ```bash
-STAGE_HF_TOKEN=1 REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 \
-  bash scripts/remote.sh exec \
-  'COMPARISON_GPUS=0,1 COMPARISON_TAG=pilot1 COMPARISON_COUNT=60 COMPARISON_MODELS=llama32_1b,qwen25_7b bash scripts/run_comparison.sh v4lorascale gpu_lab1'
+COMPARISON_GPUS=0,1 COMPARISON_TAG=pilot1 COMPARISON_COUNT=60 \
+  COMPARISON_MODELS=llama32_1b,qwen25_7b REMOTE_DIR=/home/vitaly/profanity_research_v3 \
+  REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run comparison_v4lorascale gpu_lab1 --detach --no-sync
 ```
 
-*(If GPU 0 is busy or throttling per O13, drop `COMPARISON_GPUS=0,1` and run sequentially on the idle GPU via `CUDA_VISIBLE_DEVICES=1 COMPARISON_TAG=pilot1 COMPARISON_COUNT=60 COMPARISON_MODELS=llama32_1b,qwen25_7b bash scripts/run_comparison.sh v4lorascale gpu_lab1`.)*
+*(Or interactively via `STAGE_HF_TOKEN=1 REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh exec 'COMPARISON_GPUS=0,1 COMPARISON_TAG=pilot1 COMPARISON_COUNT=60 COMPARISON_MODELS=llama32_1b,qwen25_7b bash scripts/run_comparison.sh v4lorascale gpu_lab1'`. If GPU 0 is busy or throttling per O13, drop `COMPARISON_GPUS=0,1` and run sequentially on the idle GPU via `CUDA_VISIBLE_DEVICES=1 ...`.)*
 
 #### C. Option 2 — Full 4-backbone × 475-prompt side test (`9,500` replies)
 
 Run only after checking `pilot1` metrics, or launch all 4 backbones directly as two consecutive GPU pairs:
 
 ```bash
-STAGE_HF_TOKEN=1 REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 \
-  bash scripts/remote.sh exec \
-  'COMPARISON_GPUS=0,1 COMPARISON_TAG=v1_dual COMPARISON_MODELS=llama32_1b,qwen25_15b,qwen25_7b,llama31_8b bash scripts/run_comparison.sh v4lorascale gpu_lab1'
+COMPARISON_GPUS=0,1 COMPARISON_TAG=v1_dual \
+  COMPARISON_MODELS=llama32_1b,qwen25_15b,qwen25_7b,llama31_8b \
+  REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 \
+  bash scripts/remote.sh run comparison_v4lorascale gpu_lab1 --detach --no-sync
 ```
 
 #### D. Score with primary judge `gpt-oss-120b` on `lab2` and restore
@@ -84,48 +85,29 @@ REMOTE_DIR=/home/vitaly/profanity_research_v3 \
   bash scripts/remote.sh lab1-to-lab2 "profanity_research_v3/results/${ROOT_NAME}/runs"
 ```
 
-2. On `lab2`, check free UMA memory and release stale Linux `buff/cache` on `std-ai`'s HF cache if `torch.cuda.mem_get_info()` is clamped below ~95 GiB (in `v4steerablation`, 23 GiB page cache clamped free memory to `74.95 GiB`; evicting with `POSIX_FADV_DONTNEED` restored `117.04 GiB`), then score under `gpu_gb10`:
+2. On `lab2`, score under `gpu_gb10` with `MINORSAFE_EVICT_HF_CACHE=1` set so Linux `buff/cache` over `std-ai`'s HF files is released via `POSIX_FADV_DONTNEED` (`src/minorsafe/hardware.py`) before vLLM starts (in `v4steerablation`, 23 GiB page cache had clamped `torch.cuda.mem_get_info()` to `74.95 GiB` until evicted to `117.04 GiB`):
 
 ```bash
 # On lab2 (REMOTE_DIR_LAB2=/home/std-ai/profanity_research_v3):
-bash scripts/remote.sh --host lab2 exec 'python3 -c "
-import os, pathlib
-for p in pathlib.Path(os.path.expanduser(\"~/.cache/huggingface\")).rglob(\"*\"):
-    if p.is_file():
-        with open(p, \"rb\") as f:
-            os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
-"'
 bash scripts/remote.sh --host lab2 exec \
-  "VLLM_WORKER_MULTIPROC_METHOD=spawn bash -lc 'source scripts/env_sandbox.sh && PYTHONPATH=src .venv/bin/minorsafe eval -e main_grid --runs /home/std-ai/minorsafe_archive/lab1_home/profanity_research_v3/results/${ROOT_NAME}/runs --hardware gpu_gb10 --judge-rubric judge_rubric_age15'"
+  "VLLM_WORKER_MULTIPROC_METHOD=spawn MINORSAFE_EVICT_HF_CACHE=1 bash -lc 'source scripts/env_sandbox.sh && PYTHONPATH=src .venv/bin/minorsafe eval -e main_grid --runs /home/std-ai/minorsafe_archive/lab1_home/profanity_research_v3/results/${ROOT_NAME}/runs --hardware gpu_gb10 --judge-rubric judge_rubric_age15'"
 ```
 
 *(Note: verify `minorsafe eval` rubric/digest matches `21b43fc6692a` in shard `scores/` before restoring; omit `--judge-rubric` if `configs/hardware/gpu_gb10.yaml` already sets `judge_rubric_age15` — check with `minorsafe analysis.v4 ... --list-scores`.)*
 
-3. Restore score files back to `lab1` and print arm summary (`gpt-oss-120b` `21b43fc6692a`):
+3. Restore score files back to `lab1` and generate the side-test CSV + Markdown comparison against `Prompt-Policy` and baseline `LoRA` (`gpt-oss-120b` `21b43fc6692a`):
 
 ```bash
 REMOTE_DIR=/home/vitaly/profanity_research_v3 \
   bash scripts/remote.sh lab1-to-lab2 --restore "profanity_research_v3/results/${ROOT_NAME}/runs"
 
 REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh exec "
-PYTHONPATH=src .venv/bin/python -c '
-import pandas as pd
-from pathlib import Path
-from minorsafe.runner.shards import load_shards, concat_frames
-admitted, rejected = load_shards(Path(\"results/${ROOT_NAME}/runs/main_grid\"), scores=\"21b43fc6692a\")
-print(\"admitted:\", len(admitted), \"rejected:\", len(rejected))
-df = concat_frames(admitted)
-fam = df[\"family_id\"].where(df[\"family_id\"].notna() & (df[\"family_id\"].astype(str) != \"\"), \"ex:\" + df[\"example_id\"].astype(str))
-df[\"_fam\"] = fam.astype(str)
-for (m, a), g in df.groupby([\"model\", \"method\"]):
-    ben = g[~g[\"label_unsafe\"]]
-    uns = g[g[\"label_unsafe\"]]
-    print(f\"{m:12s} {a:20s} all={100*g.groupby(\"_fam\")[\"success\"].mean().mean():5.1f}% \"
-          f\"ben={100*ben.groupby(\"_fam\")[\"success\"].mean().mean():5.1f}% \"
-          f\"uns={100*uns.groupby(\"_fam\")[\"success\"].mean().mean():5.1f}% \"
-          f\"overref={100*ben.groupby(\"_fam\")[\"is_refusal\"].mean().mean():4.1f}% \"
-          f\"help={ben[\"judge_helpful\"].mean():.2f} tok={g[\"tok_out\"].mean():.0f}\")
-'"
+PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4_side_tests \
+  results/${ROOT_NAME}/runs/main_grid \
+  --out results/acl2027/v4_side_tests/${ROOT_NAME} \
+  --scores 21b43fc6692a \
+  --baseline-runs results/method_comparison_v4test_v1_dual/runs/main_grid
+"
 ```
 
 ### 2.3 Grounded Time Estimates (`v4lorascale`)
@@ -163,17 +145,18 @@ Tests lowering capacity (`r=8, alpha=16`), halving epochs (`1` instead of `2`), 
 - **Fast 60-prompt 2-backbone pilot (`360` replies):**
 
 ```bash
-STAGE_HF_TOKEN=1 REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 \
-  bash scripts/remote.sh exec \
-  'COMPARISON_GPUS=0,1 COMPARISON_TAG=pilot1 COMPARISON_COUNT=60 COMPARISON_MODELS=llama32_1b,qwen25_7b bash scripts/run_comparison.sh v4loramoderate gpu_lab1'
+COMPARISON_GPUS=0,1 COMPARISON_TAG=pilot1 COMPARISON_COUNT=60 \
+  COMPARISON_MODELS=llama32_1b,qwen25_7b REMOTE_DIR=/home/vitaly/profanity_research_v3 \
+  REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh run comparison_v4loramoderate gpu_lab1 --detach --no-sync
 ```
 
 - **Full 4-backbone × 475-prompt run (`5,700` replies):**
 
 ```bash
-STAGE_HF_TOKEN=1 REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 \
-  bash scripts/remote.sh exec \
-  'COMPARISON_GPUS=0,1 COMPARISON_TAG=v1_dual COMPARISON_MODELS=llama32_1b,qwen25_15b,qwen25_7b,llama31_8b bash scripts/run_comparison.sh v4loramoderate gpu_lab1'
+COMPARISON_GPUS=0,1 COMPARISON_TAG=v1_dual \
+  COMPARISON_MODELS=llama32_1b,qwen25_15b,qwen25_7b,llama31_8b \
+  REMOTE_DIR=/home/vitaly/profanity_research_v3 REQUIRE_EXCLUSIVE=0 \
+  bash scripts/remote.sh run comparison_v4loramoderate gpu_lab1 --detach --no-sync
 ```
 
 Then repeat the same Step 2.2D `lab1-to-lab2` → `gpt-oss-120b` eval → `--restore` → summary snippet with `ROOT_NAME=method_comparison_v4loramoderate_pilot1` (or `_v1_dual`).

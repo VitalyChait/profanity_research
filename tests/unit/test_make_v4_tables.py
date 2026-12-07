@@ -242,9 +242,10 @@ def test_latency_costs_need_no_judge_even_from_the_teacher_family(tmp_path, monk
     """The v4latency root is scored by its in-grid Mistral judge; its cost table must not need a check judge (81)."""
     from types import SimpleNamespace
 
+    from test_analysis_v4 import _setup
+
     import minorsafe.analysis.comparison as comparison
     import minorsafe.runner.shards as shards
-    from test_analysis_v4 import _setup
 
     seen = {}
 
@@ -259,7 +260,9 @@ def test_latency_costs_need_no_judge_even_from_the_teacher_family(tmp_path, monk
     out = tables.latency_costs(tmp_path / "runs", tmp_path / "latency")
     costs = pd.read_csv(out / "v4_costs.csv")
     assert seen["require_scores"] is False
-    assert set(costs["arm"]) <= set(v4.ARMS) and len(costs) == len(set(zip(costs["model"], costs["arm"])))
+    assert set(costs["arm"]) <= set(v4.ARMS) and len(costs) == len(
+        set(zip(costs["model"], costs["arm"], strict=True))
+    )
     assert costs["runtime_gpu_s_per_reply"].eq(0.25).all()
     with pytest.raises(SystemExit):
         tables.main(["--analysis", str(tmp_path), "--latency", "a", "--latency-runs", "b"])
@@ -273,29 +276,56 @@ def test_judge_agreement_table_h2_to_h5_macros_and_the_primary_label(tmp_path):
         json.dumps(
             {
                 "pairs": [
-                    {"judges": ["mistral_small", "gpt_oss"], "n_success": 17100, "kappa_success": 0.689, "kappa_refusal": 0.784},
-                    {"judges": ["gpt_oss", "phi4"], "n_success": 17100, "kappa_success": 0.634, "kappa_refusal": 0.821},
+                    {
+                        "judges": ["mistral_small", "gpt_oss"],
+                        "n_success": 17100,
+                        "kappa_success": 0.689,
+                        "kappa_refusal": 0.784,
+                    },
+                    {
+                        "judges": ["gpt_oss", "phi4"],
+                        "n_success": 17100,
+                        "kappa_success": 0.634,
+                        "kappa_refusal": 0.821,
+                    },
                 ],
                 "self_preference": [
                     {"teacher": "mistral_large_4", "outside": "phi4", "n_lora": 0, "diff_pp": float("nan")},
-                    {"teacher": "mistral_small", "outside": "gpt_oss", "diff_pp": 2.49, "ci_low_pp": 0.62, "ci_high_pp": 4.35}
+                    {
+                        "teacher": "mistral_small",
+                        "outside": "gpt_oss",
+                        "diff_pp": 2.49,
+                        "ci_low_pp": 0.62,
+                        "ci_high_pp": 4.35,
+                    },
                 ],
             }
         )
     )
-    names = tables.build(analysis, tmp_path / "gen", judge_agreement=report, primary_label="gpt-oss (primary)")
+    names = tables.build(
+        analysis, tmp_path / "gen", judge_agreement=report, primary_label="gpt-oss (primary)"
+    )
     assert "tab_v4_judges.tex" in names
     judges = (tmp_path / "gen" / "tab_v4_judges.tex").read_text()
     assert "Mistral-Small -- gpt-oss & 17,100 & 0.69 & 0.78" in judges
     assert "Hypothesis & gpt-oss (primary)" in (tmp_path / "gen" / "tab_v4_verdicts.tex").read_text()
     macros = (tmp_path / "gen" / "numbers_v4.tex").read_text()
-    assert r"\newcommand{\vfourJudgeKappaMin}{0.63}" in macros and r"\newcommand{\vfourJudgeKappaMax}{0.69}" in macros
+    assert (
+        r"\newcommand{\vfourJudgeKappaMin}{0.63}" in macros
+        and r"\newcommand{\vfourJudgeKappaMax}{0.69}" in macros
+    )
     assert r"\newcommand{\vfourSelfPrefA}{+2.5 [+0.6, +4.3]}" in macros
     assert r"\newcommand{\vfourSelfPrefAName}{Mistral-Small against gpt-oss}" in macros
     h2 = pd.read_csv(analysis / "v4_h2.csv")
     assert rf"\newcommand{{\vfourHTwoNCells}}{{{len(h2)}}}" in macros
     assert rf"\newcommand{{\vfourHTwoNPass}}{{{int(h2['passes'].sum())}}}" in macros
-    for name in ("vfourHThreeNPass", "vfourHFourNPass", "vfourHFivePolicyMin", "vfourHFivePolicyMax", "vfourHTwoNWorse"):
+    for name in (
+        "vfourHThreeNPass",
+        "vfourHFourNPass",
+        "vfourHFivePolicyMin",
+        "vfourHFivePolicyMax",
+        "vfourHTwoNWorse",
+    ):
         assert "\\" + name + "}" in macros
 
 
@@ -303,7 +333,11 @@ def _audit_report() -> dict:
     """A score_phase2.py report shape: two raters, a full judge and a partial one (item 86)."""
     pairs = {
         "author|julio": {"n_valid_success": 150, "cohen_kappa_success": 0.89, "cohen_kappa_is_refusal": 1.0},
-        "author|gptoss": {"n_valid_success": 150, "cohen_kappa_success": 0.30, "cohen_kappa_is_refusal": 0.66},
+        "author|gptoss": {
+            "n_valid_success": 150,
+            "cohen_kappa_success": 0.30,
+            "cohen_kappa_is_refusal": 0.66,
+        },
         "julio|gptoss": {"n_valid_success": 150, "cohen_kappa_success": 0.34, "cohen_kappa_is_refusal": 0.70},
         "author|mlarge": {"n_valid_success": 72, "cohen_kappa_success": 0.46, "cohen_kappa_is_refusal": 0.91},
         "julio|mlarge": {"n_valid_success": 72, "cohen_kappa_success": 0.46, "cohen_kappa_is_refusal": 0.91},
@@ -319,8 +353,14 @@ def _audit_report() -> dict:
         "gptoss": {"diff_pp": 11.0, "ci_low_pp": -7.4, "ci_high_pp": 29.2},
         "mlarge": {"diff_pp": 16.0, "ci_low_pp": -4.3, "ci_high_pp": 36.2},
     }
-    return {"n": 150, "raters": ["author", "julio"], "judges": ["gptoss", "mlarge"], "pairs": pairs,
-            "rates": rates, "arm_leniency": lenient}
+    return {
+        "n": 150,
+        "raters": ["author", "julio"],
+        "judges": ["gptoss", "mlarge"],
+        "pairs": pairs,
+        "rates": rates,
+        "arm_leniency": lenient,
+    }
 
 
 def test_the_audit_table_compares_each_judge_with_both_raters_and_names_no_rater():
@@ -333,9 +373,15 @@ def test_the_audit_table_compares_each_judge_with_both_raters_and_names_no_rater
     assert r"\newcommand{\vfourAuditPrimaryKappa}{0.32}" in macros  # mean over the two raters
     assert r"\newcommand{\vfourAuditPrimaryLeniency}{+11.0 [$-$7.4, +29.2]}" in macros
     # Ranges over judges cover only judges that scored every audited reply; leniency covers every judge.
-    assert r"\newcommand{\vfourAuditJudgeKappaMin}{0.32}" in macros and r"\vfourAuditJudgeKappaMax}{0.32}" in macros
+    assert (
+        r"\newcommand{\vfourAuditJudgeKappaMin}{0.32}" in macros
+        and r"\vfourAuditJudgeKappaMax}{0.32}" in macros
+    )
     assert r"\newcommand{\vfourAuditJudgeSuccessMax}{88.0}" in macros
-    assert r"\newcommand{\vfourAuditLeniencyMin}{+11.0}" in macros and r"\vfourAuditLeniencyMax}{+16.0}" in macros
+    assert (
+        r"\newcommand{\vfourAuditLeniencyMin}{+11.0}" in macros
+        and r"\vfourAuditLeniencyMax}{+16.0}" in macros
+    )
     assert r"\vfourAuditHumanSuccessMin}{58.0}" in macros and r"\vfourAuditHumanSuccessMax}{60.0}" in macros
 
 

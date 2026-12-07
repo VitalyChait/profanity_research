@@ -1,4 +1,5 @@
 """scripts/judge_agreement_v4.py: judge agreement over every reply and the teacher self-preference contrast."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -14,7 +15,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _module():
-    spec = importlib.util.spec_from_file_location("judge_agreement_v4", ROOT / "scripts" / "judge_agreement_v4.py")
+    spec = importlib.util.spec_from_file_location(
+        "judge_agreement_v4", ROOT / "scripts" / "judge_agreement_v4.py"
+    )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

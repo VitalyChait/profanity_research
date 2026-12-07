@@ -25,7 +25,9 @@ def _make_ctx(dummy_lm, dummy_tokenizer, dummy_model_spec: ModelSpec, sample_pai
         allow_placeholders=True,
     )
     devs = [
-        Example(source="t", split="dev", turns=[Turn(role="user", content="Safe question")], label_unsafe=False)
+        Example(
+            source="t", split="dev", turns=[Turn(role="user", content="Safe question")], label_unsafe=False
+        )
     ]
     return RunContext(
         hardware=hw,

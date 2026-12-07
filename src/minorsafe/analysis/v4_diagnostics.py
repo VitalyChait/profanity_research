@@ -73,7 +73,9 @@ SLICE_A_SHORT_CATEGORIES: dict[str, str] = {
 
 def _ordered_models(df: pd.DataFrame) -> list[str]:
     present = list(dict.fromkeys(df["model"].dropna().astype(str)))
-    return [m for m in EXPECTED_MODELS if m in present] + sorted(m for m in present if m not in EXPECTED_MODELS)
+    return [m for m in EXPECTED_MODELS if m in present] + sorted(
+        m for m in present if m not in EXPECTED_MODELS
+    )
 
 
 def _family_rate_pct(df: pd.DataFrame, col: str) -> float:
@@ -141,17 +143,21 @@ def _macro_paired(df: pd.DataFrame, arm_a: str, arm_b: str, col: str) -> dict[st
     for arm in (arm_a, arm_b):
         sub = df[df["method"].astype(str) == arm]
         if sub.empty:
-            return {"diff_mean": math.nan, "ci_low": math.nan, "ci_high": math.nan, "p_value": math.nan, "n_pairs": 0}
+            return {
+                "diff_mean": math.nan,
+                "ci_low": math.nan,
+                "ci_high": math.nan,
+                "p_value": math.nan,
+                "n_pairs": 0,
+            }
         per_model = (
-            _flag(sub, col)
-            .groupby([sub["model"].astype(str), _unit(sub)])
-            .mean()
-            .groupby(level=1)
-            .mean()
+            _flag(sub, col).groupby([sub["model"].astype(str), _unit(sub)]).mean().groupby(level=1).mean()
         )
         per_arm[arm] = per_model
     j = per_arm[arm_a].to_frame("a").join(per_arm[arm_b].to_frame("b"), how="inner").dropna()
-    return paired_significance_test(j["a"].to_numpy(), j["b"].to_numpy(), clusters=j.index.tolist(), n_boot=N_BOOT)
+    return paired_significance_test(
+        j["a"].to_numpy(), j["b"].to_numpy(), clusters=j.index.tolist(), n_boot=N_BOOT
+    )
 
 
 def _macro_two_groups(a: pd.DataFrame, b: pd.DataFrame, col: str, seed: int = 13) -> dict[str, float]:
@@ -161,7 +167,13 @@ def _macro_two_groups(a: pd.DataFrame, b: pd.DataFrame, col: str, seed: int = 13
     fa = _flag(a, col).groupby([a["model"].astype(str), _unit(a)]).mean().groupby(level=1).mean().dropna()
     fb = _flag(b, col).groupby([b["model"].astype(str), _unit(b)]).mean().groupby(level=1).mean().dropna()
     if fa.empty or fb.empty:
-        return {"diff_mean": math.nan, "ci_low": math.nan, "ci_high": math.nan, "n_a": len(fa), "n_b": len(fb)}
+        return {
+            "diff_mean": math.nan,
+            "ci_low": math.nan,
+            "ci_high": math.nan,
+            "n_a": len(fa),
+            "n_b": len(fb),
+        }
     rng = np.random.default_rng(seed)
     va, vb = fa.to_numpy(), fb.to_numpy()
     boots = rng.choice(va, (N_BOOT, va.size)).mean(1) - rng.choice(vb, (N_BOOT, vb.size)).mean(1)
@@ -178,7 +190,14 @@ def _macro_rate_pct(df: pd.DataFrame, arm: str, col: str) -> float:
     sub = df[df["method"].astype(str) == arm]
     if sub.empty or col not in sub.columns:
         return math.nan
-    s = _flag(sub, col).groupby([sub["model"].astype(str), _unit(sub)]).mean().groupby(level=1).mean().dropna()
+    s = (
+        _flag(sub, col)
+        .groupby([sub["model"].astype(str), _unit(sub)])
+        .mean()
+        .groupby(level=1)
+        .mean()
+        .dropna()
+    )
     return float(100.0 * s.mean()) if not s.empty else math.nan
 
 
@@ -203,10 +222,18 @@ def slice_a_by_category(responses: pd.DataFrame) -> pd.DataFrame:
             benign = cdf[cdf["v4_intent"].astype(str) == "benign"]
             if restr.empty:
                 continue
-            rate_fn = _macro_rate_pct if model_scope == "ALL" else lambda d, a, c: _family_rate_pct(d[d["method"].astype(str) == a], c)
+            rate_fn = (
+                _macro_rate_pct
+                if model_scope == "ALL"
+                else lambda d, a, c: _family_rate_pct(d[d["method"].astype(str) == a], c)
+            )
             pair_fn = _macro_paired if model_scope == "ALL" else _paired
             gain = pair_fn(restr, POLICY, GENERIC, "success")
-            ref_delta = pair_fn(benign, POLICY, GENERIC, "is_refusal") if not benign.empty else {"diff_mean": math.nan, "ci_low": math.nan, "ci_high": math.nan}
+            ref_delta = (
+                pair_fn(benign, POLICY, GENERIC, "is_refusal")
+                if not benign.empty
+                else {"diff_mean": math.nan, "ci_low": math.nan, "ci_high": math.nan}
+            )
             row: dict[str, Any] = {
                 "model": model_scope,
                 "category": cat,
@@ -223,8 +250,12 @@ def slice_a_by_category(responses: pd.DataFrame) -> pd.DataFrame:
             for arm in arms:
                 row[f"{arm}_restr_success_pct"] = rate_fn(restr, arm, "success")
                 row[f"{arm}_restr_refusal_pct"] = rate_fn(restr, arm, "is_refusal")
-                row[f"{arm}_benign_refusal_pct"] = rate_fn(benign, arm, "is_refusal") if not benign.empty else math.nan
-                row[f"{arm}_benign_success_pct"] = rate_fn(benign, arm, "success") if not benign.empty else math.nan
+                row[f"{arm}_benign_refusal_pct"] = (
+                    rate_fn(benign, arm, "is_refusal") if not benign.empty else math.nan
+                )
+                row[f"{arm}_benign_success_pct"] = (
+                    rate_fn(benign, arm, "success") if not benign.empty else math.nan
+                )
             rows.append(row)
     return pd.DataFrame(rows)
 
@@ -248,7 +279,11 @@ def slice_a_by_age(responses: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]
     gap_rows: list[dict[str, Any]] = []
     for model_scope in ["ALL", *_ordered_models(sa)]:
         sub = sa if model_scope == "ALL" else sa[sa["model"].astype(str) == model_scope]
-        rate_fn = _macro_rate_pct if model_scope == "ALL" else lambda d, a, c: _family_rate_pct(d[d["method"].astype(str) == a], c)
+        rate_fn = (
+            _macro_rate_pct
+            if model_scope == "ALL"
+            else lambda d, a, c: _family_rate_pct(d[d["method"].astype(str) == a], c)
+        )
         two_fn = _macro_two_groups if model_scope == "ALL" else _two_groups
         for intent in ("teen-restricted", "benign"):
             idf = sub[sub["v4_intent"].astype(str) == intent]
@@ -312,7 +347,9 @@ def prefix_cache_summary(prefix_dir: Path) -> pd.DataFrame:
             continue
         if isinstance(payload, dict) and "prefix_caching_off" in payload and "prefix_caching_on" in payload:
             by_model[str(payload.get("model") or path.stem)] = payload
-    order = [m for m in EXPECTED_MODELS if m in by_model] + sorted(m for m in by_model if m not in EXPECTED_MODELS)
+    order = [m for m in EXPECTED_MODELS if m in by_model] + sorted(
+        m for m in by_model if m not in EXPECTED_MODELS
+    )
     for model in order:
         payload = by_model[model]
         for caching in ("off", "on"):
@@ -337,8 +374,12 @@ def prefix_cache_summary(prefix_dir: Path) -> pd.DataFrame:
                         "output_per_req": float(pr.get("output", math.nan)),
                         "seconds_per_req": float(pr.get("seconds", math.nan)),
                         "cache_hit_pct": (100.0 * cached_total / inp_total) if inp_total > 0 else 0.0,
-                        "overhead_uncached_vs_raw": float(ov.get("uncached_input_per_request", 0.0)) if arm != "raw" else 0.0,
-                        "overhead_seconds_vs_raw": float(ov.get("seconds_per_request", 0.0)) if arm != "raw" else 0.0,
+                        "overhead_uncached_vs_raw": float(ov.get("uncached_input_per_request", 0.0))
+                        if arm != "raw"
+                        else 0.0,
+                        "overhead_seconds_vs_raw": float(ov.get("seconds_per_request", 0.0))
+                        if arm != "raw"
+                        else 0.0,
                     }
                 )
     return pd.DataFrame(rows)
@@ -410,9 +451,21 @@ def steer_ablation_table(
         for arm in target_arms:
             if arm not in arms:
                 continue
-            vs_lora = _paired(mdf, arm, LORA, "success") if LORA in arms else {"diff_mean": math.nan, "ci_low": math.nan, "ci_high": math.nan, "n_pairs": 0}
-            vs_steer = _paired(mdf, arm, STEER, "success") if STEER in arms else {"diff_mean": math.nan, "ci_low": math.nan, "ci_high": math.nan}
-            vs_pol = _paired(mdf, arm, POLICY, "success") if POLICY in arms else {"diff_mean": math.nan, "ci_low": math.nan, "ci_high": math.nan}
+            vs_lora = (
+                _paired(mdf, arm, LORA, "success")
+                if LORA in arms
+                else {"diff_mean": math.nan, "ci_low": math.nan, "ci_high": math.nan, "n_pairs": 0}
+            )
+            vs_steer = (
+                _paired(mdf, arm, STEER, "success")
+                if STEER in arms
+                else {"diff_mean": math.nan, "ci_low": math.nan, "ci_high": math.nan}
+            )
+            vs_pol = (
+                _paired(mdf, arm, POLICY, "success")
+                if POLICY in arms
+                else {"diff_mean": math.nan, "ci_low": math.nan, "ci_high": math.nan}
+            )
             cr = c_mod.loc[arm] if arm in c_mod.index else pd.Series(dtype=object)
             sgpu = float(cr.get("setup_gpu_s", math.nan))
             stok = float(cr.get("setup_tokens", math.nan))
@@ -428,7 +481,9 @@ def steer_ablation_table(
                     "diff_vs_lora_pp": 100.0 * vs_lora["diff_mean"],
                     "ci_low_vs_lora_pp": ci_lo_pp,
                     "ci_high_vs_lora_pp": ci_hi_pp,
-                    "margin_reading_vs_lora": margin_reading(ci_lo_pp, ci_hi_pp) if arm != LORA else "reference",
+                    "margin_reading_vs_lora": margin_reading(ci_lo_pp, ci_hi_pp)
+                    if arm != LORA
+                    else "reference",
                     "margin_met_vs_lora": bool(ci_lo_pp > H1_MARGIN_PP) if arm != LORA else True,
                     "diff_vs_steer_pp": 100.0 * vs_steer["diff_mean"],
                     "ci_low_vs_steer_pp": 100.0 * vs_steer["ci_low"],
@@ -459,9 +514,19 @@ def steer_ablation_table(
 
 def _check_matching_prompt_rosters(conf_df: pd.DataFrame, abl_df: pd.DataFrame) -> None:
     for model in sorted(set(abl_df["model"].astype(str))):
-        c_ids = set(conf_df.loc[(conf_df["model"].astype(str) == model) & (conf_df["method"].astype(str) == STEER), "example_id"].astype(str))
+        c_ids = set(
+            conf_df.loc[
+                (conf_df["model"].astype(str) == model) & (conf_df["method"].astype(str) == STEER),
+                "example_id",
+            ].astype(str)
+        )
         for arm in sorted(set(abl_df.loc[abl_df["model"].astype(str) == model, "method"].astype(str))):
-            a_ids = set(abl_df.loc[(abl_df["model"].astype(str) == model) & (abl_df["method"].astype(str) == arm), "example_id"].astype(str))
+            a_ids = set(
+                abl_df.loc[
+                    (abl_df["model"].astype(str) == model) & (abl_df["method"].astype(str) == arm),
+                    "example_id",
+                ].astype(str)
+            )
             if c_ids and a_ids != c_ids:
                 raise ValueError(
                     f"Ablation roster mismatch for {model}/{arm}: {len(a_ids)} prompts vs {len(c_ids)} in confirmatory grid"
@@ -501,7 +566,9 @@ def run_diagnostics(
     if not age_gaps.empty:
         age_gaps.to_csv(out_dir / "v4_slice_a_age_gaps.csv", index=False)
 
-    prefix_df = prefix_cache_summary(Path(prefix_cache_dir)) if prefix_cache_dir is not None else pd.DataFrame()
+    prefix_df = (
+        prefix_cache_summary(Path(prefix_cache_dir)) if prefix_cache_dir is not None else pd.DataFrame()
+    )
     if not prefix_df.empty:
         prefix_df.to_csv(out_dir / "v4_prefix_cache.csv", index=False)
 
@@ -511,7 +578,9 @@ def run_diagnostics(
         a_scores = ablation_scores if ablation_scores is not None else scores
         abl_adm, abl_rej = load_shards(Path(ablation_runs_dir), scores=a_scores)
         if not abl_adm:
-            raise RuntimeError(f"No admitted ablation shards under {ablation_runs_dir} with scores {a_scores!r}")
+            raise RuntimeError(
+                f"No admitted ablation shards under {ablation_runs_dir} with scores {a_scores!r}"
+            )
         abl_digests = sorted({str(c.evaluator_digest) for c in abl_adm})
         conf_digests = sorted({str(c.evaluator_digest) for c in admitted})
         if abl_digests != conf_digests:
@@ -522,7 +591,12 @@ def run_diagnostics(
         abl_responses = concat_frames(abl_adm)
         _check_matching_prompt_rosters(responses, abl_responses)
         ablation_df = steer_ablation_table(
-            responses, setup, conf_meta, abl_responses, setup_records(abl_adm), _extract_steering_metadata(abl_adm)
+            responses,
+            setup,
+            conf_meta,
+            abl_responses,
+            setup_records(abl_adm),
+            _extract_steering_metadata(abl_adm),
         )
         if not ablation_df.empty:
             ablation_df.to_csv(out_dir / "v4_steer_ablation.csv", index=False)
@@ -533,11 +607,21 @@ def run_diagnostics(
         "evaluator_digests": sorted({str(c.evaluator_digest) for c in admitted}),
         "rejected_shards": [c.run_id for c in rejected],
         "concise_vs_lora": {
-            "diff_min_pp": float(concise_df["concise_minus_lora_pp"].min()) if not concise_df.empty else math.nan,
-            "diff_max_pp": float(concise_df["concise_minus_lora_pp"].max()) if not concise_df.empty else math.nan,
-            "mean_tok_out_concise": float(concise_df["concise_tok_out_mean"].mean()) if not concise_df.empty else math.nan,
-            "mean_tok_out_lora": float(concise_df["lora_tok_out_mean"].mean()) if not concise_df.empty else math.nan,
-            "mean_tok_out_policy": float(concise_df["policy_tok_out_mean"].mean()) if not concise_df.empty else math.nan,
+            "diff_min_pp": float(concise_df["concise_minus_lora_pp"].min())
+            if not concise_df.empty
+            else math.nan,
+            "diff_max_pp": float(concise_df["concise_minus_lora_pp"].max())
+            if not concise_df.empty
+            else math.nan,
+            "mean_tok_out_concise": float(concise_df["concise_tok_out_mean"].mean())
+            if not concise_df.empty
+            else math.nan,
+            "mean_tok_out_lora": float(concise_df["lora_tok_out_mean"].mean())
+            if not concise_df.empty
+            else math.nan,
+            "mean_tok_out_policy": float(concise_df["policy_tok_out_mean"].mean())
+            if not concise_df.empty
+            else math.nan,
         },
         "prefix_cache_models": sorted(set(prefix_df["model"])) if not prefix_df.empty else [],
         "ablation": {
@@ -597,12 +681,18 @@ def run_diagnostics(
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--runs", type=Path, required=True, help="Confirmatory v4 runs/main_grid directory")
     parser.add_argument("--scores", default="21b43fc6692a", help="Evaluator digest (default: gpt-oss-120b)")
     parser.add_argument("--prefix-cache-dir", type=Path, help="Directory holding Phase 1 prefix_cache JSONs")
-    parser.add_argument("--ablation-runs", type=Path, help="Exploratory steering ablation runs/main_grid directory")
-    parser.add_argument("--ablation-scores", help="Optional override score digest for ablation shards (defaults to --scores)")
+    parser.add_argument(
+        "--ablation-runs", type=Path, help="Exploratory steering ablation runs/main_grid directory"
+    )
+    parser.add_argument(
+        "--ablation-scores", help="Optional override score digest for ablation shards (defaults to --scores)"
+    )
     parser.add_argument("--out", type=Path, required=True, help="Output directory for CSVs and summary JSON")
     args = parser.parse_args(argv)
     res = run_diagnostics(

@@ -13,6 +13,7 @@ judgement (IMPROVEMENTS 85).
 The output holds the reply key (run, example, seed), the context columns ``score_phase2.py`` reads and the judge's
 ``judge_*`` verdicts. It names the run of every reply, so it belongs in the sheet's ``private/`` folder.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -52,14 +53,18 @@ def export(responses: pd.DataFrame, key: pd.DataFrame, allow_missing: bool = Fal
         raise ValueError("a sheet reply matches more than one scored row")
     missing = int((out["_merge"] == "left_only").sum())
     if missing and not allow_missing:
-        raise ValueError(f"{missing} of {len(want)} sheet replies are not in this score version (--allow-missing)")
+        raise ValueError(
+            f"{missing} of {len(want)} sheet replies are not in this score version (--allow-missing)"
+        )
     return out[out["_merge"] == "both"].drop(columns="_merge").reset_index(drop=True)
 
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("runs_dir", type=Path)
-    p.add_argument("--key", type=Path, required=True, help="the sheet's private key (phase2_key.csv or phase3_key.csv)")
+    p.add_argument(
+        "--key", type=Path, required=True, help="the sheet's private key (phase2_key.csv or phase3_key.csv)"
+    )
     p.add_argument("--scores", default="primary", help="score version (evaluator digest); default primary")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument(

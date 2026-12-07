@@ -126,3 +126,10 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** Removed the legacy v0–v3 drafts (`origin/V0` remains untouched at `0218a32`), kept only `results/acl2027/` (v4 outputs) and corpus metadata locally while preserving `data/`, archived unused legacy ACL v3 publication scripts, MSBA/autopilot/SLURM scripts, full logs, and v3-only tests under `backup/`, and updated `AGENTS.md`, `Makefile`, `report/acl2027/README.md`, and active test files.
 - **Status.** Verified.
 - **Test.** Active CPU test suite (`pytest -q -m "not gpu"`), `test_corpus_fingerprint_lock.py`, `ruff check`, `bash report/acl2027/build_pdf.sh`, and `DRY_RUN=1` checks all pass after cleanup.
+
+### 97. Exploratory `remote.sh` stages, `make lint` alignment, CPU CI, `v4_side_tests` CLI, and GB10 UMA cache eviction
+
+- **Problem.** `scripts/remote.sh` rejected exploratory `comparison_v4{steerablation,lorascale,loramoderate}` stages and referenced moved `backup/scripts/` paths; `make lint` failed on unformatted non-frozen files and frozen `src/minorsafe/utils.py`; no CI workflow verified pushes; side tests relied on an inline Python snippet instead of a module CLI; and `lab2` GB10 vLLM judging required manual `POSIX_FADV_DONTNEED` page-cache eviction.
+- **Fix.** Extended `scripts/remote.sh` stage matching/help and updated `scripts/remote.sh` + `docs/RUNBOOK.md` paths; configured `pyproject.toml` ruff exclusions (`backup`, frozen `utils.py` `I001`) and fixed non-frozen formatting/lint issues; added `.github/workflows/ci.yml`; created `src/minorsafe/analysis/v4_side_tests.py`; added `evict_hf_page_cache()` / `maybe_evict_uma_page_cache()` in `src/minorsafe/hardware.py` and called them in `LLMJudge._ensure_loaded()`; and updated `docs/MODERATE_TUNING_PLAN.md`.
+- **Status.** Verified.
+- **Test.** `tests/unit/test_scripts.py`, `tests/unit/test_v4_side_tests.py`, `tests/unit/test_hardware.py`, `tests/unit/test_corpus_fingerprint_lock.py`, full `pytest -q -m "not gpu"`, `ruff check`, and `ruff format --check`.
