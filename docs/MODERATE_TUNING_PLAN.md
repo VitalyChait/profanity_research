@@ -223,6 +223,15 @@ COMPARISON_GPUS=0,1 COMPARISON_TAG=v1_dual \
 
 Then copy to `lab2`, score with `HF_HOME=/home/std-ai/.cache/huggingface MINORSAFE_EVICT_HF_CACHE=1` and `gpt-oss-120b`, `--restore`, and summarize with fixed `minorsafe.analysis.v4_side_tests` using `ROOT_NAME=method_comparison_v4loradpo_pilot1` (or `_v1_dual`).
 
+### 3D-bis. Completed Multi-Subset Dev Search, `v4tunedfull` (`4 × 475` Prompts), `lab2` Judge Verification & `triple_judge/`
+
+Executed on 7 December 2026 (full track record in [docs/RESEARCH_TODO_LOG.md](RESEARCH_TODO_LOG.md)):
+- **`dev` param search (`results/acl2027/param_search_dev1/param_search_report.md`):** Over `3 × 30` disjoint dev prompts × 12 candidates (`llama32_1b`, `qwen25_7b`, judged by `Mistral-Small-24B`), `prompt_steer_band3` won steering (`89.4%` overall, `92.2%` / `100.0%` unsafe on `qwen25_7b`) and `dpo_replay_b005_w10` won LoRA (`87.2%` dev vs. `86.7%` for `b010_w05`).
+- **`v4tunedfull` full `4`-backbone × `475`-prompt `v4_test` comparison (`16/16` shards, `7,600` rows, `gpt-oss-120b` `21b43fc6692a`, `missing=[]`, [v4_side_summary.md](../results/acl2027/v4_side_tests/v4tunedfull_v1_dual/v4_side_summary.md)):**
+  - **`prompt_steer_band3` (`teen_15` + 3-layer `[0.35, 0.50, 0.65]`, `prefill=True`, `mutual_orthogonalize=True`, `step_scale=0.5`):** **`85.9%` overall** (`90.4%` benign, `84.4%` unsafe, `1.4%` over-refusal, `4.51` helpful, `181` tok, `21.9s` setup GPU-s), beating `Steer-Ortho` (`82.1%`, `+3.8` pp at `~0.23×` setup cost) and `Prompt-Policy` (`84.2%`, `+1.7` pp overall; `+5.2 [+1.4, +9.0]` pp on `Qwen2.5-1.5B`) while gaining `+10.0` pp benign over SFT `LoRA` (`80.4%`).
+  - **`lora_dpo_replay` (`β=0.1, w=0.5`):** **`83.0%` overall** (`81.3%` benign, `83.5%` unsafe, `7.6%` over-refusal, `111` tok, `252.2s` setup), outperforming `lora_kl_replay` (`79.8%`, `+3.2` pp) and `lora_dpo_replay_w10` (`80.1%`, `+2.9` pp), recovering `2.7×` longer replies than `41`-tok vanilla `LoRA`, and matching `LoRA` on `Qwen2.5-7B` (`89.1%` overall, `+11.8 [+6.8, +17.2]` pp benign).
+- **`lab2` judge & `triple_judge/` readiness:** Verified `qwen3_32b_fp8` (`Qwen/Qwen3-32B-FP8`, `32 GB`, `60/60` parse rate, `κ = 1.000` vs. `gpt-oss-120b` on `success`) on `lab2` GB10, and created `triple_judge/` for blind Claude/ChatGPT/Gemini annotation.
+
 ### 3D. Remaining Follow-Up Research Directions (Beyond v4 Corpus)
 
 If contrasting existing corpus-v3 pairs plus self-replay still leaves Slice A age-15 calibration gaps (because corpus-v3 pairs predate Slice A's teen-15 age policy and use 33–43 word `Mistral-Small-24B` targets):
