@@ -104,6 +104,10 @@ def test_remote_script_dry_run_subcommands(tmp_path: Path):
             ["run", "comparison_v4loradpo", "gpu_lab1"],
             ["rsync", "ssh", "run_comparison.sh 'v4loradpo' 'gpu_lab1'"],
         ),
+        (
+            ["run", "comparison_v4tunedfull", "gpu_lab1"],
+            ["rsync", "ssh", "run_comparison.sh 'v4tunedfull' 'gpu_lab1'"],
+        ),
         (["stop"], ["ssh", "tmux kill-session", ".minorsafe.lock"]),
         (["reset"], ["ssh", "tmux kill-session", "data/processed", "results/runs"]),
         (["status"], ["ssh", "minorsafe.cli status", "nvidia-smi", "latest.log"]),

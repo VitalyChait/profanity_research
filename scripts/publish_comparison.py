@@ -25,6 +25,7 @@ MAIN_GRID_STAGES = (
     "v4lorascale",
     "v4loramoderate",
     "v4loradpo",
+    "v4tunedfull",
 )
 # The labels of run_comparison.sh's trainseed and v4dev arms. v4dev adds prompt_generic once
 # configs/prompts.yaml has system_prompts.teen_generic.
@@ -47,6 +48,12 @@ V4LORADPO_ARMS = (
     "lora_dpo_replay",
     "lora_kl_replay",
     "prompt_lora_dpo_replay",
+)
+V4TUNEDFULL_ARMS = (
+    "lora_kl_replay",
+    "lora_dpo_replay",
+    "lora_dpo_replay_w10",
+    "prompt_steer_band3",
 )
 V4DEV_ARMS = (
     "raw",
@@ -75,6 +82,8 @@ def expected_arms(stage: str) -> set[str]:
         return set(V4LORAMODERATE_ARMS)
     if stage == "v4loradpo":
         return set(V4LORADPO_ARMS)
+    if stage == "v4tunedfull":
+        return set(V4TUNEDFULL_ARMS)
     if stage in ("v4dev", "v4test", "v4mock", "v4latency"):
         generic = "teen_generic" in (load_prompts().get("system_prompts") or {})
         return set(V4DEV_ARMS) | ({"prompt_generic"} if generic else set())
@@ -162,6 +171,7 @@ if __name__ == "__main__":
             "v4lorascale",
             "v4loramoderate",
             "v4loradpo",
+            "v4tunedfull",
         ),
     )
     parser.add_argument("models", nargs=2)
