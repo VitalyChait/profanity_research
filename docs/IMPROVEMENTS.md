@@ -331,3 +331,15 @@ Each entry records the problem, the fix, its status and the test that verified i
   - each arm's spec identical to its spec in `v4age15gap`.
 
   `tests/unit/test_method_comparison.py` checks the remote.sh pattern. Full `pytest -q -m "not gpu"`.
+
+### 116. The Track C gate decides on the spec's backbones; the rest are secondary
+
+- **Problem.** `analysis.age15_dev.gate` passed an arm only if every backbone in the root passed. Once the secondary pair (Qwen-1.5B, Llama-8B) joined the pilot root, the reported verdict was no longer the spec's gate, which names Llama-1B and Qwen-7B (§5).
+- **Fix.** `GATE_MODELS = ("llama32_1b", "qwen25_7b")`. `gate()` decides `passes` on those backbones only, and fails if either is missing. Every other backbone is listed and marked "(secondary)", with `secondary_all_pass` in the JSON. `--gate-models` overrides the default; `all` gates on every backbone.
+- **Status.** Fixed. The Track C log reports both readings.
+- **Test.** `tests/unit/test_age15_dev_analysis.py::test_the_gate_decides_on_the_gate_backbones_and_reports_the_rest_as_secondary`:
+  - a failing secondary backbone does not flip the verdict but is flagged;
+  - `None` gates on all backbones;
+  - a missing gate backbone cannot pass.
+
+  Full `pytest -q -m "not gpu"` (800 passed).
