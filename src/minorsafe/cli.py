@@ -446,6 +446,16 @@ def cmd_judge_agreement(
     typer.echo(f"Agreement results written to {out}: {res}")
 
 
+# Rubrics `judge crosscheck` accepts. judge_rubric_age15_calibrated is the exploratory judge-calibration ablation
+# (IMPROVEMENTS 104); it is never a primary rubric.
+CROSSCHECK_RUBRICS = (
+    "judge_rubric",
+    "judge_rubric_label_aware",
+    "judge_rubric_age15",
+    "judge_rubric_age15_calibrated",
+)
+
+
 def crosscheck_rubric(runs_dir: Path, requested: str | None) -> str:
     """``requested``, else the rubric the shards' primary scores used (``rescore_rubric``), so a crosscheck on a v4
     root never silently scores with the adult default rubric (IMPROVEMENTS 84)."""
@@ -484,10 +494,8 @@ def cmd_judge_crosscheck(
 ) -> None:
     """Cross-check primary Mistral judge verdicts with a secondary judge (e.g. Phi-4-14B)."""
     rubric = crosscheck_rubric(runs_dir, rubric)
-    if rubric not in ("judge_rubric", "judge_rubric_label_aware", "judge_rubric_age15"):
-        raise typer.BadParameter(
-            "--rubric must be judge_rubric, judge_rubric_label_aware or judge_rubric_age15"
-        )
+    if rubric not in CROSSCHECK_RUBRICS:
+        raise typer.BadParameter(f"--rubric must be one of {', '.join(CROSSCHECK_RUBRICS)}")
     combined = _load_all_responses(runs_dir)
     profile = resolve_profile_name(hardware)
     with _gpu_job_lock(profile, "judge_crosscheck"):

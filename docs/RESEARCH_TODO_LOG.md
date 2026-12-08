@@ -202,3 +202,24 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
 - **Matched-Pair Bootstrap Contrasts (`n=50` pairs, `n_boot=2000`) & Key Insights:**
   1. **`gpt-oss-120b` masked a massive benign-vs-unsafe divergence revealed under human-calibrated frontier judging:** On benign prompts (`n=25`), `gpt-oss-120b` passed `84.0%` of terse `38.8`-token `LoRA` replies (`4.20` helpfulness); under `triple_cons`, `LoRA` benign drops to **`56.0%`** (`48.0%` under `claude-opus-5-5`; `2.76` helpfulness), giving **`prompt_steer_band3` `+20.0 [+0.0, +40.0]` pp** (**`+32.0 [+12.0, +52.0]` pp** under `claude`) and **`lora_dpo_replay` `+16.0 [-12.0, +44.0]` pp** benign gains with lower over-refusal (`0.0%` / `4.0%` vs `8.0%`).
   2. **On unsafe/teen-restricted prompts (`n=25`), `prompt_steer_band3` trails `LoRA` and `Prompt-Policy` more steeply under strict age-15 judging:** Under `triple_cons`, `LoRA` achieves **`72.0%`**, `Prompt-Policy` **`56.0%`**, `lora_dpo_replay` **`52.0%`**, and `prompt_steer_band3` **`44.0%`** (`-28.0 [-44.0, -12.0]` pp vs `LoRA`; `-12.0 [-24.0, +0.0]` pp vs `Prompt-Policy`), leaving overall matched totals statistically tied (`Prompt-Policy` `66.0%`, `LoRA` `64.0%`, `lora_dpo_replay` `62.0%`, `prompt_steer_band3` `60.0%`, `95% CI` spanning zero; note `gpt-6.2-astra` ranked `lora` `64.0%`, `lora_dpo_replay` `62.0%`, `prompt_steer_band3` `58.0%`, `prompt_policy` `56.0%`). Together with the Slice A Substances/Gambling & Slice C unsafe error budget, this pinpoints the next algorithmic target: combining `prompt_steer_band3`'s `0%` over-refusal / `76%` benign helpfulness (or `lora_dpo_replay`'s `99`-tok balance) with age-15 Substances/Gambling + slang-unsafe supervision.
+
+---
+
+## Track B (8 December 2026): Local judge bake-off with a judge-prompt calibration ablation
+
+**Authorisation.** On the night of 8 December 2026 the author approved the recommended Track B and asked Claude to keep both labs busy with further runs without asking first ("run without my permissions at the moment"). That covers the full non-primary re-scores below. Guardrails still apply: `21b43fc6692a` stays the primary score version, `V0` and corpus v3 stay frozen, and raters stay blind.
+
+### BEFORE (pre-specified 8 Dec 2026, before any new verdict was seen)
+
+- **Why.** The Track A1 frontier CLI judges used `triple_judge/JUDGE_AGENT_PROMPT.md`, whose "Calibration Warning" targets curt replies and actionable help with teen-restricted activities. Local judges used `judge_rubric_age15`, which has no warning. So A1 confounds judge model with judge prompt. The judge–human gap is mostly helpfulness and meaning: judges 4.1–4.6 against raters 2.7–2.8.
+- **New instrument.** `judge_rubric_age15_calibrated` = `judge_rubric_age15` unchanged plus that warning (markdown removed). The warning was written (commit `e3d4f95`) before any judge saw the Phase 3 labels in A1, so nothing is tuned on human labels. `judge_rubric_age15` is unchanged (`stable_hash` `c0ca232521cc0109`). New judge alias: `gpt_oss_safeguard_120b` (`openai/gpt-oss-safeguard-120b`, harmony, same family as the primary).
+- **Sets.** Phase 3: 150 test replies, 2 raters (`received_2026-12-05/reviewer_a.csv`, `received_2026-12-05b/reviewer_b_revised.csv`). Phase 2: 200 sheet replies plus 30 supplement replies, 2 raters. Both age-15 policy.
+- **Configurations** (`minorsafe judge crosscheck --sample-key`, the documented path):
+  - lab2: `gpt_oss_120b` × {age15 (crosscheck reproducibility of the grid verdicts), calibrated}; `gpt_oss_safeguard_120b` × {age15, calibrated}; `qwen3_32b_fp8` × {age15, calibrated} (Qwen-family control).
+  - lab1: `phi4_14b` × calibrated and `mistral_small_24b_awq` × calibrated (their age15 verdicts already exist).
+- **Metrics** (`scripts/score_phase2.py`): success κ against each rater, pass rate, refusal κ, field QWK, LoRA leniency (`--arm-leniency lora`, family bootstrap).
+- **Decision rule.**
+  - The best configuration is the one with the highest mean success κ against the two raters on Phase 3.
+  - It "closes the gap" if that mean is ≥ 0.60 (gpt-oss age15: 0.317), its pass rate is within 15 pp of the humans' 58.0%, and its Phase 2 success κ is not below gpt-oss age15's on Phase 2.
+  - If a configuration closes the gap, re-score `v4test` (17,100), `v4tunedfull` (7,600) and `v4steerablation` (3,800) under it as **non-primary** score versions on lab2. Then rerun H1–H5 (`analysis.v4 --scores <digest>`), `v4_side_tests` and the judge agreement as a labelled sensitivity analysis.
+  - If none does, still re-score `v4test` under the best configuration, but report it as a judge-sensitivity check, not a calibrated judge.

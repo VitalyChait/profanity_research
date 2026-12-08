@@ -35,6 +35,15 @@ Keep this block current. The dated entries below it record each session, newest 
     - Security hygiene: confirm whether the old rotated `HF_TOKEN` has been revoked/replaced.
   - **Author checklist (pre-submission):** finalize OpenReview profile/conflicts and ARR reviewing duty, confirm Responsible NLP checklist (`report/acl2027/RESPONSIBLE_NLP_V4.md`), package final anonymised split-license artifact bundle once ready, and review final `main_v4.pdf`.
 
+## 8 December 2026, Track B: local judge bake-off with a judge-prompt calibration ablation (in progress)
+
+- **Author (night of 8 Dec):** go ahead with the recommended Track B and keep the labs busy with further runs without asking first.
+- **Design** (pre-specified in [docs/RESEARCH_TODO_LOG.md](RESEARCH_TODO_LOG.md), Track B BEFORE):
+  - The new rubric `judge_rubric_age15_calibrated` is the age-15 rubric plus the frontier prompt's calibration warning. It separates judge model from judge prompt in the Track A1 comparison.
+  - The new judge `gpt_oss_safeguard_120b` is registered.
+  - Configurations: gpt-oss-120b, gpt-oss-safeguard-120b and Qwen3-32B on lab2; Phi-4 and Mistral-Small on lab1. Each scores the Phase 3 (150) and Phase 2 (230) human-rated replies.
+  - If a configuration reaches mean success κ ≥ 0.60 on Phase 3, the confirmatory, tuned and ablation grids are re-scored under it as non-primary score versions (IMPROVEMENTS 104).
+
 ## 7 December 2026 (evening), Full 4-backbone `v4tunedfull`, multi-layer steering upgrades, `dev` param search, `qwen3_32b_fp8` verification, and `triple_judge/`
 
 - **Steering mechanism upgrades (`src/minorsafe/methods/steering/{extract,hooks,method}.py`):**

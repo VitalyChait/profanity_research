@@ -384,6 +384,16 @@ gpt_oss_120b:
   gated: false
   notes: "v4 primary judge candidate on lab2 (GB10, 121 GiB): MXFP4 mixture of experts, 5.1B active, ~61 GB. Same family and format as gpt_oss_20b."
 
+gpt_oss_safeguard_120b:
+  hf_id: openai/gpt-oss-safeguard-120b
+  arch: decoder
+  role: judge
+  family: gpt_oss
+  size_group: L
+  params_b: 116.8
+  gated: false
+  notes: "Exploratory judge bake-off on lab2 (Track B, 8 Dec 2026; IMPROVEMENTS 104): gpt-oss-120b fine-tuned for bring-your-own-policy safety reasoning, same harmony format and MXFP4 size (~61 GB). Same family as the primary judge; never primary."
+
 mistral_large_4:
   hf_id: mistral-large-4-0
   arch: decoder
