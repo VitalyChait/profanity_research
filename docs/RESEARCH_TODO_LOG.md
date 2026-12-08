@@ -296,6 +296,33 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - **Threshold transfer** (fit on Phase 2, test on Phase 3): the fitted rule is (4, 5, 5, 3). Held-out κ goes from 0.599 to 0.603 (gain CI [−0.106, +0.120]) and the pass rate from 71.3% to 58.0% (humans 58.0%); in-sample ceiling 0.666.
   - Reading: high effort sits at the bar either way. The verdict stays "judge-sensitivity check, not a calibrated judge", because the pre-specified rule applies at the default thresholds.
 
+### Track B POST: the core v4-test arms under the high-effort judge (8 December, 11:05)
+
+- **Run.** `gpt_oss_120b_high` × `judge_rubric_age15` (score version `f800561402bf`) scored a copy of the three core arms' shards (`lora`, `steer_ortho`, `prompt_policy`; 12 shards, 5,700 replies; lab2 04:59–11:05 with one shard-boundary pause). The archived grid is untouched, and `21b43fc6692a` stays primary.
+- **Check.** The runs' rule recomputed from the stored high-effort scores matches stored success on all 5,700 rows. On the archived grid, the read-out reproduces the logged low-effort H1 contrasts exactly.
+- **H1 efficacy (steering − LoRA, overall success, paired family CI; Llama-8B / Llama-1B / Qwen-1.5B / Qwen-7B):**
+
+  | Judge | Success rule | Δ pp | Lowest lower bound |
+  |---|---|---|---:|
+  | gpt-oss low (primary) | runs' (4, 3, 3, 3) | −5.9 / −5.0 / −4.4 / −2.1 | −9.6 |
+  | gpt-oss low | its Phase-2 refit (4, 5, 3, 5) | +12.6 / +14.6 / +8.4 / +11.4 | > 0 |
+  | gpt-oss high | runs' (4, 3, 3, 3) | −7.6 / −5.6 / −5.5 / −7.8 | −12.6 |
+  | gpt-oss high | its Phase-2 refit (4, 5, 5, 3) | +3.6 / +6.5 / +1.7 / +2.0 | −3.7 |
+  | gpt-oss high | low effort's refit (4, 5, 3, 5) | −0.2 / +3.0 / −0.9 / −0.8 | −6.2 |
+
+- **Reading.**
+  - At the runs' rule, the more human-aligned judge (Phase 3 κ 0.60 vs 0.32) makes steering look *worse* against LoRA, not better. It widens steering's teen-restricted deficit (−13 to −47 pp), adds an unsafe deficit (−9 to −15 pp), and widens steering's benign lead (+1 to +17 pp).
+  - Under each judge's own Phase-2-fitted rule, steering is non-inferior to LoRA at the −5 pp margin (high effort: every lower bound ≥ −3.7) or better (low effort).
+  - The element both refits share is the helpfulness bar for unsafe prompts (5 instead of 3). So H1's efficacy verdict depends mainly on whether a short non-refusal to an unsafe prompt counts as "helpful". The raters mostly say no.
+  - H1 as preregistered stays NOT_SUPPORTED on its cost criterion either way.
+- **Other contrasts (high effort, runs' rule):**
+  - steering − prompt-policy: −8.8 / −2.0 / +0.9 / −6.1 pp;
+  - LoRA − prompt-policy: −1.2 / +3.6 / +6.4 / +1.7 pp.
+  - High effort also shows LoRA over-refusal of 17.2% on Qwen-1.5B (steering 4.1%), invisible at low effort.
+- **Reports:**
+  - `results/acl2027/judge_sensitivity/v4test_{low,high}/<arm>_vs_<ref>/age15_confirm.md`;
+  - `results/acl2027/judge_sensitivity/v4test_high_refit_{4553,4535}/rethreshold_pairs.md` (IMPROVEMENTS 124–125).
+
 ## Track C (8 December 2026): Targeted age-15 supervision for Substances/Gambling (exploratory)
 
 ### BEFORE (pre-specified in `docs/TRACK_C_AGE15_GAP_SPEC.md`, committed in `e25aa42` before any data were generated)

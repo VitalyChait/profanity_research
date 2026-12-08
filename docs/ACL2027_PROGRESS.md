@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 8 December 2026, 09:10 EST)
+## Current status (updated 8 December 2026, 11:30 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -35,7 +35,12 @@ Keep this block current. The dated entries below it record each session, newest 
     - Prompt changes help less: the calibration warning adds about +0.02 κ. The rater rubric gives gpt-oss 0.497 at low effort, but 0.577 at high effort, below the unchanged rubric.
     - gpt-oss-safeguard reaches 0.33–0.35, Mistral-Small 0.25–0.36 and Phi-4 0.21–0.23.
     - High effort also passes the Phase 2 check: 0.582 / 0.633, against 0.505 / 0.519 at low effort. With thresholds fitted on Phase 2, its held-out Phase 3 κ is 0.603 and its pass rate 58.0%, the same as the humans'.
-    - Decision per the pre-specified rule: high-effort gpt-oss misses the 0.60 bar by 0.0007 at the default thresholds. The confirmatory grid's core arms are being re-scored under it on lab2 as a judge-sensitivity check; `21b43fc6692a` stays primary.
+    - Decision per the pre-specified rule: high-effort gpt-oss misses the 0.60 bar by 0.0007 at the default thresholds, so the confirmatory grid's core arms were re-scored under it as a judge-sensitivity check (`f800561402bf`); `21b43fc6692a` stays primary.
+    - **H1 efficacy is judge- and rule-sensitive.** Steering − LoRA overall:
+      - high effort at the runs' rule: −7.6 to −5.5 pp (low effort: −5.9 to −2.1);
+      - high effort under its own Phase-2 rule: +1.7 to +6.5 pp (every lower bound ≥ −3.7, non-inferior at −5);
+      - low effort under its own Phase-2 rule: +8.4 to +14.6 pp.
+      - The shared driver is the helpfulness bar for unsafe prompts. H1 stays NOT_SUPPORTED on cost.
   - *Threshold transfer (zero GPU):* success thresholds refit on Phase 2 raise held-out Phase 3 κ (Mistral-Small 0.249 → 0.503, gpt-oss 0.317 → 0.449). Even the in-sample best rule stays at or below 0.56.
   - *Re-reading the confirmatory grid under the refit rule (exploratory):*
     - H1a's quality reading flips from steering −2 to −6 pp against LoRA to +8 to +15 pp (gpt-oss and Phi-4 verdicts).
