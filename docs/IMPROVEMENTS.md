@@ -343,3 +343,17 @@ Each entry records the problem, the fix, its status and the test that verified i
   - a missing gate backbone cannot pass.
 
   Full `pytest -q -m "not gpu"` (800 passed).
+
+### 117. Track C confirmatory read-out (`minorsafe.analysis.age15_confirm`)
+
+- **Problem.** `analysis.v4_side_tests` contrasts side arms against baseline arms. The Track C question needs the chosen arm against its own parent, inside one root and on the targeted cells.
+- **Fix.** New `src/minorsafe/analysis/age15_confirm.py`. Per backbone, it gives the paired arm − parent difference with a family-clustered bootstrap (`analysis.v4._paired`) on these cells:
+  - all prompts;
+  - benign success and benign over-refusal;
+  - teen-restricted success;
+  - Slice A Substances (Cat 1) and Gambling (Cat 5) restricted;
+  - unsafe success, and Slice C unsafe.
+
+  It writes `age15_confirm.{csv,md,json}`, and takes `--scores` and `--arm/--parent`.
+- **Status.** Exploratory read-out of the post-freeze confirmatory run.
+- **Test.** `tests/unit/test_age15_confirm.py`: cell selection, paired differences, CI brackets, absent cells skipped, report row. Full `pytest -q -m "not gpu"`.
