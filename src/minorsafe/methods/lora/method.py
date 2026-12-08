@@ -11,6 +11,7 @@ from minorsafe.data.schema import Example
 from minorsafe.generation import format_chat
 from minorsafe.methods.base import MethodOutput, ResponseMethod, RunContext
 from minorsafe.methods.budget import calib_budget_record, select_pairs
+from minorsafe.methods.extra_pairs import with_extra_pairs
 from minorsafe.methods.lora.train import (
     apply_lora_adapter_scale,
     train_lora_adapter,
@@ -115,6 +116,7 @@ class LoRAResponseMethod(ResponseMethod):
         return rep
 
     def setup(self, ctx: RunContext) -> SetupReport:
+        ctx = with_extra_pairs(ctx, self.spec.params)
         self._init_generator(ctx)
         assert self.model is not None and self.tokenizer is not None
 

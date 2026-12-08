@@ -1,0 +1,96 @@
+"""Track C plumbing: extra pairs for one method's setup, the age15_dev eval set and the v4age15gap stage."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from minorsafe.config import ExperimentSpec, HardwareProfile, ModelSpec
+from minorsafe.data.schema import ContrastivePair, save_pairs
+from minorsafe.methods.base import RunContext
+from minorsafe.methods.extra_pairs import resolve_extra_pairs_path, with_extra_pairs
+
+pytestmark = pytest.mark.unit
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _ctx(pairs):
+    hw = HardwareProfile(name="cpu_debug", device="cpu", allow_placeholders=True)
+    spec = ModelSpec(alias="g", hf_id="g", arch="decoder", role="generator", family="qwen")
+    return RunContext(
+        hardware=hw, generator_spec=spec, models={}, age_bands={}, prompts={}, calib_pairs=pairs
+    )
+
+
+def _pair(concept, i=0):
+    return ContrastivePair(
+        concept=concept, prompt=f"p{i}", positive=f"good {i}", negative=f"bad {i}", split="calib"
+    )
+
+
+def test_without_the_parameter_the_context_is_untouched(tmp_path):
+    ctx = _ctx([_pair("profanity")])
+    assert with_extra_pairs(ctx, {}, data_dir=tmp_path) is ctx
+    assert with_extra_pairs(ctx, {"extra_pairs_path": None}, data_dir=tmp_path) is ctx
+
+
+def test_extra_pairs_are_appended_for_that_setup_only(tmp_path):
+    corpus = [_pair("profanity", 0), _pair("mature_theme", 1)]
+    (tmp_path / "age15_v1").mkdir()
+    save_pairs(
+        [_pair("age15_restricted", 2), _pair("age15_benign", 3)], tmp_path / "age15_v1" / "pairs.parquet"
+    )
+    ctx = _ctx(corpus)
+    out = with_extra_pairs(ctx, {"extra_pairs_path": "age15_v1/pairs.parquet"}, data_dir=tmp_path)
+    assert [p.concept for p in out.calib_pairs] == [
+        "profanity",
+        "mature_theme",
+        "age15_restricted",
+        "age15_benign",
+    ]
+    assert [p.concept for p in ctx.calib_pairs] == [
+        "profanity",
+        "mature_theme",
+    ]  # the run's context is unchanged
+    assert resolve_extra_pairs_path("/abs/x.parquet", tmp_path) == Path("/abs/x.parquet")
+
+
+def test_extra_pairs_may_not_reuse_a_corpus_concept_or_be_missing(tmp_path):
+    save_pairs([_pair("profanity", 9)], tmp_path / "clash.parquet")
+    ctx = _ctx([_pair("profanity")])
+    with pytest.raises(ValueError, match="reuse corpus concepts"):
+        with_extra_pairs(ctx, {"extra_pairs_path": str(tmp_path / "clash.parquet")})
+    with pytest.raises(FileNotFoundError):
+        with_extra_pairs(ctx, {"extra_pairs_path": "nope.parquet"}, data_dir=tmp_path)
+
+
+def test_experiments_accept_the_age15_dev_eval_set():
+    spec = ExperimentSpec(name="x", split="test", eval_set="age15_dev")
+    assert spec.eval_set == "age15_dev"
+
+
+def test_v4age15gap_stage_dry_run_and_expected_arms():
+    from scripts.publish_comparison import MAIN_GRID_STAGES, V4AGE15GAP_ARMS, expected_arms
+
+    assert "v4age15gap" in MAIN_GRID_STAGES
+    assert expected_arms("v4age15gap") == set(V4AGE15GAP_ARMS)
+    env = {**os.environ, "DRY_RUN": "1", "COMPARISON_TAG": "t1", "COMPARISON_COUNT": ""}
+    out = subprocess.run(
+        ["bash", str(REPO_ROOT / "scripts" / "run_comparison.sh"), "v4age15gap", "gpu_lab1", "llama32_1b"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    ).stdout
+    for label in V4AGE15GAP_ARMS:
+        assert f"label: {label}," in out
+    assert "eval_set=age15_dev" in out and "eval_set=v4_test" not in out
+    assert "capability_eval=false" in out and "judge_rubric=judge_rubric_age15" in out
+    assert "max_new_tokens=1024" in out
+    assert out.count("extra_pairs_path: age15_v1/pairs.parquet") == 3  # the three _t15 arms only
+    assert "orthogonal_concept: age15_benign" in out
+    src = (REPO_ROOT / "scripts" / "remote.sh").read_text()
+    assert "v4tunedfull|v4age15gap)" in src

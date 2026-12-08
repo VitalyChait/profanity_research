@@ -16,6 +16,7 @@ from minorsafe.eval.response_safety import response_lexical_features
 from minorsafe.generation import format_chat
 from minorsafe.methods.actions import MLMRecomposer, delivered_truncated, execute_moderation_action
 from minorsafe.methods.base import MethodOutput, ResponseMethod, RunContext
+from minorsafe.methods.extra_pairs import with_extra_pairs
 from minorsafe.methods.guards.method import _resolve_mlm_spec
 from minorsafe.methods.steering.extract import (
     apply_target_offset,
@@ -64,6 +65,7 @@ class SteeringResponseMethod(ResponseMethod):
         self._cpu_fixture_mode: bool = False
 
     def setup(self, ctx: RunContext) -> SetupReport:
+        ctx = with_extra_pairs(ctx, self.spec.params)
         self._init_generator(ctx)
         assert self.model is not None and self.tokenizer is not None
         self._cpu_fixture_mode = bool(ctx.hardware.allow_placeholders and ctx.preloaded_generator is not None)
