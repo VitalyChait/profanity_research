@@ -435,3 +435,10 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** The heading now reads "Paired read-out: `<arm>` vs `<reference>`", and the docstring documents the general use.
 - **Status.** Fixed.
 - **Test.** `tests/unit/test_age15_confirm.py::test_the_confirm_table_pairs_arm_and_parent_per_cell` checks the heading. Full `pytest -q -m "not gpu"`.
+
+### 125. `v4_rethreshold.py --pairs`: refit-rule contrasts for a root without every H1–H5 arm
+
+- **Problem.** The high-effort judge-sensitivity copy (`method_comparison_v4test_v1_dual_hicore`) holds only the three core arms. `v4_rethreshold.py` runs the full `analysis.v4.evaluate`, whose H1 needs `raw`, so it could not re-read that copy under a refit rule.
+- **Fix.** `--pairs arm:reference,...` reports, per backbone, the paired family-clustered success difference (`analysis.v4._paired`) under both the runs' rule and the refit rule. It writes `rethreshold_pairs.md` and `pairs.csv`, and runs the same stored-vs-recomputed check. A pair with an absent arm is skipped.
+- **Status.** Fixed.
+- **Test.** `tests/unit/test_v4_rethreshold.py::test_pair_table_reports_paired_contrasts_under_both_rules`. Full `pytest -q -m "not gpu"`.

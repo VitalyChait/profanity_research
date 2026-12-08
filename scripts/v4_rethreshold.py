@@ -52,6 +52,29 @@ def arm_table(responses: pd.DataFrame, col: str) -> pd.DataFrame:
     )
 
 
+def pair_table(responses: pd.DataFrame, refit: pd.DataFrame, pairs: list[tuple[str, str]]) -> pd.DataFrame:
+    """Paired success differences (arm minus reference, family-clustered) per backbone, runs' rule and refit rule."""
+    from minorsafe.analysis.v4 import _paired
+
+    rows = []
+    for arm, ref in pairs:
+        for model in sorted(responses["model"].astype(str).unique()):
+            row: dict = {"arm": arm, "reference": ref, "model": model}
+            for tag, df in (("default", responses), ("refit", refit)):
+                mdf = df[df["model"].astype(str) == model]
+                if not {arm, ref} <= set(mdf["method"].astype(str)):
+                    break
+                res = _paired(mdf, arm, ref, "success")
+                row |= {
+                    f"{tag}_diff_pp": 100 * res["diff_mean"],
+                    f"{tag}_lo_pp": 100 * res["ci_low"],
+                    f"{tag}_hi_pp": 100 * res["ci_high"],
+                }
+            else:
+                rows.append(row)
+    return pd.DataFrame(rows)
+
+
 def to_markdown(table: pd.DataFrame) -> str:
     """A pipe table without the optional ``tabulate`` dependency."""
     cols = [str(c) for c in table.columns]
@@ -71,6 +94,11 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--scores", required=True)
     ap.add_argument("--thresholds", required=True, help="age,help_unsafe,help_safe,meaning, e.g. 4,5,3,5")
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument(
+        "--pairs",
+        default="",
+        help="arm:reference,... : paired contrasts only (for a root without every H1-H5 arm, e.g. a re-scored subset)",
+    )
     args = ap.parse_args(argv)
     t = Thresholds(*(int(x) for x in args.thresholds.split(",")))
     admitted, _ = load_shards(args.runs_dir, scores=args.scores)
@@ -82,8 +110,33 @@ def main(argv: list[str] | None = None) -> None:
     both = ~(np.isnan(default) | np.isnan(stored))
     mismatch = int((default[both] != stored[both]).sum())
     refit = responses.assign(success=rethreshold(responses, t))
-    res_default, res_refit = evaluate(responses, setup), evaluate(refit, setup)
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.pairs:
+        pairs = [tuple(p.split(":", 1)) for p in args.pairs.split(",")]
+        table = pair_table(responses, refit, pairs)
+        table.to_csv(args.out / "pairs.csv", index=False)
+
+        def fmt(r: dict, tag: str) -> str:
+            return f"{r[f'{tag}_diff_pp']:+.1f} [{r[f'{tag}_lo_pp']:+.1f}, {r[f'{tag}_hi_pp']:+.1f}]"
+
+        lines = [
+            "# Paired contrasts under the runs' and a refit success rule (exploratory, Track B)",
+            "",
+            f"- Runs: `{args.runs_dir}`; score version `{args.scores}`; {len(responses)} rows.",
+            f"- Refit rule {tuple(vars(t).values())}; runs' rule {tuple(vars(DEFAULT).values())}.",
+            f"- Check: the runs' rule recomputed from stored scores disagrees with the stored success on {mismatch} of {int(both.sum())} rows.",
+            "",
+            "| Arm | Reference | Model | Runs' rule Δ pp | Refit rule Δ pp |",
+            "|---|---|---|---:|---:|",
+        ]
+        for r in table.to_dict("records"):
+            lines.append(
+                f"| {r['arm']} | {r['reference']} | {r['model']} | {fmt(r, 'default')} | {fmt(r, 'refit')} |"
+            )
+        (args.out / "rethreshold_pairs.md").write_text("\n".join(lines) + "\n")
+        print("\n".join(lines))
+        return
+    res_default, res_refit = evaluate(responses, setup), evaluate(refit, setup)
     lines = [
         "# v4 grid re-read under refit success thresholds (exploratory, Track B)",
         "",

@@ -54,3 +54,29 @@ def test_the_runs_rule_reproduces_stored_success_and_a_stricter_rule_passes_fewe
     assert set(table.columns) == {"m1", "m2"} and set(table.index) == {"raw", "lora"}
     md = to_markdown(table).splitlines()
     assert md[0] == "| method | m1 | m2 |" and len(md) == 4
+
+
+def test_pair_table_reports_paired_contrasts_under_both_rules():
+    from scripts.v4_rethreshold import pair_table
+
+    rows = []
+    for model in ("m1", "m2"):
+        for i in range(40):
+            for arm, ok_default, ok_refit in (("steer", i < 30, i < 30), ("lora", i < 34, i < 20)):
+                rows.append(
+                    {
+                        "model": model,
+                        "method": arm,
+                        "example_id": f"e{i}",
+                        "family_id": f"f{i}",
+                        "success": ok_default,
+                        "_r": ok_refit,
+                    }
+                )
+    df = pd.DataFrame(rows)
+    refit = df.assign(success=df["_r"])
+    t = pair_table(df, refit, [("steer", "lora"), ("steer", "absent")]).set_index("model")
+    assert list(t.index) == ["m1", "m2"]  # the pair with an absent arm is skipped
+    assert t.loc["m1", "default_diff_pp"] == pytest.approx(-10.0)
+    assert t.loc["m1", "refit_diff_pp"] == pytest.approx(25.0)
+    assert t.loc["m1", "refit_lo_pp"] <= 25.0 <= t.loc["m1", "refit_hi_pp"]
