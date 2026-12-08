@@ -371,3 +371,11 @@ Each entry records the problem, the fix, its status and the test that verified i
   It also gives mean output tokens. It writes `age15_confirm_benign_components.csv` and a second table in `age15_confirm.md`.
 - **Status.** Fixed. The diagnosis it gives is in the Track C log (soft deflection: helpful/meaning < 3 without refusals).
 - **Test.** `tests/unit/test_age15_confirm.py::test_benign_components_split_a_soft_deflection_from_refusals`. Full `pytest -q -m "not gpu"`.
+
+### 119. Stage `v4age15alt`: the alternative Track C arm on the v4 test set (post-hoc)
+
+- **Problem.** On the v4 test set, the confirmed arm (`prompt_steer_band3_t15`) cost the two smallest backbones 9 to 12 pp of benign success through soft deflection. The alternative arm, `_t15o`, was the only arm to pass the dev gate on all four backbones, and nothing could run it on the v4 test set.
+- **Fix.** New stage `v4age15alt` in `scripts/run_comparison.sh`: `prompt_steer_band3` and `_t15o`, with the v4age15gap params unchanged, `eval_set=v4_test` and `capability_eval=false`. It is added to `publish_comparison.py` (`V4AGE15ALT_ARMS`, `MAIN_GRID_STAGES`) and to the `remote.sh` stage pattern.
+  - It is labelled post-hoc: chosen after the confirmatory read-out, so it is exploratory evidence, not a second confirmatory test.
+- **Status.** Added; it runs on lab1 after the seed-1 replication.
+- **Test.** `tests/unit/test_extra_pairs.py::test_v4age15alt_runs_the_alternative_arm_unchanged_and_its_parent_on_the_v4_test_set`: arms, the `eval_set`, and each arm's params identical to `v4age15gap`. The stage-pattern tests are updated. Full `pytest -q -m "not gpu"`.

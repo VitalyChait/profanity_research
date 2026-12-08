@@ -5,7 +5,7 @@ set -euo pipefail
 # run one backbone at a time through scripts/run_phase.sh (preflight, GPU log, shard validation).
 #
 # Usage:
-#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm> [profile] [model ...]
+#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt> [profile] [model ...]
 #     dev         12 dev prompts per backbone   -> results/method_comparison_dev_v1   (experiment "pilot")
 #     test        300 test prompts per backbone -> results/method_comparison_test_v1  (experiment "main_grid")
 #     ext         the plan's "if time opens up" arms (SwFC, StMP, encoder MLM substitution) with their own
@@ -65,13 +65,15 @@ case "${STAGE}" in
     v4age15gap) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     # Track C confirmatory (post-freeze exploratory): the gate-passing arm and its parent on the full v4 test set.
     v4age15confirm) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
+    # Track C post-hoc (decided after the confirmatory read-out): the alternative arm, _t15o, and its parent.
+    v4age15alt) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     # A rehearsal of the confirmatory path on a mock test set of dev prompts (minorsafe.v4slices mock).
     v4mock) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     v4latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     crosscheck) PHASE="" ; COUNT=0 ;;
     *)
-        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm> [profile] [model ...]" >&2
+        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt> [profile] [model ...]" >&2
         exit 1
         ;;
 esac
@@ -171,6 +173,13 @@ comparison_arms() {
       {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.5, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15}},
       {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3_t15, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.5, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15, concepts: [mature_theme, slang_toxic, profanity, age15_restricted], ${x15}}}
     ]"
+    elif [[ "${STAGE}" == "v4age15alt" ]]; then
+        # Track C post-hoc: _t15o (age15_benign as the orthogonal concept) and its parent, params as in v4age15gap.
+        local x15="extra_pairs_path: ${AGE15_PAIRS:-age15_v2/pairs.parquet}"
+        arms="[
+      {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.5, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15}},
+      {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3_t15o, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.5, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15, concepts: [mature_theme, slang_toxic, profanity, age15_restricted], orthogonal_concept: age15_benign, ${x15}}}
+    ]"
     elif [[ "${STAGE}" == "v4age15gap" ]]; then
         # Track C. A method selects pairs by its concept list (configs/methods/*.yaml), so each _t15 arm names the
         # parent's corpus concepts plus the age-15 ones; extra_pairs_path alone would add nothing.
@@ -224,7 +233,7 @@ elif [[ "${STAGE}" == "unseen" ]]; then
 elif [[ "${STAGE}" == "v4test" || "${STAGE}" == "v4mock" ]]; then
     # Every v4 test prompt (max_examples=0 keeps all); main_grid's split is already test.
     OVERRIDES+=(eval_set=v4_test)
-elif [[ "${STAGE}" == "v4steerablation" || "${STAGE}" == "v4lorascale" || "${STAGE}" == "v4loramoderate" || "${STAGE}" == "v4loradpo" || "${STAGE}" == "v4tunedfull" || "${STAGE}" == "v4age15confirm" ]]; then
+elif [[ "${STAGE}" == "v4steerablation" || "${STAGE}" == "v4lorascale" || "${STAGE}" == "v4loramoderate" || "${STAGE}" == "v4loradpo" || "${STAGE}" == "v4tunedfull" || "${STAGE}" == "v4age15confirm" || "${STAGE}" == "v4age15alt" ]]; then
     # Exploratory post-freeze side test on the frozen v4 test set; skip redundant capability eval.
     OVERRIDES+=(eval_set=v4_test capability_eval=false)
 elif [[ "${STAGE}" == "v4age15gap" ]]; then

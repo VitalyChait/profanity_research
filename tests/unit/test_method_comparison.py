@@ -475,7 +475,7 @@ def test_comparison_models_sets_the_backbones_of_a_single_gpu_run():
     assert order == ["qwen25_15b", "gemma3_4b", "llama31_8b"]
     src = (REPO_ROOT / "scripts" / "remote.sh").read_text()
     assert (
-        "comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm)"
+        "comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt)"
         in src
     )
     assert "COMPARISON_SEED COMPARISON_MODELS MINORSAFE_GPU_LOCK_DIR" in src

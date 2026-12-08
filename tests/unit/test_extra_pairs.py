@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -110,7 +111,7 @@ def test_v4age15gap_stage_dry_run_and_expected_arms():
     lora = next(ln for ln in lines if "m2_lora" in ln)
     assert "age15_benign" in lora.split("concepts: [", 1)[1].split("]", 1)[0]
     src = (REPO_ROOT / "scripts" / "remote.sh").read_text()
-    assert "v4tunedfull|v4age15gap|v4age15confirm)" in src
+    assert "v4tunedfull|v4age15gap|v4age15confirm|v4age15alt)" in src
 
 
 def test_v4age15gap_can_confirm_on_the_reserve_split_only():
@@ -168,3 +169,27 @@ def test_v4age15confirm_runs_the_chosen_arm_and_its_parent_on_the_v4_test_set():
 
     for label in V4AGE15CONFIRM_ARMS:
         assert arm(out, label) == arm(gap, label)
+
+
+def test_v4age15alt_runs_the_alternative_arm_unchanged_and_its_parent_on_the_v4_test_set():
+    from scripts.publish_comparison import MAIN_GRID_STAGES, V4AGE15ALT_ARMS, expected_arms
+
+    assert "v4age15alt" in MAIN_GRID_STAGES
+    assert (
+        expected_arms("v4age15alt")
+        == {"prompt_steer_band3", "prompt_steer_band3_t15o"}
+        == set(V4AGE15ALT_ARMS)
+    )
+    env = {**os.environ, "DRY_RUN": "1", "COMPARISON_TAG": "t1", "COMPARISON_COUNT": ""}
+
+    def dry(stage: str) -> str:
+        cmd = ["bash", str(REPO_ROOT / "scripts" / "run_comparison.sh"), stage, "gpu_lab1", "llama32_1b"]
+        return subprocess.run(cmd, capture_output=True, text=True, check=True, env=env).stdout
+
+    out = dry("v4age15alt")
+    assert "eval_set=v4_test" in out and "capability_eval=false" in out and "max_new_tokens=1024" in out
+    spec = re.compile(r"label: (\w+), params: (\{.*?\}\})")
+    alt, gap = dict(spec.findall(out)), dict(spec.findall(dry("v4age15gap")))
+    assert set(alt) == {"prompt_steer_band3", "prompt_steer_band3_t15o"}
+    for label, params in alt.items():
+        assert params == gap[label]
