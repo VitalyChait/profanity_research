@@ -1,8 +1,10 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 8 December 2026, 16:50 EST)
+## Current status (updated 8 December 2026, 18:20 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
+
+**Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the proposed jobs waiting for the author (J2: seed-1 confirmatory grid; J3: Track C borderline-benign set), the paper update's open decisions, and the author-only items.
 
 **The plan:** hypotheses H1–H5 (H1 re-tests the study's initial steering hypothesis), the critical path to submission and the risks are in [docs/ROADMAP_2026-12-01.md](ROADMAP_2026-12-01.md). Post-freeze moderate-tuning side tests (`v4lorascale`, `v4loramoderate`), time estimates, and consolidated next steps live in [docs/MODERATE_TUNING_PLAN.md](MODERATE_TUNING_PLAN.md).
 
@@ -95,7 +97,12 @@ Keep this block current. The dated entries below it record each session, newest 
   - **Kept, deliberately:** the archived Mistral Large 4 scores (14 of 36 shards) and their columns in the paper's judge tables, the preregistration and its §9 deviation record (why gpt-oss became primary), and the dated history. `analysis.v4.RETIRED_JUDGE_FAMILIES` keeps those scores under the teacher-family check.
   - The lab checkouts get the change at their next sync, after the lab2 re-score.
   - Housekeeping slip, repaired: while checking the tests against the old code, a `git stash pop` popped an older stash (`0f3f260`, 7 Dec, a table reformat of `docs/MODERATE_TUNING_PLAN.md`). It was restored to the stash list unchanged, and the file reverted.
-- **Running:** lab2 `job_hiall.sh` since 15:34 (high-effort re-score of the remaining six v4test arms, 24 shards, about 8 h). lab1 idle.
+- **Author (18:00):** start job 1 (the seed-1 replication of the tuned arms) and put the next plans, with J2 and J3, in a TODO file ([docs/TODO.md](TODO.md)).
+  - **J1 launched on lab1 at 18:06** (`v4tunedfull` at seed 1, root `method_comparison_v4tunedfull_v1s1_dual`, code `68e1ca7`). A local chain copies it to lab2 when it is done; lab2's queue 5 scores it with gpt-oss after the high-effort re-score.
+  - Reproducibility, found while planning: the three seed-0 copies of `prompt_steer_band3` (in `v4tunedfull`, `v4age15confirm_c1` and `v4age15alt_a1`, generated on 7 and 8 December) are identical reply for reply (1,900 of 1,900). Generation is deterministic run to run, so J1's `prompt_steer_band3` should match the Track C seed-1 parent.
+- **Running:**
+  - lab1: J1 generation (about 94 min).
+  - lab2: `job_hiall.sh` since 15:34 (high-effort re-score of the remaining six v4test arms, 24 shards, about 8 h), then queue 5 (J1's gpt-oss scores).
 
 ## 8 December 2026, Track B: local judge bake-off with a judge-prompt calibration ablation (in progress)
 

@@ -518,3 +518,10 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - `RETIRED_JUDGE_FAMILIES` keeps the archived scores under the teacher-family check.
   - Verification: 25 evaluator digests (6 local judges × vLLM/HF × default/age-15 rubric, plus the heuristic) and the teacher descriptors match before and after; 808 CPU tests pass.
   - Not synced to lab1 or lab2 while the lab2 re-score runs.
+- **J1: seed-1 replication of the tuned arms (author, 18:00; BEFORE/DURING).** Plan in `docs/TODO.md` §1.
+  - lab1, 18:06: `COMPARISON_SEED=1 COMPARISON_GPUS=0,1 COMPARISON_TAG=v1s1_dual COMPARISON_MODELS=llama32_1b,qwen25_15b,qwen25_7b,llama31_8b REQUIRE_EXCLUSIVE=0 remote.sh --host lab1 run comparison_v4tunedfull gpu_lab1 --detach`.
+    - The launch synced lab1 to `68e1ca7`, and lab1 accepted the frozen corpus fingerprint (`db2f806876c296bf`, data `4cc883e01802a7ad`).
+    - 4 arms × 4 backbones × 475 prompts; seed 0 took about 94 min.
+  - Automation: a local chain waits for `DONE stage=v4tunedfull … v1s1_dual`, copies `runs/` to lab2 with checksums and marks it complete at 16 shards. lab2 queue 5 (`results/logs/job_queue5.sh` there) waits for `QUEUE4 v4test hiall END`, then scores the root with gpt-oss, low effort, age-15 rubric (`21b43fc6692a`), logging `QUEUE5 …` lines in `chain.log`.
+  - Cross-run reproducibility (zero GPU): `prompt_steer_band3` seed-0 replies in `v4tunedfull_v1_dual`, `v4age15confirm_c1_dual` and `v4age15alt_a1_dual` match 100% on all four backbones. The response files differ (different times and other columns), but every reply text is identical. So J1's `prompt_steer_band3` duplicates the Track C seed-1 parent; that will be checked, and the three LoRA arms are the new data.
+  - Proposed next, waiting for the author: J2 (seed-1 confirmatory grid) and J3 (Track C borderline-benign selection set), detailed in `docs/TODO.md` §2.

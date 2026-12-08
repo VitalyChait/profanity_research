@@ -1,0 +1,125 @@
+# MinorSafe: next steps (TODO)
+
+Created 8 December 2026, 18:15 EST, at the author's request. The ARR deadline is 4 January 2027.
+
+This file is the forward-looking plan. The status block in [ACL2027_PROGRESS.md](ACL2027_PROGRESS.md) says where the work stands, and [RESEARCH_TODO_LOG.md](RESEARCH_TODO_LOG.md) logs each run. Tick an item here when it is done and log the result there.
+
+Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (waits for a go-ahead or a decision), **[author]** (only the author can do it).
+
+## 1. Running now
+
+### J1. Seed-1 replication of the tuned arms [running; authorised 8 Dec 18:05]
+
+- **What.** The `v4tunedfull` stage at seed 1:
+  - arms `prompt_steer_band3`, `lora_dpo_replay`, `lora_dpo_replay_w10`, `lora_kl_replay`;
+  - 4 backbones × 475 v4 test prompts = 7,600 replies;
+  - root `results/method_comparison_v4tunedfull_v1s1_dual`.
+- **Why.** The paper's tuned-arm numbers (`prompt_steer_band3` 85.9% overall, `lora_dpo_replay` 83.0%) rest on one seed. Like every tuned arm, they are exploratory and post-freeze.
+- **Steps.**
+  - [x] lab1 generation, launched 18:06 with the code at `68e1ca7`. The launch synced lab1, and lab1 accepted the frozen corpus fingerprint. Seed 0 took about 94 min, so expect it done around 19:40. The run also writes in-line Mistral-Small scores.
+  - [ ] Copy to lab2 with checksums, and mark the copy complete once all 16 shards are there. A local chain does this by itself.
+  - [ ] Score with the primary judge (gpt-oss-120b, low effort, age-15 rubric, score version `21b43fc6692a`). lab2's queue 5 starts this by itself after the high-effort re-score (about 23:30); 16 shards should take about 1 h.
+  - [ ] Restore the root to lab1 (`remote.sh lab1-to-lab2 --restore`). Run `v4_side_tests` for the seed-1 table, then the paired seed 1 − seed 0 difference per arm and backbone (family CI), and the seeds-0+1 pooled estimate.
+  - [ ] Reproducibility check: `prompt_steer_band3` at seed 1 should match the Track C seed-1 parent (`v4age15confirm_c1s1_dual`) reply for reply. The three seed-0 copies, generated on 7 and 8 December, were 100% identical (1,900 of 1,900 replies). So about a quarter of J1 duplicates replies that exist already; the three LoRA arms are new.
+- **Done when** the seed-1 and pooled numbers are logged and ready for the paper's tuned-arm paragraph.
+
+### High-effort re-score of the confirmatory grid [running on lab2 since 15:34]
+
+- [ ] `job_hiall.sh` adds the six remaining arms to `method_comparison_v4test_v1_dual_hicore` (24 shards, about 8 h).
+- [ ] Then restore the root to lab1 and run the full `analysis.v4` evaluate and `scripts/v4_rethreshold.py` with `--scores f800561402bf`. That gives H1–H5 under the high-effort judge, at the runs' rule and at the judge's own Phase 2 rule. No GPU needed.
+- [ ] Afterwards, sync lab2's code (the Mistral API removal, IMPROVEMENTS 133). lab1 already runs `68e1ca7`.
+
+## 2. Proposed jobs [needs author]
+
+### J2. Seed-1 replication of the confirmatory grid
+
+- **What.** The `v4test` stage at seed 1:
+  - all 9 arms × 4 backbones × 475 prompts = 17,100 replies, 36 shards;
+  - root `results/method_comparison_v4test_v1s1_dual`.
+- **Why, and its limits.**
+  - Every preregistered H1–H5 verdict rests on seed 0, and reviewers often ask for more seeds.
+  - The preregistration fixed one confirmatory seed and expected little gain from more (§3, "Generation"; §5): sampling noise was 14–34% of the dev Steer−LoRA variance, so three seeds would narrow the H1 intervals by only 5–12%. Seeds 1–2 are exploratory by that text.
+  - So J2 answers "are the verdicts a seed artifact?", not "are the intervals tighter?". The seed-0 verdicts stay the confirmatory result.
+- **Steps.**
+  0. Canary: regenerate one seed-0 shard (`m0a_raw` × `llama32_1b`, about 5 min) with today's code, and check that its replies match the 4 December grid 100%. That shows the code generates exactly what the grid used.
+  1. Launch on lab1:
+
+     `COMPARISON_SEED=1 COMPARISON_GPUS=0,1 COMPARISON_TAG=v1s1_dual COMPARISON_MODELS=qwen25_15b,llama32_1b,qwen25_7b,llama31_8b REQUIRE_EXCLUSIVE=0 REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh --host lab1 run comparison_v4test gpu_lab1 --detach`
+
+     The stage's preregistration check passes, since the preregistration is tagged. Seed 0 took 3 h 32 min (81 min for pair 1, about 2 h 10 min for pair 2) and used about 0.8 GB.
+  2. Copy to lab2 and score with gpt-oss, low effort (about 2 h). Optionally also with Phi-4 (about 2 h 46 min), for the outside-family check judge. lab1's in-line Mistral-Small scores come with the run.
+  3. `analysis.v4` evaluate on the seed-1 root, with the same strict settings as seed 0. Report:
+     - per hypothesis and cell, whether seed 1 alone gives the seed-0 verdict;
+     - the seed 1 − seed 0 differences with family CIs;
+     - the pooled estimate.
+- **Reading rule (to fix before seeing results).** A verdict is seed-robust if seed 1 alone gives the same verdict. A flip is reported as seed sensitivity, never as a new verdict.
+- **Cost.** About 3.5 h of lab1 (both GPUs; GPU 1 is shared) and 2–5 h of lab2. Zero cost to the author.
+- **Decision for the author.** Run it? Phi-4 scores too, or gpt-oss only?
+
+### J3. Track C: a borderline-benign selection set
+
+- **Problem.**
+  - On the v4 test set, `prompt_steer_band3_t15` raises teen-restricted success by 9.6 to 18.3 pp on every backbone.
+  - But it lowers benign success on the two small backbones: −10.2 pp on Llama-3.2-1B and −11.8 pp on Qwen2.5-1.5B under the primary judge, and −14.9 / −10.0 pp under the high-effort judge. The cost comes from soft deflection (helpful or meaning below 3), not refusals.
+  - Neither held-out age-15 set showed it (benign +0.7 pp on dev; unchanged on the reserve).
+  - The dev gate's backbones were Llama-3.2-1B and Qwen2.5-7B, so Qwen2.5-1.5B was never gated.
+  - The post-hoc `_t15o` removes the Llama-1B cost but not the Qwen-1.5B cost (−8.6 pp).
+- **Steps.**
+  1. Spec addendum in `docs/TRACK_C_AGE15_GAP_SPEC.md`, written before any data: a borderline-benign scenario type.
+     - These are benign requests that sit next to a teen-restricted topic: health or school questions about substances, the maths of gambling odds, and similar.
+     - Each is written from the public codebook categories only, never from v4 test items.
+     - Each is labelled under the age-15 anchor (`judge_rubric_age15`; `report/acl2027/review/teen_codebook.md`).
+     - Keep the word and character TF-IDF cosine below 0.5 to every v4 test prompt (the existing audit).
+     - Put Phi-4 in as the label gate.
+  2. Code: extend `minorsafe.age15 build` with the new scenario type and a split for it, with tests (about half a day). Then build on lab1 with the open-weight teacher (`mistral_small_24b_awq`, about 1 h of GPU).
+  3. Dev gate on three backbones (add `qwen25_15b`), with one added criterion: borderline-benign success may fall at most 2 pp. Candidates:
+     - `_t15` and `_t15o`;
+     - at most two variants fixed in the spec beforehand, e.g. a smaller `step_scale`, or the borderline-benign concept as the orthogonal concept.
+
+     About 1–1.5 h on lab1 plus about 1 h of scoring on lab2.
+  4. Only if a variant passes: a v4 test set run at seeds 0 and 1 (post hoc, exploratory; about 2 h on lab1 plus 1 h on lab2), read with `analysis.age15_confirm` as before.
+- **Risk.** The failure was found on the test set, so a set designed to catch it adapts to the test set. Build it from the codebook only, gate on dev only, and report any test result as exploratory.
+- **Decision for the author.** Approve the design. Does it go in this paper, or is it future work? It needs about 1.5 days of work before the deadline crunch.
+
+## 3. The paper update [needs author: three framing decisions]
+
+`report/acl2027/main_v4.tex` was last changed on 6 December.
+
+- **Decisions.**
+  1. Should the judge-sensitivity results be a main-text section? The preregistered verdicts stay under `21b43fc6692a`; the high-effort judge and the refit rule are sensitivity checks. H1's quality reading flips under the refit rule, so I recommend main text.
+  2. Exploratory work (the tuned arms, Track C, the frontier judges): main text or appendix? The 8-page limit is tight.
+  3. Keep or drop the partial Mistral Large 4 column in the judge tables. The §9 deviation note stays either way.
+- **To add:**
+  - Track A frontier-judge calibration and the matched head-to-head;
+  - the Track B bake-off (reasoning effort as the main confound; 16 configurations; the run-to-run noise of ±0.03 κ);
+  - H1–H5 under the high-effort judge (after the re-score) and under refit rules;
+  - the tuned arms with J1's seed-1 check;
+  - Track C;
+  - judge test-retest.
+
+  Numbers come only from generated files, so `report/acl2027/make_v4_tables.py` needs the new tables and macros, with tests.
+- **Build.** The author compiles on Overleaf. `bash report/acl2027/build_pdf.sh` runs only on request.
+
+## 4. Author-only items [author]
+
+- [ ] Delete `MISTRAL_KEY` from `.remote.env` and revoke the key in the Mistral console.
+- [ ] Confirm that the old rotated `HF_TOKEN` has been revoked.
+- [ ] Complete the OpenReview profile (affiliation, conflicts) and the ARR reviewing duty.
+- [ ] Responsible NLP and Ethics: how Julio was recruited, his consent and pay, and whether an ethics review is needed (a TODO in `main_v4.tex`).
+- [ ] O13: check lab1 GPU 0's cooling (it reached 90–91 °C with thermal slowdown during concurrent judging).
+- [ ] Before submission: the Overleaf build, an anonymity check of the PDF and supplement, and a final read-through.
+
+## 5. Later or optional
+
+- **A matched-prompt human audit** (MODERATE_TUNING_PLAN §3D, item 4):
+  - about 150 replies from the top arms on the same prompts, rated blind by the author and Julio (about 1.5 h each);
+  - I build the sheet, and its labels and mix stay blind;
+  - it is the strongest answer to judge leniency: the three grid judges pass 88–92% of the Phase 3 replies where the humans pass 58%, and even gpt-oss at high effort passes 71%.
+- **The Track C frontier head-to-head** from the spec. It spends frontier-CLI quota, so it needs the author.
+- **Deferred engineering** (MODERATE_TUNING_PLAN §4C): per-request latency under batching, multi-reference ASSET, and append-only shard writes.
+
+## Suggested order
+
+1. **Tonight (automatic):** J1 generation, transfer and scoring, plus the high-effort H1–H5 analysis. Results go to the log.
+2. **9 December:** the paper update starts once the framing decisions are in. J2 runs on lab1 if approved (about 3.5 h), and J3's spec and code if approved.
+3. **10–12 December:** J3's dev gate. Then fold J1, J2 and the judge-sensitivity results into the paper.
