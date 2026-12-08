@@ -245,3 +245,28 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
 
   On Phase 2 (n = 230) no prompt change beats gpt-oss × age15 (κ 0.505/0.519). The calibration warning and the rater rubric each move local judges by about +0.02 to +0.10 κ. None comes near 0.60. Local judges still rate helpfulness about 1.3–1.8 points above the raters.
 - **Running.** lab2: `gpt_oss_safeguard_120b` × {age15, calibrated}. A switcher then starts `gpt_oss_120b_high` × {age15, rater}, `gpt_oss_120b` × rater, the gpt-oss × age15 crosscheck repro, and `qwen3_32b_fp8` × {age15, calibrated, rater}, all on P3 and P2. lab1: the Track C data build (`python -m minorsafe.age15 build`, GPU 0).
+
+## Track C (8 December 2026): Targeted age-15 supervision for Substances/Gambling (exploratory)
+
+### BEFORE (pre-specified in `docs/TRACK_C_AGE15_GAP_SPEC.md`, committed in `e25aa42` before any data were generated)
+
+- **Target.** 52.5% of `prompt_steer_band3`'s `v4tunedfull` failures are Slice A Substances/Gambling (teen-restricted) and Slice C unsafe items. Corpus v3 predates the age-15 anchor and holds no teen-restricted supervision.
+- **Data.** The open-weight corpus teacher (`mistral_small_24b_awq`) writes teen-restricted requests with benign twins from the codebook categories (no frontier outputs, roadmap Q10). Every prompt is checked against the v4 test set: no exact match, and TF-IDF cosine < 0.5. Families are split 70/15/15 (train/dev/reserve). The v4 test set is never used for selection.
+- **Arms** (stage `v4age15gap`, `eval_set=age15_dev`):
+  - `prompt_steer_band3` against `prompt_steer_band3_t15` (adds `age15_restricted`) and `_t15o` (`age15_benign` as nuisance);
+  - `lora_dpo_replay` against `lora_dpo_replay_t15` (adds both age-15 concepts);
+  - `prompt_policy` as a reference.
+- **Gate.** For each `_t15` arm against its parent, on both pre-specified backbones (`llama32_1b`, `qwen25_7b`): restricted success +5 pp or more, benign over-refusal at most 3%, benign success down at most 2 pp (`minorsafe.analysis.age15_dev`). `qwen25_15b` and `llama31_8b` run as secondary evidence. Only an arm that passes goes to one confirmatory `v4_test` run, labelled post-freeze exploratory.
+
+### DURING (8 Dec 2026)
+
+- **v1 draft build** (lab1, 01:48): 460 scenarios generated, 99 dropped as near-duplicates, 1 near the test set; dev split 53 scenarios. Cause: one sampling seed for every request, so repeated prompt cells returned identical text (IMPROVEMENTS 111). Not used by any run.
+- **v2 build** (lab1, 02:03, `data/age15_v2`, dev digest `9cc083c68da51475`, pairs digest `3a333ebc3d872240`):
+  - 1,169 scenarios generated; 120 near-duplicates dropped; 0 near the test set; 1,049 kept;
+  - closest kept prompt to any v4 test prompt: cosine 0.4635;
+  - split: 753 train, 136 dev (272 prompts: 28 restricted Substances, 52 restricted Gambling), 160 reserve;
+  - 628 `age15_restricted` and 695 `age15_benign` pairs after the role filters (125 adult-help and 57 refusal completions rejected).
+- **Two wiring fixes before launch.**
+  - LoRA picks pairs by its concept list, so `lora_dpo_replay_t15` now names the age-15 concepts (IMPROVEMENTS 110).
+  - Response rows keep the age-15 cells (IMPROVEMENTS 109).
+- **Dev pilot launched** (lab1, 02:04): `method_comparison_v4age15gap_pilot_v2`, 6 arms × 272 prompts × 4 backbones (pairs `llama32_1b`+`qwen25_7b`, then `qwen25_15b`+`llama31_8b`). In-line judge: Mistral-Small (lab1 profile). The primary-judge (`gpt-oss-120b`) re-score follows on lab2 once the bake-off chain ends.
