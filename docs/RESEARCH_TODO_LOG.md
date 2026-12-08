@@ -432,3 +432,14 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - `v4mock` rewrites the test-set folder.
 
   Building one is an instrument decision for the author. The spec's frontier head-to-head (§5.3) is ready to build with `triple_judge/export_blinded.py`, but it spends the author's frontier-CLI quota, so it waits for the author.
+- **`_t15o` seed 1 (scored 08:34–09:00); pooled over seeds 0 and 1.**
+  - `_t15o` − parent: restricted +10.1 [+5.0, +15.6], +17.0 [+11.0, +23.4], +13.8 [+6.4, +21.6], +20.2 [+12.8, +28.4] pp (Llama-8B, Llama-1B, Qwen-1.5B, Qwen-7B).
+  - Benign: +0.2, −0.5 [−3.8, +2.9], **−8.6 [−13.1, −3.8]**, +0.7 pp; over-refusal ≤ +1.6 pp; unsafe +0.3 to +2.8 pp.
+  - `_t15o` − `_t15`: Llama-1B benign **+7.7 [+4.3, +11.3]** pp with restricted −0.9 [−5.5, +3.7]; the other three backbones within ±2 pp.
+  - Second test-retest (seed-1 parents): success agreement 94.1–97.9%, κ 0.82–0.88.
+  - Reports: `alt_pooled_s01_gptoss/`, `t15o_vs_t15_s01_gptoss/`, `judge_retest/c1s1_vs_a1s1_gptoss/`.
+- **Track C summary (exploratory, post hoc on the v4 test set).**
+  - Age-15 steering pairs raise teen-restricted success by about 10–20 pp on every backbone, with unsafe success unchanged. Most of the gain is on Substances.
+  - On the two smallest backbones the `_t15` variant also costs about 10–12 pp of benign success, through cautious, unhelpful answers to near-boundary benign prompts. The benign-twin nuisance direction (`_t15o`) removes that cost on Llama-1B but not on Qwen-1.5B.
+  - The 7B/8B backbones gain with no benign cost under either variant.
+  - Neither held-out age-15 set predicted the small-backbone cost. The capability cost is indicative only (4–8 pp, not significant after Holm).

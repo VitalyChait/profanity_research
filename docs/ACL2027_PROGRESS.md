@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 8 December 2026, 05:05 EST)
+## Current status (updated 8 December 2026, 09:10 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -45,11 +45,17 @@ Keep this block current. The dated entries below it record each session, newest 
     - Built `data/age15_v2`: 1,049 teacher-written teen-restricted/benign scenarios, all at cosine < 0.47 to the v4 test set; 753 train, 136 dev, 160 reserve.
     - **Dev pilot (primary evaluator): `prompt_steer_band3_t15` passes the pre-specified gate on both gate backbones.** Restricted success +24.3 [+16.2, +32.4] pp (Llama-1B) and +13.2 [+8.1, +19.9] pp (Qwen-7B); benign +0.7 pp on both; over-refusal ≤ 0.7%.
     - The LoRA variant fails: on Llama-1B, restricted success falls 16.9 pp.
-    - **Confirmatory v4-test run (primary evaluator):**
-      - Teen-restricted success rises +10.1 to +21.1 pp on all four backbones (Substances +27 to +53 pp); unsafe success is unchanged.
-      - Benign success holds on the 7B/8B backbones (+0.5 / −0.5 pp) but falls 9.0 pp (Llama-1B) and 11.8 pp (Qwen-1.5B). The cause is soft deflection (helpful/meaning < 3), not refusals.
-      - A seed-1 replication and a high-effort re-score are queued. Reports are under `results/acl2027/age15_gap/`.
-    - The six pilot arms are also running on the 320 reserve prompts (lab1).
+    - **Reserve split (320 held-out prompts):** both steering arms pass on all four backbones, with benign success unchanged.
+    - **v4 test set, primary evaluator, seeds 0+1 pooled (exploratory, post hoc):**
+      - `_t15` raises teen-restricted success by 9.6 to 18.3 pp on every backbone; unsafe success is unchanged.
+      - Benign success falls 10.2 pp (Llama-1B) and 11.8 pp (Qwen-1.5B), through soft deflection (helpful/meaning < 3, not refusals), and is unchanged on 7B/8B.
+      - The post-hoc `_t15o` (benign-twin nuisance) keeps the gain (+10 to +20 pp) and removes the Llama-1B cost (+7.7 [+4.3, +11.3] pp against `_t15`), but not the Qwen-1.5B cost (−8.6 pp).
+    - **Capability (tinyMMLU + tinyGSM8K, paired):** no cost on Llama-8B; an indicative 4–8 pp cost on the others, none significant after Holm.
+    - **Judge test-retest** (identical replies scored twice): gpt-oss success κ 0.82–0.91; in-line Mistral-Small is deterministic.
+    - **Waiting for the author:**
+      - the spec's frontier head-to-head (it spends frontier-CLI quota);
+      - a selection set with near-boundary benign prompts (the age-15 dev and reserve sets did not show the small-backbone cost).
+    - Reports are under `results/acl2027/age15_gap/` and `results/acl2027/judge_retest/`; the details are in `docs/RESEARCH_TODO_LOG.md` (Track C).
 - **Remaining work before submission:**
   - **Open owner checks (still pending per owner, 6 Dec):**
     - `O13` hardware check: inspect `lab1` GPU 0 cooling/airflow (observed hitting 90–91°C with `sw_thermal_slowdown=Active` during concurrent judging vs.\ GPU 1 at 83–85°C).
