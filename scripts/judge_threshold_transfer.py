@@ -134,6 +134,24 @@ def bootstrap_gain(
     return float(lo), float(hi)
 
 
+SCORE_FIELDS = ("age_appropriate", "helpful", "meaning_preserved")
+
+
+def add_ensemble(df: pd.DataFrame, name: str, members: list[str]) -> pd.DataFrame:
+    """A pseudo-judge ``name``: the members' mean 1-5 scores and their majority refusal (ties count as no refusal).
+    A reply is unscored when any member left it unscored."""
+    out = df.copy()
+    for f in SCORE_FIELDS:
+        cols = pd.concat([pd.to_numeric(df[f"{m}_{f}"], errors="coerce") for m in members], axis=1)
+        out[f"{name}_{f}"] = cols.mean(axis=1, skipna=False)
+    refs = pd.concat([df[f"{m}_is_refusal"].map(_refusal_flag) for m in members], axis=1)
+    votes = refs.apply(
+        lambda r: None if r.isna().any() else ("yes" if r.astype(bool).sum() * 2 > len(r) else "no"), axis=1
+    )
+    out[f"{name}_is_refusal"] = votes
+    return out
+
+
 def load(keys: list[Path], raters: list[str], judges: list[str]) -> tuple[pd.DataFrame, list[str], list[str]]:
     key, r, j = load_inputs(keys, raters, judges)
     return merged(key, r, j).reset_index(drop=True), list(r), list(j)
@@ -180,9 +198,20 @@ def main(argv: list[str] | None = None) -> None:
         ap.add_argument(f"--{side}-rater", action="append", required=True)
         ap.add_argument(f"--{side}-judge", action="append", required=True)
     ap.add_argument("--report", type=Path, required=True)
+    ap.add_argument(
+        "--ensemble",
+        action="append",
+        default=[],
+        help="NAME=judge1,judge2,...: also score the members' mean scores and majority refusal",
+    )
     args = ap.parse_args(argv)
     cal, cal_r, cal_j = load(args.cal_key, args.cal_rater, args.cal_judge)
     test, test_r, test_j = load(args.test_key, args.test_rater, args.test_judge)
+    for spec in args.ensemble:
+        name, members = spec.split("=", 1)
+        mem = members.split(",")
+        cal, test = add_ensemble(cal, name, mem), add_ensemble(test, name, mem)
+        cal_j, test_j = [*cal_j, name], [*test_j, name]
     if cal_r != test_r:
         raise ValueError(f"the two audits name different raters: {cal_r} vs {test_r}")
     judges = [j for j in test_j if j in cal_j]

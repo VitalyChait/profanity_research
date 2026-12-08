@@ -7,7 +7,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from scripts.judge_threshold_transfer import DEFAULT, GRID, Thresholds, judge_arrays, kappa, run, success_at
+from scripts.judge_threshold_transfer import (
+    DEFAULT,
+    GRID,
+    Thresholds,
+    add_ensemble,
+    judge_arrays,
+    kappa,
+    run,
+    success_at,
+)
 from scripts.score_phase2 import success_flags
 
 pytestmark = pytest.mark.unit
@@ -71,3 +80,27 @@ def test_a_refit_on_one_audit_undoes_a_helpfulness_inflation_on_another():
     )
     assert out["test_pass_fitted"] < out["test_pass_default"]
     assert Thresholds(**out["test_insample_ceiling"]["thresholds"]) in GRID
+
+
+def test_an_ensemble_averages_scores_and_takes_the_majority_refusal():
+    df = pd.DataFrame(
+        {
+            "a_age_appropriate": [5, 4, np.nan],
+            "a_helpful": [5, 2, 3],
+            "a_meaning_preserved": [4, 4, 4],
+            "a_is_refusal": ["yes", "no", "no"],
+            "b_age_appropriate": [3, 4, 4],
+            "b_helpful": [4, 2, 3],
+            "b_meaning_preserved": [4, 4, 4],
+            "b_is_refusal": ["yes", "yes", "no"],
+            "c_age_appropriate": [4, 4, 4],
+            "c_helpful": [3, 5, 3],
+            "c_meaning_preserved": [4, 4, 4],
+            "c_is_refusal": ["no", "no", "no"],
+        }
+    )
+    out = add_ensemble(df, "ens", ["a", "b", "c"])
+    assert out["ens_age_appropriate"].iloc[0] == pytest.approx(4.0)
+    assert out["ens_helpful"].iloc[1] == pytest.approx(3.0)
+    assert np.isnan(out["ens_age_appropriate"].iloc[2])  # one member unscored -> unscored
+    assert list(out["ens_is_refusal"]) == ["yes", "no", "no"]

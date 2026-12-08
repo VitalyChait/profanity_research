@@ -301,3 +301,4 @@ Each entry records the problem, the fix, its status and the test that verified i
   - a refit on one synthetic audit undoes a +1 helpfulness inflation on another, and the CI brackets the gain.
 
   `tests/unit/test_score_phase2.py` still passes. Full `pytest -q -m "not gpu"`.
+- **Addendum (ensembles).** `--ensemble NAME=j1,j2,...` adds a pseudo-judge: the members' mean 1–5 scores and their majority refusal (ties count as no refusal); a reply is unscored if any member left it unscored. Test: `test_an_ensemble_averages_scores_and_takes_the_majority_refusal`.
