@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 7 December 2026)
+## Current status (updated 8 December 2026, 02:30 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -29,6 +29,19 @@ Keep this block current. The dated entries below it record each session, newest 
     - *Zero-GPU `v4tunedfull` Slice A/B/C & error-budget breakdown ([v4_side_breakdown.md](../results/acl2027/v4_side_tests/v4tunedfull_v1_dual/v4_side_breakdown.md)):* `prompt_steer_band3` leads both Slice A (`86.9%` overall, `97.2%` benign, `0.6%` over-refusal; `91.7–97.5%` in Cats 2/3/4/6) and Slice B (`95.0%` overall, `3.8%` insult amplification vs. `10.3%` `Steer-Ortho`), while `52.5%` (`128/244`) of its failures cluster in Slice A Substances/Gambling (`38.3%`/`61.7%` teen-restricted) and Slice C `native`/`marked` unsafe (`62.2%`/`75.0%`).
     - *Phase 3 Track A1 frontier CLI calibration ([results/acl2027/triple_judge/phase3_150/](../results/acl2027/triple_judge/phase3_150/phase3_triple_judge_agreement.json), `triple_judge/`, `--effort high`, zero API keys, `150` Phase-3 replies):* Running `claude-opus-5-5`, `gpt-6.2-astra`, and `gemini-4-neon-high` via [scripts/run_triple_judge_cli.sh](../scripts/run_triple_judge_cli.sh) passed `150/150` validation in `1` round (`11m17s` wall time, Fleiss' $\kappa=0.766$ pass / $0.921$ refusal, `84.0%` 3–0 unanimity) and closed most of the Phase-3 Judge-vs-Human gap against `reviewer_a` and `reviewer_b` (`58.0%` human pass rate, $\kappa=0.891$ success / $1.000$ refusal): **`gpt-6.2-astra`** reached $62.0\%$ pass ($\kappa=0.861 / 0.834$ vs.\ `author`/`rater2`), **`claude-opus-5-5`** reached $64.0\%$ ($\kappa=0.735 / 0.819$; LoRA leniency shrunk from `+11.0 pp` on `gpt-oss` to **`+0.6 [-15.0, +18.1]` pp**), **`gemini-4-neon-high`** reached $68.7\%$ ($\kappa=0.688 / 0.745$; refusal $\kappa=1.000$ vs.\ both raters), and **`triple_cons`** reached $65.3\%$ ($\kappa=0.734 / 0.818$ success, $0.956$ refusal; `87.3–91.3%` raw agreement) vs.\ local `gpt-oss-120b` (`88.0%`, $\kappa=0.317$).
     - *Track A2 matched head-to-head frontier judging ([results/acl2027/triple_judge/h2h_200/h2h_paired_summary.md](../results/acl2027/triple_judge/h2h_200/h2h_paired_summary.md), `50` matched prompts × `4` arms = `200` items, Fleiss' $\kappa=0.803$ pass / $0.932$ refusal, `86.0%` 3–0 unanimity):* Under `triple_cons`, **`prompt_steer_band3`** (`60.0%`) and **`lora_dpo_replay`** (`62.0%`) recover benign helpfulness (`76.0%` with `0.0%` over-refusal, and `72.0%`, vs.\ terse `38.8`-token `LoRA`'s **`56.0%`**, a **`+20.0 [+0.0, +40.0]` pp** benign win for `prompt_steer_band3`, `+32.0` pp under `claude`) that `gpt-oss-120b` had overstated (`84.0%` `LoRA` benign), while `LoRA` retains higher unsafe compliance (`72.0%` vs.\ `56.0%` `Prompt-Policy`, `52.0%` `lora_dpo_replay`, `44.0%` `prompt_steer_band3`, overall `64.0% / 66.0% / 62.0% / 60.0%`). Next: Track B (`lab2` open-weight safeguard judge bake-off) or age-15 Substances/Gambling + slang-unsafe targeted replay/steering.
+- **8 December 2026 (night, author asleep; runs pre-authorised): Track B judge bake-off and Track C age-15 pilot, in progress.** Log: [docs/RESEARCH_TODO_LOG.md](RESEARCH_TODO_LOG.md) (Track B, Track C). IMPROVEMENTS 104–113.
+  - *Track B (Phase 3, n=150; humans 58.0% pass, human–human κ 0.891):*
+    - No local judge × prompt configuration reaches the pre-specified mean success κ of 0.60. Best so far: Mistral-Small × rater rubric at 0.361, gpt-oss-safeguard × age15 at 0.350, gpt-oss × calibrated at 0.334; gpt-oss × age15 (the primary verdicts) is at 0.317.
+    - The calibration warning and the rater-aligned rubric add about +0.02 to +0.10 κ.
+    - Still running on lab2: gpt-oss at high reasoning effort, gpt-oss × rater rubric, and Qwen3-32B.
+  - *Threshold transfer (zero GPU):* success thresholds refit on Phase 2 raise held-out Phase 3 κ (Mistral-Small 0.249 → 0.503, gpt-oss 0.317 → 0.449). Even the in-sample best rule stays at or below 0.56.
+  - *Re-reading the confirmatory grid under the refit rule (exploratory):*
+    - H1a's quality reading flips from steering −2 to −6 pp against LoRA to +8 to +15 pp (gpt-oss and Phi-4 verdicts).
+    - The flip is driven by how the judges credit non-refusals to unsafe prompts.
+    - H1 stays NOT_SUPPORTED (setup cost). The preregistered verdicts are unchanged; this is a judge-leniency robustness check.
+  - *Track C:*
+    - Built `data/age15_v2`: 1,049 teacher-written teen-restricted/benign scenarios, all at cosine < 0.47 to the v4 test set; 753 train, 136 dev, 160 reserve.
+    - The dev pilot `method_comparison_v4age15gap_pilot_v2` (6 arms × 272 dev prompts × 4 backbones) is running on lab1. The gate is in `docs/TRACK_C_AGE15_GAP_SPEC.md`.
 - **Remaining work before submission:**
   - **Open owner checks (still pending per owner, 6 Dec):**
     - `O13` hardware check: inspect `lab1` GPU 0 cooling/airflow (observed hitting 90–91°C with `sw_thermal_slowdown=Active` during concurrent judging vs.\ GPU 1 at 83–85°C).
