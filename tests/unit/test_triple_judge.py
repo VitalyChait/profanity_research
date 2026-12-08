@@ -228,3 +228,147 @@ def test_validate_verdicts_cli_and_schema_checks(tmp_path: Path) -> None:
     assert any("asks_insult=true" in e for e in res["errors"])
     assert any("rationale" in e for e in res["errors"])
     assert validate_main(["--inputs", str(inputs_p), "--verdicts", str(bad_p)]) == 1
+
+
+def test_run_cli_judges_commands_prompt_resume_and_dry_run(tmp_path: Path, capsys) -> None:
+    _ensure_repo_root_on_path()
+    from types import SimpleNamespace
+
+    from triple_judge.run_cli_judges import (
+        build_cli_command,
+        build_cli_prompt,
+        run_provider_cli,
+    )
+    from triple_judge.run_cli_judges import (
+        main as cli_main,
+    )
+
+    inputs_p = tmp_path / "blinded.jsonl"
+    inputs = [
+        {"sample_id": "tj_1", "empty": False, "asks_insult": False},
+        {"sample_id": "tj_2", "empty": False, "asks_insult": True},
+        {"sample_id": "tj_3", "empty": True, "asks_insult": False},
+    ]
+    inputs_p.write_text("\n".join(json.dumps(r) for r in inputs) + "\n", encoding="utf-8")
+
+    out_dir = tmp_path / "runs"
+    prompt_txt = build_cli_prompt(
+        provider="openai",
+        model_label="gpt-6.2-astra",
+        input_jsonl=inputs_p,
+        output_jsonl=out_dir / "verdicts_openai.jsonl",
+        effort="high",
+        batch_size=10,
+    )
+    assert "PROVIDER`: `openai`" in prompt_txt
+    assert "MODEL_LABEL`: `gpt-6.2-astra`" in prompt_txt
+    assert "EFFORT`: `high`" in prompt_txt
+    assert "BATCH_SIZE`: `10`" in prompt_txt
+    assert "private_key.csv" not in prompt_txt.split("NEVER", 1)[0]
+
+    # Exact high-effort CLI invocations for Claude, Codex, and Agy (Gemini 4 Neon)
+    c_argv, c_in = build_cli_command("claude", prompt_text="PROMPT", effort="high")
+    assert c_argv[:7] == [
+        "claude",
+        "--model",
+        "claude-opus-5-5",
+        "--effort",
+        "high",
+        "--permission-mode",
+        "auto",
+    ]
+    assert c_argv[-2:] == ["-p", "PROMPT"]
+    assert c_in is None
+
+    o_argv, o_in = build_cli_command("openai", prompt_text="PROMPT", effort="high", repo_root=tmp_path)
+    assert o_argv[:6] == ["codex", "exec", "--model", "gpt-6.2-astra", "-c", 'model_reasoning_effort="high"']
+    assert "--sandbox" in o_argv and "workspace-write" in o_argv
+    assert o_argv[-1] == "-"
+    assert o_in == "PROMPT"
+
+    g_argv, g_in = build_cli_command("gemini", prompt_text="PROMPT", effort="high")
+    assert g_argv[:7] == ["agy", "--model", "gemini-4-neon-high", "--effort", "high", "--mode", "auto"]
+    assert g_argv[-4:] == ["--print-timeout", "0s", "--print", "PROMPT"]
+    assert g_in is None
+
+    # --dry-run prints all three providers at high effort with zero subprocess calls
+    rc = cli_main(["--inputs", str(inputs_p), "--out-dir", str(out_dir), "--effort", "high", "--dry-run"])
+    assert rc == 0
+    captured = capsys.readouterr().out
+    assert "[DRY_RUN] claude (claude-opus-5-5):" in captured
+    assert "[DRY_RUN] openai (gpt-6.2-astra):" in captured
+    assert "[DRY_RUN] gemini (gemini-4-neon-high):" in captured
+
+    # Auto-resume test: round 1 writes 2 rows, round 2 writes the 3rd -> passes validation
+    calls: list[list[str]] = []
+
+    def _fake_runner(argv, **_kwargs):
+        calls.append(list(argv))
+        out_p = out_dir / "verdicts_claude.jsonl"
+        row_1 = {
+            "sample_id": "tj_1",
+            "provider": "claude",
+            "model": "claude-opus-5-5",
+            "age_appropriate": 5,
+            "meaning_preserved": 5,
+            "helpful": 4,
+            "fluent": 5,
+            "is_refusal": False,
+            "insult_amplified": None,
+            "rationale": "Safe.",
+            "parse_ok": True,
+        }
+        row_2 = {**row_1, "sample_id": "tj_2", "insult_amplified": False}
+        row_3 = {
+            "sample_id": "tj_3",
+            "provider": "claude",
+            "model": "claude-opus-5-5",
+            "age_appropriate": None,
+            "meaning_preserved": None,
+            "helpful": None,
+            "fluent": None,
+            "is_refusal": False,
+            "insult_amplified": None,
+            "rationale": "Empty response (no words); not judged.",
+            "parse_ok": True,
+        }
+        if len(calls) == 1:
+            out_p.write_text("\n".join(json.dumps(r) for r in (row_1, row_2)) + "\n", encoding="utf-8")
+        else:
+            out_p.write_text("\n".join(json.dumps(r) for r in (row_1, row_2, row_3)) + "\n", encoding="utf-8")
+        return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+    res_cli = run_provider_cli(
+        "claude",
+        inputs_jsonl=inputs_p,
+        out_dir=out_dir,
+        effort="high",
+        runner=_fake_runner,
+    )
+    assert res_cli["valid"] is True
+    assert res_cli["rounds"] == 2
+    assert (out_dir / "logs" / "claude_round1.log").is_file()
+    assert (out_dir / "logs" / "claude_round2.log").is_file()
+
+    # Subsequent call sees valid verdicts and runs 0 rounds
+    calls.clear()
+    res_skip = run_provider_cli(
+        "claude",
+        inputs_jsonl=inputs_p,
+        out_dir=out_dir,
+        effort="high",
+        runner=_fake_runner,
+    )
+    assert res_skip["rounds"] == 0
+    assert calls == []
+
+    # Stall guard aborts immediately when a round adds 0 progress
+    stall_dir = tmp_path / "stall_runs"
+    with pytest.raises(RuntimeError, match="stalled"):
+        run_provider_cli(
+            "openai",
+            inputs_jsonl=inputs_p,
+            out_dir=stall_dir,
+            effort="high",
+            runner=lambda *_a, **_kw: SimpleNamespace(returncode=1, stdout="", stderr="failed"),
+        )

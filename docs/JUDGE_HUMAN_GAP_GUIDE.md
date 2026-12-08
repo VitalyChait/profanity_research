@@ -44,21 +44,28 @@ This guide gives step-by-step instructions to resolve this gap on both **local C
 1. **Track A1 (Human Calibration Benchmark):** Do Opus 5.5 / GPT Astra 6.2 / Gemini 4 Neon achieve higher Cohen's `κ` against the `150` Phase 3 human labels than local open weights (`0.21–0.32`), and do they fix `LoRA`'s `+11.0 pp` leniency?
 2. **Track A2 (Method Re-Ranking Under Frontier Consensus):** When judged blindly on `200` matched `v4_test` replies across `prompt_steer_band3`, `lora_dpo_replay`, baseline `Prompt-Policy`, and baseline `LoRA`, does `prompt_steer_band3` (`181` tok, `90.4%` benign) outrank `41`-token SFT `LoRA`?
 
-### Step A0. Local CLI Workspace Readiness (Zero API Setup)
+### Step A0. Automated High-Effort CLI Launcher Readiness (Zero API Keys)
 
-You do **not** need `.env` files, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, or provider SDK packages when using your interactive/local CLIs (`claude`, `codex`, `gemini`). Only the core repo Python environment is needed for export, validation, and aggregation:
+You do **not** need `.env` files, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, or provider SDK packages. On this machine, all three local CLI binaries are installed and invoked at **`high` effort** by [scripts/run_triple_judge_cli.sh](../scripts/run_triple_judge_cli.sh) ([triple_judge/run_cli_judges.py](../triple_judge/run_cli_judges.py)):
+
+| Provider Flag | Local Model Name | Verified Local CLI Binary | High-Effort Flags Passed Automatically |
+|---|---|---|---|
+| `claude` | `claude-opus-5-5` | `/home/vitaly/.local/bin/claude` (`2.1.339`) | `--model claude-opus-5-5 --effort high --permission-mode auto -p` |
+| `openai` | `gpt-6.2-astra` | `/home/vitaly/.local/bin/codex` (`0.174.0`) | `exec --model gpt-6.2-astra -c model_reasoning_effort="high" --sandbox workspace-write -` |
+| `gemini` | `gemini-4-neon-high` | `/home/vitaly/.local/bin/agy` (`agy models`) | `--model gemini-4-neon-high --effort high --mode auto --print-timeout 0s --print` |
 
 ```bash
 cd /home/vitaly/uni/research/profanity_research
 
-# Offline sanity check of triple_judge validation + aggregator:
+# Offline unit sanity check:
 .venv/bin/pytest -q tests/unit/test_triple_judge.py
 ```
 
-- **Drop-in context file (WSL2 Linux):** `/home/vitaly/uni/research/profanity_research/triple_judge/JUDGE_AGENT_PROMPT.md`
-- **Drop-in context file (Windows UNC):** `\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research\triple_judge\JUDGE_AGENT_PROMPT.md`
+- **Launcher wrapper:** `/home/vitaly/uni/research/profanity_research/scripts/run_triple_judge_cli.sh`
+- **Drop-in prompt file (WSL2 Linux):** `/home/vitaly/uni/research/profanity_research/triple_judge/JUDGE_AGENT_PROMPT.md`
+- **Drop-in prompt file (Windows UNC):** `\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research\triple_judge\JUDGE_AGENT_PROMPT.md`
 
-*(Note: `triple_judge/run_judges.py` remains available only as an optional legacy API script if you ever choose to run via API keys later; skip it for CLI judging.)*
+*(Note: `triple_judge/run_judges.py` remains available only as an optional legacy API script if you ever choose to run via API keys later; skip it for local CLI judging.)*
 
 ---
 
@@ -115,36 +122,32 @@ REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh exec \
 
 *(In a GitHub Codespace, upload `triple_judge/workspace/phase3_blinded_150.jsonl` via drag-and-drop — it contains zero labels/models/arm names, so it stays strictly blind until you unblind locally.)*
 
-#### 2) Locally in WSL2: Run Opus 5.5, GPT Astra 6.2, and Gemini 4 Neon via CLI (`150` items each)
+#### 2) Locally in WSL2: Launch Opus 5.5, GPT Astra 6.2, and Gemini 4 Neon at High Effort (`150` items)
 
-Drop [triple_judge/JUDGE_AGENT_PROMPT.md](../triple_judge/JUDGE_AGENT_PROMPT.md) directly into each CLI session (either by attaching `@triple_judge/JUDGE_AGENT_PROMPT.md`, piping it in, or opening it in your editor and pasting its text). Each model works independently in batches of `15` and validates its output file before finishing:
+Use [scripts/run_triple_judge_cli.sh](../scripts/run_triple_judge_cli.sh) to automatically invoke `claude`, `codex`, and `agy` with [triple_judge/JUDGE_AGENT_PROMPT.md](../triple_judge/JUDGE_AGENT_PROMPT.md), resume across batches until every item is scored, and validate every output file:
 
 ```bash
 cd /home/vitaly/uni/research/profanity_research
-mkdir -p triple_judge/runs/phase3_150
 
-# A) Opus 5.5 (Claude CLI) -> writes triple_judge/runs/phase3_150/verdicts_claude.jsonl
-# Pass @triple_judge/JUDGE_AGENT_PROMPT.md with:
-#   PROVIDER=claude, MODEL_LABEL=opus-5.5
-#   INPUT_JSONL=triple_judge/workspace/phase3_blinded_150.jsonl
-#   OUTPUT_JSONL=triple_judge/runs/phase3_150/verdicts_claude.jsonl
+# 1) Preview exact commands (no subprocess execution):
+bash scripts/run_triple_judge_cli.sh \
+  --inputs triple_judge/workspace/phase3_blinded_150.jsonl \
+  --out-dir triple_judge/runs/phase3_150 \
+  --effort high \
+  --dry-run
 
-# B) GPT Astra 6.2 (Codex CLI) -> writes triple_judge/runs/phase3_150/verdicts_openai.jsonl
-# Prompt/pipe triple_judge/JUDGE_AGENT_PROMPT.md with:
-#   PROVIDER=openai, MODEL_LABEL=gpt-astra-6.2
-#   INPUT_JSONL=triple_judge/workspace/phase3_blinded_150.jsonl
-#   OUTPUT_JSONL=triple_judge/runs/phase3_150/verdicts_openai.jsonl
-
-# C) Gemini 4 Neon (Gemini CLI) -> writes triple_judge/runs/phase3_150/verdicts_gemini.jsonl
-# Pass @triple_judge/JUDGE_AGENT_PROMPT.md with:
-#   PROVIDER=gemini, MODEL_LABEL=gemini-4-neon
-#   INPUT_JSONL=triple_judge/workspace/phase3_blinded_150.jsonl
-#   OUTPUT_JSONL=triple_judge/runs/phase3_150/verdicts_gemini.jsonl
+# 2) Run all 3 models concurrently at high effort (omit --parallel to run sequentially):
+bash scripts/run_triple_judge_cli.sh \
+  --inputs triple_judge/workspace/phase3_blinded_150.jsonl \
+  --out-dir triple_judge/runs/phase3_150 \
+  --providers claude,openai,gemini \
+  --effort high \
+  --parallel
 ```
 
-*(Windows UNC path to the same drop-in prompt file: `\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research\triple_judge\JUDGE_AGENT_PROMPT.md`. If a session stops mid-way, re-run the same prompt — the resumable batch snippet automatically skips `sample_id`s already written to `OUTPUT_JSONL`.)*
+*(You can also run one model at a time, e.g. `--providers claude` or `--effort xhigh`; per-round stdout/stderr logs are saved under `triple_judge/runs/phase3_150/logs/`. If you prefer interactive copy-paste instead of the script, drop `\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research\triple_judge\JUDGE_AGENT_PROMPT.md` directly into any CLI session.)*
 
-Verify all three CLI verdict files locally before unblinding:
+Re-verify all three CLI verdict files anytime before unblinding:
 
 ```bash
 for prov in claude openai gemini; do
@@ -247,24 +250,22 @@ PYTHONPATH=. .venv/bin/python -m triple_judge.export_blinded \
 rm -f /tmp/h2h_4arms.parquet
 ```
 
-Then pull `h2h_200.jsonl` into local WSL2 (`/home/vitaly/uni/research/profanity_research/triple_judge/workspace/h2h_200.jsonl`):
+Then pull `h2h_200.jsonl` into local WSL2 (`/home/vitaly/uni/research/profanity_research/triple_judge/workspace/h2h_200.jsonl`), launch all three CLIs at high effort with automatic resume + validation, and pull `h2h_200_key.csv` **only after** all three CLIs finish:
 ```bash
+cd /home/vitaly/uni/research/profanity_research
+
 REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh exec \
   "cat triple_judge/workspace/h2h_200.jsonl" > triple_judge/workspace/h2h_200.jsonl
-mkdir -p triple_judge/runs/h2h_200
-```
-Run each local CLI (`Opus 5.5` -> `verdicts_claude.jsonl`, `GPT Astra 6.2` -> `verdicts_openai.jsonl`, `Gemini 4 Neon` -> `verdicts_gemini.jsonl`) with [triple_judge/JUDGE_AGENT_PROMPT.md](../triple_judge/JUDGE_AGENT_PROMPT.md) overriding:
-- `INPUT_JSONL=triple_judge/workspace/h2h_200.jsonl`
-- `OUTPUT_JSONL=triple_judge/runs/h2h_200/verdicts_<PROVIDER>.jsonl`
 
-Validate all three outputs (`triple_judge.validate_verdicts`), pull `h2h_200_key.csv` **only after** all three CLIs finish, and run `triple_judge.aggregate`:
-```bash
-for prov in claude openai gemini; do
-  PYTHONPATH=. .venv/bin/python -m triple_judge.validate_verdicts \
-    --inputs triple_judge/workspace/h2h_200.jsonl \
-    --verdicts "triple_judge/runs/h2h_200/verdicts_${prov}.jsonl"
-done
+# Run Opus 5.5 + GPT Astra 6.2 + Gemini 4 Neon at high effort (concurrent + auto-resuming):
+bash scripts/run_triple_judge_cli.sh \
+  --inputs triple_judge/workspace/h2h_200.jsonl \
+  --out-dir triple_judge/runs/h2h_200 \
+  --providers claude,openai,gemini \
+  --effort high \
+  --parallel
 
+# ONLY AFTER all 3 pass validation above, pull the private key and aggregate:
 REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh exec \
   "cat triple_judge/private/h2h_200_key.csv" > triple_judge/private/h2h_200_key.csv
 chmod 600 triple_judge/private/h2h_200_key.csv
