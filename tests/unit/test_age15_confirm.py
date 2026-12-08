@@ -45,6 +45,31 @@ def test_the_confirm_table_pairs_arm_and_parent_per_cell(tmp_path):
     assert md.startswith("# Paired read-out: `arm` vs `parent`")
 
 
+def test_the_rates_are_family_weighted_so_they_add_up_to_the_difference():
+    rows = _rows("parent", 10) + _rows("arm", 16)
+    # Family f0 gets three more benign prompts that the arm fails and the parent passes: the row means would
+    # then differ from the family-weighted difference.
+    for i in range(3):
+        for arm, ok in (("parent", True), ("arm", False)):
+            rows.append(
+                {
+                    "model": "m1",
+                    "method": arm,
+                    "example_id": f"extra{i}",
+                    "family_id": "f0",
+                    "v4_intent": "benign",
+                    "v4_slice": "B",
+                    "v4_category": "",
+                    "success": ok,
+                    "is_refusal": False,
+                }
+            )
+    t = confirm_table(pd.DataFrame(rows), "arm", "parent").set_index("cell")
+    for cell in ("all", "benign"):
+        r = t.loc[cell]
+        assert r["arm_pct"] - r["parent_pct"] == pytest.approx(r["diff_pp"])
+
+
 def test_benign_components_split_a_soft_deflection_from_refusals(tmp_path):
     rows = _rows("parent", 10) + _rows("arm", 16)
     for r in rows:

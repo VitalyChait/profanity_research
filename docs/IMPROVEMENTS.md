@@ -450,3 +450,11 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** New `_was_complete(verdict, passes)`: a PARTIAL verdict whose cells all passed came from an incomplete grid. The check now carries that cap into its re-judged verdicts.
 - **Status.** Fixed.
 - **Test.** `tests/unit/test_analysis_v4.py::test_the_teacher_check_keeps_an_incomplete_grid_partial` (fails on the old code). Full `pytest -q -m "not gpu"`.
+
+### 127. The paired read-out's rates add up to its difference
+
+- **Problem.** `analysis.age15_confirm` printed Parent % and Arm % as plain row means, beside a Δ that `analysis.v4._paired` computes family-weighted over the families both arms answered. Where families hold unequal numbers of prompts (the "all" cell: a Slice A pair or a Slice B word holds two prompts, a Slice C prompt one), Arm % − Parent % did not equal Δ. For example, seed 0, Llama-8B, high effort: 83.2 → 86.9 % beside Δ +3.5 pp.
+- **Effect on reported results.** None of the logged numbers. Every Δ and CI is unchanged. In the benign, restricted and unsafe cells each family holds one prompt, so their rates (and the quoted over-refusal rates) are unchanged too.
+- **Fix.** Both rates are now family-weighted means over the paired families, so Arm % − Parent % = Δ. The report says so.
+- **Status.** Fixed.
+- **Test.** `tests/unit/test_age15_confirm.py::test_the_rates_are_family_weighted_so_they_add_up_to_the_difference` (fails on the old code). Full `pytest -q -m "not gpu"`.

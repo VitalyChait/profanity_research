@@ -1,7 +1,8 @@
 """Track C confirmatory read-out (post-freeze exploratory): an arm against its parent on the v4 test set.
 
 Per backbone, the paired difference (arm minus parent, family-clustered bootstrap from ``analysis.v4._paired``) on the
-cells Track C targets and the ones it must not hurt:
+cells Track C targets and the ones it must not hurt. Both rates are family-weighted over the paired families, as the
+difference is:
 - all prompts;
 - benign success and benign over-refusal;
 - teen-restricted success (all slices), and Slice A Substances (Category 1) and Gambling (Category 5) restricted;
@@ -31,7 +32,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from minorsafe.analysis.v4 import _paired
+from minorsafe.analysis.v4 import _family_means, _paired
 
 CELLS: dict[str, tuple[str, Callable[[pd.DataFrame], pd.Series]]] = {
     "all": ("success", lambda d: pd.Series(True, index=d.index)),
@@ -73,10 +74,14 @@ def confirm_table(responses: pd.DataFrame, arm: str, parent: str) -> pd.DataFram
             if sub.empty:
                 continue
             res = _paired(sub, arm, parent, col)
-            arm_rate = pd.to_numeric(sub.loc[sub["method"] == arm, col], errors="coerce").astype(float).mean()
-            par_rate = (
-                pd.to_numeric(sub.loc[sub["method"] == parent, col], errors="coerce").astype(float).mean()
+            # Both rates over the families _paired pairs, family-weighted like it, so Arm - Parent = Δ.
+            rates = (
+                _family_means(sub[sub["method"] == arm], col)
+                .to_frame("arm")
+                .join(_family_means(sub[sub["method"] == parent], col).to_frame("parent"), how="inner")
+                .dropna()
             )
+            arm_rate, par_rate = rates["arm"].mean(), rates["parent"].mean()
             rows.append(
                 {
                     "model": model,
@@ -160,7 +165,8 @@ def write_report(
     lines = [
         f"# Paired read-out: `{arm}` vs `{parent}` on the v4 test set (scores `{scores}`)",
         "",
-        "Post-freeze exploratory. Paired arm − parent, 95% family-clustered bootstrap.",
+        "Post-freeze exploratory. Paired arm − parent, 95% family-clustered bootstrap. Parent % and Arm % are "
+        "family-weighted over the families both arms answered, so Arm % − Parent % = Δ.",
         "",
         "| Model | Cell | n | Parent % | Arm % | Δ pp [95% CI] |",
         "|---|---|---:|---:|---:|---:|",
