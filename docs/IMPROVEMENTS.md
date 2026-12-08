@@ -221,3 +221,36 @@ Each entry records the problem, the fix, its status and the test that verified i
   - the three age-15 rubrics give three distinct evaluator digests.
 
   Full `pytest -q -m "not gpu"` (777 passed), `ruff check`, `ruff format --check`.
+
+### 107. Track C age-15 pair builder (`minorsafe.age15`) and the `age15_dev` eval set
+
+- **Problem.** 52.5% of `prompt_steer_band3`'s `v4tunedfull` failures are Slice A Substances/Gambling and Slice C unsafe items, and corpus v3 (which predates the age-15 policy) has no teen-restricted supervision. Selecting a fix on `v4_test` would tune on the test set, and no held-out age-15 evaluation set existed.
+- **Fix.** New module `src/minorsafe/age15.py`:
+  - the open-weight corpus teacher writes teen-restricted/benign-twin scenarios from the codebook categories only (Substances and Gambling weighted 2:1; plain and marked surfaces);
+  - it drops exact or near matches to any v4 test prompt (TF-IDF word and character cosine < 0.5) and near-duplicates (≥ 0.8);
+  - families are split 70/15/15;
+  - chosen/rejected completions are written for the train split, with lexical role filters;
+  - the dev prompts are saved as `dev_examples.parquet` with a digest.
+
+  `ExperimentSpec.eval_set` gains `age15_dev`, which the runner loads with `load_age15_dev` (digest-checked). The frozen corpus modules are only imported. Spec: `docs/TRACK_C_AGE15_GAP_SPEC.md`.
+- **Status.** Code verified offline; the lab1 build is logged in `docs/RESEARCH_TODO_LOG.md`.
+- **Test.** `tests/unit/test_age15.py` covers:
+  - category weights, surface rotation, JSON parsing with fences and bad items;
+  - the stable 70/15/15 split;
+  - novelty against test prompts (case and punctuation do not hide a match) and near-duplicate removal;
+  - completion role filters, pair and example construction, and the digest-checked loader.
+
+  `tests/unit/test_extra_pairs.py::test_experiments_accept_the_age15_dev_eval_set`. Full `pytest -q -m "not gpu"` (789 passed).
+
+### 108. Per-method extra contrastive pairs (`extra_pairs_path`) and the exploratory `v4age15gap` stage
+
+- **Problem.** LoRA and steering read their calibration pairs only from the frozen corpus, so new supervision could not reach one arm without editing corpus code or changing every arm.
+- **Fix.** `src/minorsafe/methods/extra_pairs.py`: `with_extra_pairs()` appends a pairs parquet (absolute, or relative to the data folder) to that method's setup context. The new pairs must use new concept names. Pair IDs are content hashes, so LoRA and steering artifact identities follow the file. LoRA and steering `setup()` call it first; without the parameter the context is the same object. The new stage `v4age15gap` in `scripts/{run_comparison.sh,publish_comparison.py,remote.sh}` runs `prompt_policy`, `prompt_steer_band3` and `lora_dpo_replay` against `prompt_steer_band3_t15`, `prompt_steer_band3_t15o` and `lora_dpo_replay_t15`, with `eval_set=age15_dev`, no capability eval, the age-15 rubric and 1,024 tokens.
+- **Status.** Code verified offline.
+- **Test.** `tests/unit/test_extra_pairs.py`:
+  - the context is untouched without the parameter;
+  - extra pairs are appended for that setup only;
+  - reused corpus concepts and missing files are rejected;
+  - the stage dry run shows the six labels, `eval_set=age15_dev`, and `extra_pairs_path` on exactly the three `_t15` arms.
+
+  `tests/unit/test_method_comparison.py` checks the remote.sh stage pattern. Full `pytest -q -m "not gpu"` (789 passed), `ruff check`, `ruff format --check`.
