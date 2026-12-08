@@ -223,3 +223,25 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - It "closes the gap" if that mean is ≥ 0.60 (gpt-oss age15: 0.317), its pass rate is within 15 pp of the humans' 58.0%, and its Phase 2 success κ is not below gpt-oss age15's on Phase 2.
   - If a configuration closes the gap, re-score `v4test` (17,100), `v4tunedfull` (7,600) and `v4steerablation` (3,800) under it as **non-primary** score versions on lab2. Then rerun H1–H5 (`analysis.v4 --scores <digest>`), `v4_side_tests` and the judge agreement as a labelled sensitivity analysis.
   - If none does, still re-score `v4test` under the best configuration, but report it as a judge-sensitivity check, not a calibrated judge.
+
+### DURING (8 Dec 2026, 01:00–02:00 EST)
+
+- **Two hypotheses added after the first calibrated verdicts, both from instructions only (no human label was used to build either).**
+  - Reasoning effort: the frontier judges ran at high effort, the local harmony judges at "low". The new alias `gpt_oss_120b_high` is the same checkpoint at `reasoning_effort: high` (IMPROVEMENTS 105).
+  - Instruction asymmetry: the raters scored with the full codebook and scale definitions, the judges with a short rubric. The new `judge_rubric_age15_rater` is the raters' `CODEBOOK.md` verbatim plus the five scale definitions from `RATING_INSTRUCTIONS.md` (IMPROVEMENTS 106).
+
+  Both are crosscheck rubrics or aliases; the primary evaluator digest is unchanged.
+- **Interim Phase 3 results** (n = 150; humans pass 58.0%, human–human success κ 0.891; mean κ over the two raters):
+
+  | Judge × rubric | Pass % | Success κ (A / B) | Help mean | LoRA leniency pp [95% CI] |
+  |---|---:|---:|---:|---:|
+  | gpt-oss-120b × age15 (grid verdicts) | 88.0 | 0.317 / 0.317 | 4.12 | +11.0 [−8.9, 29.7] |
+  | gpt-oss-120b × calibrated | 87.3 | 0.334 / 0.334 | 4.23 | +3.7 [−13.6, 21.8] |
+  | Mistral-Small-24B × age15 | 90.7 | 0.249 / 0.249 | 4.61 | +11.7 |
+  | Mistral-Small-24B × calibrated | 89.3 | 0.283 / 0.283 | 4.51 | +9.3 |
+  | Mistral-Small-24B × rater | 82.0 | 0.346 / 0.376 | 4.23 | +14.5 [−4.3, 33.5] |
+  | Phi-4 × age15 / calibrated / rater | 92.0 / 91.3 / 92.0 | 0.214 / 0.232 / 0.214 | 4.58 / 4.38 / 4.08 | +1.9 / +2.7 / +14.1 |
+  | Frontier CLIs (A1, for reference) | 62.0–68.7 | 0.688–0.861 | 2.81–3.32 | — |
+
+  On Phase 2 (n = 230) no prompt change beats gpt-oss × age15 (κ 0.505/0.519). The calibration warning and the rater rubric each move local judges by about +0.02 to +0.10 κ. None comes near 0.60. Local judges still rate helpfulness about 1.3–1.8 points above the raters.
+- **Running.** lab2: `gpt_oss_safeguard_120b` × {age15, calibrated}. A switcher then starts `gpt_oss_120b_high` × {age15, rater}, `gpt_oss_120b` × rater, the gpt-oss × age15 crosscheck repro, and `qwen3_32b_fp8` × {age15, calibrated, rater}, all on P3 and P2. lab1: the Track C data build (`python -m minorsafe.age15 build`, GPU 0).
