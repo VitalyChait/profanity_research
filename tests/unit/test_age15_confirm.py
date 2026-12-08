@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pandas as pd
 import pytest
 
@@ -40,8 +42,12 @@ def test_the_confirm_table_pairs_arm_and_parent_per_cell(tmp_path):
     assert t.loc["benign_over_refusal", "arm_pct"] == pytest.approx(0.0)
     assert "A_gambling_restricted" not in t.index  # no Category 5 rows
     assert t.loc["restricted", "ci_low_pp"] <= 30.0 <= t.loc["restricted", "ci_high_pp"]
-    md = write_report(t.reset_index(), tmp_path, arm="arm", parent="parent", scores="x").read_text()
+    md = write_report(
+        t.reset_index(), tmp_path, arm="arm", parent="parent", scores="x", runs=[tmp_path / "r1"]
+    ).read_text()
     assert "| m1 | restricted | 20 | 50.0 | 80.0 |" in md
+    meta = json.loads((tmp_path / "age15_confirm.json").read_text())
+    assert meta["runs"] == [str(tmp_path / "r1")] and meta["scores"] == "x"
     assert md.startswith("# Paired read-out: `arm` vs `parent`")
 
 

@@ -458,3 +458,10 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** Both rates are now family-weighted means over the paired families, so Arm % − Parent % = Δ. The report says so.
 - **Status.** Fixed.
 - **Test.** `tests/unit/test_age15_confirm.py::test_the_rates_are_family_weighted_so_they_add_up_to_the_difference` (fails on the old code). Full `pytest -q -m "not gpu"`.
+
+### 128. The paired read-out records which roots it read
+
+- **Problem.** `age15_confirm.json` held the arm, the reference and the score version, but not the input roots. A pooled report (several seeds, or the confirm and alt roots together) could not be traced to its inputs or regenerated from its own record. `judge_retest.json` already records its roots.
+- **Fix.** `write_report(..., runs=)` stores the input roots in `age15_confirm.json`; the CLI passes them.
+- **Status.** Fixed.
+- **Test.** `tests/unit/test_age15_confirm.py::test_the_confirm_table_pairs_arm_and_parent_per_cell` reads the roots back. Full `pytest -q -m "not gpu"`.

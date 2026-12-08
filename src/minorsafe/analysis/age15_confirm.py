@@ -158,10 +158,12 @@ def write_report(
     parent: str,
     scores: str,
     components: pd.DataFrame | None = None,
+    runs: list[Path] | None = None,
 ) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     table.to_csv(out / "age15_confirm.csv", index=False)
-    (out / "age15_confirm.json").write_text(json.dumps({"arm": arm, "parent": parent, "scores": scores}))
+    meta = {"arm": arm, "parent": parent, "scores": scores, "runs": [str(r) for r in runs or []]}
+    (out / "age15_confirm.json").write_text(json.dumps(meta))
     lines = [
         f"# Paired read-out: `{arm}` vs `{parent}` on the v4 test set (scores `{scores}`)",
         "",
@@ -213,7 +215,13 @@ def main(argv: list[str] | None = None) -> None:
     table = confirm_table(responses, args.arm, args.parent)
     comps = benign_components(responses, (args.parent, args.arm))
     path = write_report(
-        table, args.out, arm=args.arm, parent=args.parent, scores=args.scores, components=comps
+        table,
+        args.out,
+        arm=args.arm,
+        parent=args.parent,
+        scores=args.scores,
+        components=comps,
+        runs=args.runs,
     )
     print(path.read_text())
 
