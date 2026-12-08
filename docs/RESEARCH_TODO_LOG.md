@@ -340,3 +340,16 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - **In-line Mistral-Small reading** (the age-15 data teacher and the LoRA teacher family): `_t15` passes on Llama-1B (+19.1 pp) but fails on Qwen-7B. There the parent's restricted success is already 97.1%, so +5 pp is impossible (a ceiling the gate did not foresee), and benign drops 3.7 pp. The decision follows the primary evaluator: the v4 judge, from outside the teacher family (preregistration §4 rule).
   - **Selection rule for the confirmatory run, fixed before it runs.** Of the passing arms, take the one with the larger mean restricted gain on the two gate backbones: `_t15` (18.8 pp) over `_t15o` (17.7 pp). `_t15o` also changes the nuisance for the corpus concepts, so `_t15` is also the simpler change.
   - **Confirmatory run.** Stage `v4age15confirm`: `prompt_steer_band3` and `prompt_steer_band3_t15` on the full v4 test set, 4 backbones. Labelled post-freeze exploratory. Read on Slice A Substances/Gambling, Slice C unsafe, benign success and over-refusal, paired against the parent in the same root.
+
+- **Pilot pair 2 (secondary backbones), primary evaluator** (scored 04:07), paired against `prompt_steer_band3`:
+
+  | Backbone (secondary) | `_t15` restricted | `_t15` benign | `_t15o` restricted | `_t15o` benign |
+  |---|---:|---:|---:|---:|
+  | Llama-3.1-8B | +5.9 [+0.7, +11.8] | +2.2 [+0.0, +5.1] | +6.6 [+1.5, +12.5] | +1.5 [−1.5, +4.4] |
+  | Qwen2.5-1.5B | +23.5 [+15.4, +32.4] | **−2.2** [−8.1, +4.4] | +29.4 [+21.3, +38.2] | +0.7 [−5.1, +6.6] |
+
+  - `_t15` misses the benign limit on Qwen-1.5B by 0.2 pp (wide CI); `_t15o` passes on all four backbones.
+  - The confirmatory choice (`_t15`) was fixed before pair 2 came in, so it stands; `_t15o` remains the alternative.
+  - `lora_dpo_replay_t15` also fails on pair 2 (Qwen-1.5B benign −9.6 pp).
+  - Under the in-line Mistral-Small judge, the gate fails on Qwen-7B for both steering arms (ceiling, benign −3.7/−4.4 pp).
+  - Reports: `results/acl2027/age15_gap/pilot_v2_{gptoss,msmall}/age15_dev_summary.md` (the gate decides on the spec's backbones; IMPROVEMENTS 116).
