@@ -93,6 +93,16 @@ def test_replies_one_judge_missed_are_left_out_and_repeated_keys_refused():
         m.report({"a": a, "b": b}, ["x"], ["b"], n_boot=10)
 
 
+def test_replies_the_first_judge_did_not_score_keep_their_family():
+    m = _module()
+    full = _frame({"lora": [1, 0] * 10, "raw": [1, 0] * 10})
+    partial = full[full["model"] == "m1"]  # a judge that scored one backbone only, listed first
+    rows = m.judged({"partial": partial, "full": full})
+    assert rows["unit"].notna().all() and len(rows) == len(full)
+    sp = m.self_preference(rows, "full", "full", n_boot=10)
+    assert sp["n_lora"] + sp["n_other"] == len(full)
+
+
 def test_kappa_matches_a_hand_computed_value():
     m = _module()
     # 2x2 table over 20 prompts x 2 backbones: both pass 8, both fail 8, a only 2, b only 2 (per backbone).

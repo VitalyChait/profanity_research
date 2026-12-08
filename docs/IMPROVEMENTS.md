@@ -473,3 +473,11 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** Rows are matched on every identifying column both frames hold (`run_id`, `method`, `seed`, `example_id`), with `validate="one_to_one"`.
 - **Status.** Fixed.
 - **Test.** `tests/unit/test_judge_retest.py::test_two_arms_and_two_seeds_of_one_backbone_are_never_cross_paired` (fails on the old code). Full `pytest -q -m "not gpu"`.
+
+### 130. Judge agreement keeps the family of replies the first judge did not score
+
+- **Problem.** `scripts/judge_agreement_v4.py::judged` outer-merges every judge's replies, but took the analysis unit (prompt family) from the first judge's rows only. A reply that the first judge did not score got no unit, and `self_preference` then dropped it silently. This mattered whenever a partial judge (such as Mistral-Large-4, 14/36 shards) came first in `--judge`.
+- **Effect on reported results.** None. Both reports (`results/acl2027/v4_judge_agreement/agreement_{three_judges,msmall_gptoss}.json`) list Mistral-Small (all 17,100 replies) first, and the self-preference counts add up to 17,100.
+- **Fix.** Every judge's rows carry their unit; after each merge a missing unit is filled from the newly merged judge.
+- **Status.** Fixed.
+- **Test.** `tests/unit/test_judge_agreement_v4.py::test_replies_the_first_judge_did_not_score_keep_their_family` (fails on the old code). Full `pytest -q -m "not gpu"`.

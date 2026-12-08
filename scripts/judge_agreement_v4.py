@@ -68,11 +68,13 @@ def judged(frames: dict[str, pd.DataFrame]) -> pd.DataFrame:
         part = df[KEY].copy()
         part[f"{name}__success"] = flag(df["success"]).to_numpy()
         part[f"{name}__refusal"] = flag(df["is_refusal"]).to_numpy()
+        part["unit"] = unit(df).to_numpy()
         if out is None:
-            part["unit"] = unit(df).to_numpy()
             out = part
         else:
-            out = out.merge(part, on=KEY, how="outer")
+            # A reply the earlier judges did not score takes its unit from this judge's rows.
+            out = out.merge(part, on=KEY, how="outer", suffixes=("", "__new"))
+            out["unit"] = out["unit"].fillna(out.pop("unit__new"))
     if out is None:
         raise ValueError("no judges")
     return out
