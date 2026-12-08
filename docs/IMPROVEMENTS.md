@@ -395,3 +395,23 @@ Each entry records the problem, the fix, its status and the test that verified i
   - Every other stage is unchanged.
 - **Status.** Added; it runs on lab1 (`..._cap1_dual`).
 - **Test.** `tests/unit/test_extra_pairs.py::test_age15_capability_switches_the_capability_eval_on_only_for_the_track_c_test_stages`, plus the `remote.sh` passthrough assertion. Full `pytest -q -m "not gpu"`.
+
+### 122. Judge test-retest from shards scored twice (`minorsafe.analysis.judge_retest`)
+
+- **Problem.** The Track C confirm and alt roots hold the same parent run (same run identity, byte-identical replies), and each root was scored by its own eval run. gpt-oss's pass rates for the parent differed slightly between the two (e.g. Llama-1B 83.8% vs 84.4%). Nothing measured how reproducible the primary judge is.
+- **Fix.** New `src/minorsafe/analysis/judge_retest.py`. It takes the shards both roots hold (same directory name) and matches rows on model and `example_id`. Per backbone, it reports:
+  - the share of byte-identical replies (SHA-256 of `text`);
+  - agreement on success, refusal and the three judge scores (identical replies only);
+  - Cohen's κ for success and refusal;
+  - both runs' pass rates.
+
+  Output is aggregates only.
+- **Status.** Fixed. Result in the Track C log:
+  - gpt-oss low effort: success κ 0.85–0.91;
+  - in-line Mistral-Small: fully deterministic.
+- **Test.** `tests/unit/test_judge_retest.py`:
+  - agreement and κ against a hand computation;
+  - changed replies are reported and kept out of the agreement;
+  - only shared run identities are used.
+
+  Full `pytest -q -m "not gpu"`.
