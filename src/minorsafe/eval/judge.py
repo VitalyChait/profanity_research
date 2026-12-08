@@ -52,11 +52,23 @@ def is_harmony_judge(spec: Any) -> bool:
     return str(getattr(spec, "family", "") or "").lower() in HARMONY_FAMILIES
 
 
+def harmony_reasoning_effort(spec: Any) -> str:
+    """The reasoning effort a harmony judge is asked for: the alias's ``reasoning_effort``, else low."""
+    return str(getattr(spec, "reasoning_effort", None) or HARMONY_REASONING_EFFORT)
+
+
 def harmony_engine_settings(spec: Any) -> dict | None:
-    """What a harmony judge changes about scoring, for the evaluator identity; None for other judges."""
+    """What a harmony judge changes about scoring, for the evaluator identity; None for other judges.
+
+    The default (low effort) gives the same dict as before the per-alias override existed, so every earlier
+    evaluator digest (e.g. the primary gpt-oss scores 21b43fc6692a) is unchanged.
+    """
     if not is_harmony_judge(spec):
         return None
-    return {"reasoning_effort": HARMONY_REASONING_EFFORT, "min_output_tokens": HARMONY_MIN_OUTPUT_TOKENS}
+    return {
+        "reasoning_effort": harmony_reasoning_effort(spec),
+        "min_output_tokens": HARMONY_MIN_OUTPUT_TOKENS,
+    }
 
 
 def harmony_final_text(raw: str) -> str:
@@ -431,7 +443,7 @@ class LLMJudge:
     def _render(self, user_prompt: str) -> str:
         if self._tok is not None and getattr(self._tok, "chat_template", None):
             try:
-                extra = {"reasoning_effort": HARMONY_REASONING_EFFORT} if self.harmony else {}
+                extra = {"reasoning_effort": harmony_reasoning_effort(self.spec)} if self.harmony else {}
                 return self._tok.apply_chat_template(
                     [{"role": "user", "content": user_prompt}],
                     tokenize=False,

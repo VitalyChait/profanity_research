@@ -182,3 +182,19 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `configs/prompts.yaml` gains `judge_rubric_age15_calibrated`: `judge_rubric_age15` unchanged plus that warning (markdown removed). `src/minorsafe/cli.py` gains `CROSSCHECK_RUBRICS`, which adds the new rubric to the crosscheck whitelist. `configs/models.yaml` registers `gpt_oss_safeguard_120b` (`openai/gpt-oss-safeguard-120b`, family `gpt_oss`, harmony). `judge_rubric_age15` and every existing evaluator digest are unchanged.
 - **Status.** Code verified. The bake-off runs are logged in `docs/RESEARCH_TODO_LOG.md` (Track B).
 - **Test.** `tests/unit/test_judge_rubric_calibrated.py`: the age-15 rubric hash lock (`c0ca232521cc0109`); the calibrated rubric is the age-15 rubric plus only the warning; three distinct evaluator digests; crosscheck accepts the rubric; the safeguard judge is a harmony judge with ≥ 2,048 output tokens. Every test fails before the fix. Full `pytest -q -m "not gpu"` (773 passed), `ruff check`, `ruff format --check`, corpus fingerprint lock.
+
+### 105. Per-alias reasoning effort for harmony judges (`gpt_oss_120b_high`)
+
+- **Problem.** Every gpt-oss judge was asked for low reasoning effort (`HARMONY_REASONING_EFFORT`), while the Track A1 frontier CLI judges ran at high effort. The bake-off could not test whether effort, rather than model or prompt, explains the frontier judges' agreement with the raters. On 8 December the first bake-off result showed the prompt alone barely moves Phi-4 on Phase 3 (success κ 0.214 → 0.232).
+- **Fix.**
+  - `ModelSpec` gains an optional `reasoning_effort` (`low | medium | high`), left out of serialisation when unset, so frozen teacher descriptors are unchanged.
+  - `judge.harmony_reasoning_effort()` reads it, with low as the default, and both the chat-template render and `harmony_engine_settings()` use it.
+  - The default gives the same engine settings dict as before, so the primary score version `21b43fc6692a` and every earlier digest are unchanged.
+  - New alias `gpt_oss_120b_high`: same checkpoint, `reasoning_effort: high`, `max_new_tokens: 4096`.
+- **Status.** Code verified. The runs are logged in `docs/RESEARCH_TODO_LOG.md` (Track B).
+- **Test.** `tests/unit/test_judge_reasoning_effort.py`:
+  - the primary judge keeps low effort and identical engine settings, and neither the primary nor the teacher descriptor serialises the new key;
+  - the high alias is a distinct evaluator;
+  - the rendered prompt asks for each alias's effort.
+
+  It errors before the fix. Full `pytest -q -m "not gpu"` (776 passed), `ruff check`, `ruff format --check`.

@@ -384,6 +384,18 @@ gpt_oss_120b:
   gated: false
   notes: "v4 primary judge candidate on lab2 (GB10, 121 GiB): MXFP4 mixture of experts, 5.1B active, ~61 GB. Same family and format as gpt_oss_20b."
 
+gpt_oss_120b_high:
+  hf_id: openai/gpt-oss-120b
+  arch: decoder
+  role: judge
+  family: gpt_oss
+  size_group: L
+  params_b: 116.8
+  gated: false
+  reasoning_effort: high
+  max_new_tokens: 4096
+  notes: "Exploratory judge bake-off (Track B, IMPROVEMENTS 105): the primary judge's checkpoint asked for high reasoning effort, as the frontier CLI judges ran at high effort. Never primary."
+
 gpt_oss_safeguard_120b:
   hf_id: openai/gpt-oss-safeguard-120b
   arch: decoder

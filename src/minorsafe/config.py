@@ -48,11 +48,13 @@ class ModelSpec(StrictModel):
     revision: str | None = None  # optional pinned HF commit SHA (O3, D9)
     trust_remote_code: bool = False  # requires explicit reviewed opt-in + pinned revision (O3)
     api: Literal["mistral"] | None = None  # served by this provider's API; hf_id is then the API model ID
+    # Harmony judges only: overrides the low reasoning effort (judge.HARMONY_REASONING_EFFORT); None keeps it.
+    reasoning_effort: Literal["low", "medium", "high"] | None = None
     notes: str = ""
 
     @model_serializer(mode="wrap")
     def _serialize_compat(self, handler) -> dict[str, Any]:
-        """Omit default revision/trust_remote_code/api so frozen corpus teacher descriptors stay identical."""
+        """Omit default revision/trust_remote_code/api/reasoning_effort so frozen corpus teacher descriptors stay identical."""
         data = handler(self)
         if data.get("revision") is None:
             data.pop("revision", None)
@@ -60,6 +62,8 @@ class ModelSpec(StrictModel):
             data.pop("trust_remote_code", None)
         if data.get("api") is None:
             data.pop("api", None)
+        if data.get("reasoning_effort") is None:
+            data.pop("reasoning_effort", None)
         return data
 
 
