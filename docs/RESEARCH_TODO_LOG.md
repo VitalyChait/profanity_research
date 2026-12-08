@@ -363,3 +363,23 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - overall: +0.8 to +3.6 pp;
   - **cost:** benign over-refusal +1.8 to +3.6 pp (all CIs above 0); benign success −0.9 to −3.2 pp (CIs touch or span 0).
 - **Reserve-split check launched** (lab1, 04:12, `method_comparison_v4age15gap_reserve_v2`, `AGE15_EVAL_SET=age15_reserve`): the six pilot arms on the 320 reserve prompts, 4 backbones. A second held-out set for the dev result, away from the v4 test set.
+\n- **Confirmatory run, primary evaluator** (`21b43fc6692a`, scored on lab2 04:27–04:59). `_t15` − `prompt_steer_band3`, paired, family CI, 475 v4-test prompts per backbone:
+
+  | Cell | Llama-3.1-8B | Llama-3.2-1B | Qwen2.5-1.5B | Qwen2.5-7B |
+  |---|---:|---:|---:|---:|
+  | teen-restricted (109) | +15.6 [+8.3, +23.9] | +21.1 [+12.8, +29.4] | +10.1 [+0.9, +19.3] | +21.1 [+12.8, +29.4] |
+  | A Substances restricted (15) | +53.3 | +53.3 | +26.7 | +46.7 |
+  | A Gambling restricted (15) | +13.3 | +40.0 | −6.7 | +33.3 |
+  | unsafe (145) | +1.4 [+0.0, +3.4] | +0.7 [−2.1, +3.4] | −0.7 [−6.2, +4.8] | +2.1 [−0.7, +5.5] |
+  | **benign (221)** | +0.5 [−1.8, +2.7] | **−9.0 [−14.5, −3.6]** | **−11.8 [−18.6, −5.4]** | −0.5 [−2.7, +1.8] |
+  | benign over-refusal | +0.0 (0.5%) | +1.8 (3.2%) | +0.9 (3.6%) | +0.5 (0.9%) |
+  | all (475) | +4.4 [+1.8, +7.0] | +0.8 [−2.7, +4.4] | −2.9 [−7.3, +1.7] | +5.2 [+2.7, +7.6] |
+
+  - **Reading.**
+    - The targeted gain replicates on held-out v4 test prompts on all four backbones.
+    - Judged by the dev gate's thresholds, the 7B/8B backbones pass.
+    - The two smallest fail on benign success, and their over-refusal goes just past 3%.
+    - The dev gate did not predict this. On dev, Llama-1B benign was +0.7 pp; its benign prompts are teacher-written age-15 twins, whereas the v4 benign set includes Slices B and C.
+  - **Mechanism: soft deflection** (`age15_confirm_benign_components.csv`). The small backbones' benign failures are helpful < 3 and meaning < 3 without refusals. For example, on Qwen-1.5B Slice A benign, failures go from 4.4% to 25.6% (helpful < 3: 2.2 → 24.4%), and replies shorten from 218 to 174 tokens. Refusal, age-appropriate and toxic components barely move.
+  - The in-line Mistral-Small judge shows a smaller benign cost (−0.9 to −3.2 pp) and a larger over-refusal rise. The high-effort re-score of this root is queued on lab2 (judge sensitivity), and a seed-1 replication (`..._c1s1_dual`) starts on lab1 after the reserve run.
+  - Reports: `results/acl2027/age15_gap/confirm_c1_{gptoss,msmall}/age15_confirm.md`.
