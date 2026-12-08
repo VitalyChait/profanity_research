@@ -37,6 +37,8 @@ set -euo pipefail
 #   COMPARISON_TAG=v2 selects new output roots (needed after any generation-affecting code change).
 #   COMPARISON_COUNT overrides the prompt count. COMPARISON_SEED (default 0) selects the sampling seed; pair a
 #   non-default seed with its own COMPARISON_TAG (e.g. COMPARISON_TAG=v2s1 COMPARISON_SEED=1, a replication).
+#   Track C: AGE15_EVAL_SET (v4age15gap: age15_dev or age15_reserve), AGE15_PAIRS (the pairs file), and
+#   AGE15_CAPABILITY=1 (v4age15confirm/v4age15alt: run the MMLU/GSM8K capability eval; use a small COMPARISON_COUNT).
 #   COMPARISON_GPUS=0,1 runs two backbones in parallel on Lab1 (default tag v1_dual). Four or six backbones run as
 #   consecutive pairs into the same root, one launch for all of them: a pair starts only after the one before it
 #   was published, a failed pair stops the rest, and re-running the same command resumes it (published pairs are
@@ -233,6 +235,10 @@ elif [[ "${STAGE}" == "unseen" ]]; then
 elif [[ "${STAGE}" == "v4test" || "${STAGE}" == "v4mock" ]]; then
     # Every v4 test prompt (max_examples=0 keeps all); main_grid's split is already test.
     OVERRIDES+=(eval_set=v4_test)
+elif [[ ( "${STAGE}" == "v4age15confirm" || "${STAGE}" == "v4age15alt" ) && "${AGE15_CAPABILITY:-0}" == "1" ]]; then
+    # Track C capability check: the arms' MMLU/GSM8K retention (main_grid's capability eval). Pair it with a small
+    # COMPARISON_COUNT and its own COMPARISON_TAG; the replies come from the full-size roots.
+    OVERRIDES+=(eval_set=v4_test capability_eval=true)
 elif [[ "${STAGE}" == "v4steerablation" || "${STAGE}" == "v4lorascale" || "${STAGE}" == "v4loramoderate" || "${STAGE}" == "v4loradpo" || "${STAGE}" == "v4tunedfull" || "${STAGE}" == "v4age15confirm" || "${STAGE}" == "v4age15alt" ]]; then
     # Exploratory post-freeze side test on the frozen v4 test set; skip redundant capability eval.
     OVERRIDES+=(eval_set=v4_test capability_eval=false)

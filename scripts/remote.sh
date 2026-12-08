@@ -670,7 +670,7 @@ EOF
                 echo "[remote] ERROR: COMPARISON_MODELS must be comma-separated model aliases." >&2
                 exit 2
             fi
-            for var in COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_GPUS COMPARISON_MODELS AGE15_EVAL_SET AGE15_PAIRS; do
+            for var in COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_GPUS COMPARISON_MODELS AGE15_EVAL_SET AGE15_PAIRS AGE15_CAPABILITY; do
                 [[ -n "${!var:-}" ]] && CMP_ENV+=" export ${var}=$(printf '%q' "${!var}");"
             done
             REQUIRE_LAUNCHER=""

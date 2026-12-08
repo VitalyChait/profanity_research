@@ -386,3 +386,12 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `runs` takes several roots. `merge_checks()` keeps each run directory name (the run identity) once, and the paired contrast then averages seeds within a family.
 - **Status.** Fixed.
 - **Test.** `tests/unit/test_age15_confirm.py::test_merge_checks_keeps_each_run_identity_once`. Full `pytest -q -m "not gpu"`.
+
+### 121. `AGE15_CAPABILITY=1`: a capability check for the Track C arms
+
+- **Problem.** The Track C v4-test stages switch the capability eval off, like every post-freeze side test. That left no MMLU/GSM8K measure of whether the extra steering direction (`_t15`, `_t15o`) costs capability.
+- **Fix.** With `AGE15_CAPABILITY=1`, `v4age15confirm` and `v4age15alt` run with `capability_eval=true` (100 MMLU + 100 GSM8K, greedy, as in the v4 grid). Pair it with a small `COMPARISON_COUNT` and its own tag; the replies come from the full roots.
+  - `remote.sh` passes the variable through.
+  - Every other stage is unchanged.
+- **Status.** Added; it runs on lab1 (`..._cap1_dual`).
+- **Test.** `tests/unit/test_extra_pairs.py::test_age15_capability_switches_the_capability_eval_on_only_for_the_track_c_test_stages`, plus the `remote.sh` passthrough assertion. Full `pytest -q -m "not gpu"`.

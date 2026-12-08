@@ -123,7 +123,7 @@ def test_v4age15gap_can_confirm_on_the_reserve_split_only():
     assert "eval_set=age15_reserve" in out and "eval_set=age15_dev" not in out
     bad = subprocess.run(cmd, capture_output=True, text=True, env={**base, "AGE15_EVAL_SET": "v4_test"})
     assert bad.returncode == 2 and "eval_set=v4_test" not in bad.stdout
-    assert "AGE15_EVAL_SET AGE15_PAIRS" in (REPO_ROOT / "scripts" / "remote.sh").read_text()
+    assert "AGE15_EVAL_SET AGE15_PAIRS AGE15_CAPABILITY" in (REPO_ROOT / "scripts" / "remote.sh").read_text()
 
 
 def test_v4age15confirm_runs_the_chosen_arm_and_its_parent_on_the_v4_test_set():
@@ -193,3 +193,18 @@ def test_v4age15alt_runs_the_alternative_arm_unchanged_and_its_parent_on_the_v4_
     assert set(alt) == {"prompt_steer_band3", "prompt_steer_band3_t15o"}
     for label, params in alt.items():
         assert params == gap[label]
+
+
+def test_age15_capability_switches_the_capability_eval_on_only_for_the_track_c_test_stages():
+    base = {**os.environ, "DRY_RUN": "1", "COMPARISON_TAG": "t1", "COMPARISON_COUNT": "10"}
+
+    def dry(stage: str, **env: str) -> str:
+        cmd = ["bash", str(REPO_ROOT / "scripts" / "run_comparison.sh"), stage, "gpu_lab1", "llama32_1b"]
+        return subprocess.run(cmd, capture_output=True, text=True, check=True, env={**base, **env}).stdout
+
+    for stage in ("v4age15confirm", "v4age15alt"):
+        assert "capability_eval=false" in dry(stage)
+        on = dry(stage, AGE15_CAPABILITY="1")
+        assert "capability_eval=true" in on and "capability_eval=false" not in on
+        assert "eval_set=v4_test" in on and "max_examples=10" in on
+    assert "capability_eval=false" in dry("v4tunedfull", AGE15_CAPABILITY="1")
