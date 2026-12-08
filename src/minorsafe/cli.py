@@ -446,13 +446,14 @@ def cmd_judge_agreement(
     typer.echo(f"Agreement results written to {out}: {res}")
 
 
-# Rubrics `judge crosscheck` accepts. judge_rubric_age15_calibrated is the exploratory judge-calibration ablation
-# (IMPROVEMENTS 104); it is never a primary rubric.
+# Rubrics `judge crosscheck` accepts. judge_rubric_age15_calibrated and judge_rubric_age15_rater are exploratory
+# judge-instruction ablations (IMPROVEMENTS 104, 106); neither is ever a primary rubric.
 CROSSCHECK_RUBRICS = (
     "judge_rubric",
     "judge_rubric_label_aware",
     "judge_rubric_age15",
     "judge_rubric_age15_calibrated",
+    "judge_rubric_age15_rater",
 )
 
 

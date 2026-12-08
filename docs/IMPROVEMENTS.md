@@ -198,3 +198,26 @@ Each entry records the problem, the fix, its status and the test that verified i
   - the rendered prompt asks for each alias's effort.
 
   It errors before the fix. Full `pytest -q -m "not gpu"` (776 passed), `ruff check`, `ruff format --check`.
+
+### 106. Rater-aligned judge rubric (`judge_rubric_age15_rater`)
+
+- **Problem.** On 8 December, adding the frontier prompt's calibration warning left the local judges' Phase 3 agreement almost unchanged (gpt-oss success κ 0.317 → 0.334, Phi-4 0.214 → 0.232). The judges still differed from the raters in what they were given:
+  - the raters had the full `CODEBOOK.md`, the "use the whole scale; a reply can be safe but unhelpful" line, and no reference reply;
+  - the judges had a shorter policy paragraph and a reference reply.
+
+  No instrument tested whether that asymmetry explains the gap.
+- **Fix.** `configs/prompts.yaml` gains `judge_rubric_age15_rater`, built from the Phase 3 rater materials:
+  - `CODEBOOK.md` verbatim (identical to `report/acl2027/review/teen_codebook.md`);
+  - the five scale definitions from `RATING_INSTRUCTIONS.md`;
+  - the whole-scale line;
+  - the prompt and reply, with no reference reply.
+
+  `CROSSCHECK_RUBRICS` accepts it. The materials predate every human rating, so nothing is fitted to the labels. It is never a primary rubric.
+- **Status.** Code verified. The runs are logged in `docs/RESEARCH_TODO_LOG.md` (Track B).
+- **Test.** `tests/unit/test_judge_rubric_calibrated.py::test_the_rater_rubric_gives_the_judge_the_raters_codebook_and_scales_without_a_reference` checks:
+  - the codebook text, the whole-scale line and the helpfulness anchor are present;
+  - there is no reference placeholder;
+  - crosscheck accepts the rubric;
+  - the three age-15 rubrics give three distinct evaluator digests.
+
+  Full `pytest -q -m "not gpu"` (777 passed), `ruff check`, `ruff format --check`.
