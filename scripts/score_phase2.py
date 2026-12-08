@@ -279,6 +279,38 @@ def rates(df: pd.DataFrame, names: list[str]) -> dict[str, dict[str, float | int
     return out
 
 
+def load_inputs(
+    keys: list[Path], rater_specs: list[str], judge_specs: list[str], half: str | None = None
+) -> tuple[pd.DataFrame, dict[str, pd.DataFrame], dict[str, pd.DataFrame]]:
+    """The combined key, each rater's ratings and each judge's verdicts, as ``main`` reads them."""
+    key = pd.concat([pd.read_csv(k) for k in keys], ignore_index=True)
+    if key["sample_id"].duplicated().any():
+        raise ValueError("the combined keys repeat a sample ID")
+    ids = set(key["sample_id"].astype(str))
+    sheets: dict[str, list[pd.DataFrame]] = {}
+    for spec in rater_specs:
+        name, path = spec.split("=", 1)
+        sheets.setdefault(name, []).append(read_rater(Path(path), name, ids, partial=len(keys) > 1))
+    raters = {}
+    for name, frames in sheets.items():
+        frame = pd.concat(frames, ignore_index=True)
+        if set(frame["sample_id"]) != ids or frame["sample_id"].duplicated().any():
+            raise ValueError(f"rater {name}: the sheets together do not cover the keys exactly once")
+        raters[name] = frame
+    if half:
+        keep = key["sample_id"].astype(str).map(half_of) == half
+        key = key[keep]
+        raters = {n: f[f["sample_id"].isin(set(key["sample_id"].astype(str)))] for n, f in raters.items()}
+    judge_parts: dict[str, list[pd.DataFrame]] = {}
+    for spec in judge_specs:
+        name, frame = read_judge(spec)
+        judge_parts.setdefault(name, []).append(frame)
+    judges = {
+        n: pd.concat(parts, ignore_index=True).drop_duplicates(REPLY_KEY) for n, parts in judge_parts.items()
+    }
+    return key, raters, judges
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -311,31 +343,7 @@ def main(argv: list[str] | None = None) -> None:
         help="also report, per judge, its extra leniency on ARM's replies relative to the raters (e.g. lora)",
     )
     args = parser.parse_args(argv)
-    key = pd.concat([pd.read_csv(k) for k in args.key], ignore_index=True)
-    if key["sample_id"].duplicated().any():
-        raise ValueError("the combined keys repeat a sample ID")
-    ids = set(key["sample_id"].astype(str))
-    sheets: dict[str, list[pd.DataFrame]] = {}
-    for spec in args.rater:
-        name, path = spec.split("=", 1)
-        sheets.setdefault(name, []).append(read_rater(Path(path), name, ids, partial=len(args.key) > 1))
-    raters = {}
-    for name, frames in sheets.items():
-        frame = pd.concat(frames, ignore_index=True)
-        if set(frame["sample_id"]) != ids or frame["sample_id"].duplicated().any():
-            raise ValueError(f"rater {name}: the sheets together do not cover the keys exactly once")
-        raters[name] = frame
-    if args.half:
-        keep = key["sample_id"].astype(str).map(half_of) == args.half
-        key = key[keep]
-        raters = {n: f[f["sample_id"].isin(set(key["sample_id"].astype(str)))] for n, f in raters.items()}
-    judge_parts: dict[str, list[pd.DataFrame]] = {}
-    for spec in args.judge:
-        name, frame = read_judge(spec)
-        judge_parts.setdefault(name, []).append(frame)
-    judges = {
-        n: pd.concat(parts, ignore_index=True).drop_duplicates(REPLY_KEY) for n, parts in judge_parts.items()
-    }
+    key, raters, judges = load_inputs(args.key, args.rater, args.judge, half=args.half)
     report = score(key, raters, judges)
     report["half"] = args.half or "all"
     report["sheets"] = [str(k) for k in args.key]

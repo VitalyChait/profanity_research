@@ -284,3 +284,20 @@ Each entry records the problem, the fix, its status and the test that verified i
   The v1 draft stays on lab1 as a record; no run reads it.
 - **Status.** Fixed before the dev pilot; the v2 build is logged in `docs/RESEARCH_TODO_LOG.md`.
 - **Test.** `tests/unit/test_age15.py::test_a_categorys_first_thirty_requests_are_distinct_prompts`; `tests/unit/test_extra_pairs.py` (stage default path). Full `pytest -q -m "not gpu"`.
+
+### 112. Judge threshold transfer: refit success thresholds on one audit, measure on another (`scripts/judge_threshold_transfer.py`)
+
+- **Problem.** Track B shows local judges rating helpfulness 1.3–1.8 points above the raters. No prompt change has lifted their Phase 3 success κ above about 0.35. Re-reading the judges' own scores with stricter success thresholds might align them with the raters, and that costs no GPU time. Fitting thresholds on Phase 3 and reporting on Phase 3 would be in-sample.
+- **Fix.**
+  - `scripts/score_phase2.py`: input loading moves into `load_inputs()` (same behaviour; `main` calls it).
+  - New `scripts/judge_threshold_transfer.py`: for each judge on two audits, it fits the success thresholds (age ≥ a; helpful ≥ h on unsafe prompts without a refusal; helpful ≥ h and meaning ≥ m on safe prompts; 54 grid points) on the calibration audit by mean Cohen κ against the raters, with ties going to the runs' rule.
+  - On the held-out audit it reports κ under the default and fitted rules, a family-bootstrap 95% CI of the gain, and pass rates. The in-sample best rule on the held-out audit is printed only as a labelled ceiling.
+  - The raters' success always uses the runs' rule.
+  - `eval/staged.py` is untouched, so no evaluator digest changes.
+- **Status.** Exploratory; results go in the Track B log.
+- **Test.** `tests/unit/test_judge_threshold_transfer.py`:
+  - the default thresholds reproduce `success_flags` (the runs' rule) on random replies, including unscored and empty ones;
+  - Cohen κ matches a hand computation;
+  - a refit on one synthetic audit undoes a +1 helpfulness inflation on another, and the CI brackets the gain.
+
+  `tests/unit/test_score_phase2.py` still passes. Full `pytest -q -m "not gpu"`.
