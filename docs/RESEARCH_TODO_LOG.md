@@ -281,6 +281,12 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - *Contaminated:* an ensemble whose members were picked after seeing the Phase 3 table (safeguard × calibrated, Mistral-Small × rater, gpt-oss × calibrated) reached 0.600 held-out. Its selection used Phase 3, so it is not a held-out result and is not counted.
   - So far, the best clean held-out success κ for an open-weight judge is about 0.50, against 0.69–0.86 for the frontier CLI judges.
 
+- **Reasoning effort is the main confound (02:41).** `gpt_oss_120b_high` is the primary checkpoint with the *unchanged* `judge_rubric_age15` at `reasoning_effort: high`.
+  - Phase 3 vs low effort (the primary verdicts): success κ **0.5993** against both raters (0.317 at low); pass rate 71.3% (humans 58.0%, low effort 88.0%).
+  - Age-appropriate κ 0.661 / 0.751 (0.309 at low); refusal κ 0.835; helpfulness mean 3.82 (4.12 at low); LoRA leniency +7.6 [−7.9, +23.7] pp.
+  - All 150 verdicts parsed; 8 min 15 s for 150 replies on the GB10 (0.30 replies/s, about 1,170 output tokens each).
+  - Against the pre-specified rule (mean κ ≥ 0.60, pass rate within 15 pp, Phase 2 κ not below low effort's): it misses the κ bar by 0.0007, meets the pass-rate condition (13.3 pp), and its Phase 2 check is queued. The frontier CLI judges also ran at high effort, so most of the Track A1 judge gap was the local judges' "low" effort, not the model or the prompt.
+
 ## Track C (8 December 2026): Targeted age-15 supervision for Substances/Gambling (exploratory)
 
 ### BEFORE (pre-specified in `docs/TRACK_C_AGE15_GAP_SPEC.md`, committed in `e25aa42` before any data were generated)
