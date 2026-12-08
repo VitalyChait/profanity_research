@@ -506,3 +506,10 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - judge agreement could drop replies that the first-listed judge missed;
   - the capability contrast crashed on an arm sharing no items with its parent;
   - the refit-rule re-read dropped unjudged replies instead of failing them.
+- **Track B, Qwen3-32B steps (POST).** lab2 13:54–15:33, all six rc=0; restored to lab1 (checksum-verified) and scored there with `score_phase2.py` and `judge_threshold_transfer.py` (same reports as above).
+  - Phase 3 κ against author / rater 2: age15 0.270 / 0.270, calibrated 0.324 / 0.324, rater 0.334 / 0.334; pass 85.3–88.7% (humans 58.0%).
+  - Phase 2 κ: age15 0.387 / 0.450, calibrated 0.329 / 0.416, rater 0.407 / 0.471.
+  - Phase-2-fitted rule, held-out Phase 3 κ: age15 0.270 → 0.373, calibrated 0.324 → 0.392, rater 0.334 → 0.403.
+  - LoRA leniency (judge − raters on LoRA replies minus others, Phase 3): +14.2 to +18.4 pp, with the calibrated rubric's CI just above 0 ([+0.8, +36.2]); gpt-oss high × rater shows a similar +17.1 [+1.1, +34.9]. Phase 2 shows none (CIs cover 0).
+  - Reading: the Qwen-family control is below gpt-oss at either effort on both sets. The 60-reply lab2 smoke test (κ 1.000 against gpt-oss on success) said only that the two judges agree with each other, not with the humans. The local judge search is complete (16 configurations); gpt-oss high effort stays the strongest local judge, and every local judge still passes more replies than the humans.
+- **lab2 (15:34):** `job_hiall.sh` started (high-effort re-score of raw, prompt_generic, prompt_concise, prompt_enc_fb, prompt_qg_fb, prompt_enc_rw into `method_comparison_v4test_v1_dual_hicore`; 24 shards to add to the 12 already scored; about 8 h). Then restore the root and run the full H1–H5 evaluation and `v4_rethreshold.py` under `f800561402bf`.
