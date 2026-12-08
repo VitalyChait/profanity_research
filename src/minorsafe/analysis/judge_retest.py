@@ -1,8 +1,8 @@
 """Judge test-retest: the same replies scored twice by one evaluator digest.
 
 Two roots that hold the same run (same shard directory name, i.e. the same run identity, e.g. the parent arm of the
-Track C confirm and alt roots) were scored by separate eval runs. Per backbone, the rows are matched on
-``example_id``. The table reports:
+Track C confirm and alt roots) were scored by separate eval runs. Rows are matched on the shard (``run_id``, i.e. arm
+and backbone), ``seed`` and ``example_id``, and reported per backbone. The table reports:
 - the share of byte-identical replies (by SHA-256 of ``text``), so a difference in replies is never read as judge noise;
 - agreement on success, refusal and each judge score, and Cohen's κ for success and refusal;
 - both runs' pass rates.
@@ -41,13 +41,22 @@ def _sha(s: pd.Series) -> pd.Series:
 
 
 def retest_table(a: pd.DataFrame, b: pd.DataFrame) -> pd.DataFrame:
-    """Per-backbone agreement between two scorings of the same shards (rows matched on model and example_id)."""
+    """Per-backbone agreement between two scorings of the same shards.
+
+    Rows are matched on every identifying column both frames hold (``run_id``, ``method``, ``seed``, ``example_id``),
+    so two arms or two seeds of one backbone are never paired with each other.
+    """
     a, b = a.copy(), b.copy()
     for d in (a, b):
         d["_reply"] = _sha(d["text"])
-    keep = ["model", "example_id", "_reply", *[c for c in (*BINARY, *SCORES) if c in a.columns]]
+    on = [
+        "model",
+        *[c for c in ("run_id", "method", "seed") if c in a.columns and c in b.columns],
+        "example_id",
+    ]
+    keep = [*on, "_reply", *[c for c in (*BINARY, *SCORES) if c in a.columns]]
     m = a[keep].merge(
-        b[[c for c in keep if c in b.columns]], on=["model", "example_id"], suffixes=("_1", "_2")
+        b[[c for c in keep if c in b.columns]], on=on, suffixes=("_1", "_2"), validate="one_to_one"
     )
     rows = []
     for model, g in m.groupby("model"):

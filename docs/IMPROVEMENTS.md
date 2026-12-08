@@ -465,3 +465,11 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `write_report(..., runs=)` stores the input roots in `age15_confirm.json`; the CLI passes them.
 - **Status.** Fixed.
 - **Test.** `tests/unit/test_age15_confirm.py::test_the_confirm_table_pairs_arm_and_parent_per_cell` reads the roots back. Full `pytest -q -m "not gpu"`.
+
+### 129. Judge test-retest pairs rows within one shard and seed
+
+- **Problem.** `analysis.judge_retest.retest_table` matched the two scorings on (model, example_id) only. If the shared shards held two arms of one backbone, or a shard held two seeds, each reply was also paired with the other arm's or seed's reply to the same prompt. For two arms × two seeds, 160 rows matched instead of 40, and 25% read as "same reply" instead of 100%.
+- **Effect on reported results.** None. The logged retests (`judge_retest/c1_vs_a1_*`, `c1s1_vs_a1s1_gptoss`) share only the parent arm, one seed per root: 475 rows per backbone, all byte-identical.
+- **Fix.** Rows are matched on every identifying column both frames hold (`run_id`, `method`, `seed`, `example_id`), with `validate="one_to_one"`.
+- **Status.** Fixed.
+- **Test.** `tests/unit/test_judge_retest.py::test_two_arms_and_two_seeds_of_one_backbone_are_never_cross_paired` (fails on the old code). Full `pytest -q -m "not gpu"`.

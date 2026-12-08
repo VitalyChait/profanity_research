@@ -48,6 +48,26 @@ def test_changed_replies_are_reported_and_left_out_of_the_agreement():
     assert r["success_agree"] == 1.0  # the only disagreement was on the changed reply
 
 
+def test_two_arms_and_two_seeds_of_one_backbone_are_never_cross_paired():
+    rows = [
+        {
+            "run_id": f"{arm}__m",
+            "model": "m",
+            "method": arm,
+            "seed": seed,
+            "example_id": f"e{i}",
+            "text": f"{arm} {seed} {i}",
+            "success": 1,
+            "is_refusal": 0,
+        }
+        for arm in ("parent", "t15")
+        for seed in (0, 1)
+        for i in range(5)
+    ]
+    (r,) = retest_table(pd.DataFrame(rows), pd.DataFrame(rows)).to_dict("records")
+    assert r["n"] == 20 and r["same_reply"] == 1.0
+
+
 def test_shared_shards_keeps_only_run_identities_in_both_roots():
     d = _frame([1, 0])
     a = [
