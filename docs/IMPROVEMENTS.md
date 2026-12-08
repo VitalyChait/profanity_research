@@ -302,3 +302,10 @@ Each entry records the problem, the fix, its status and the test that verified i
 
   `tests/unit/test_score_phase2.py` still passes. Full `pytest -q -m "not gpu"`.
 - **Addendum (ensembles).** `--ensemble NAME=j1,j2,...` adds a pseudo-judge: the members' mean 1–5 scores and their majority refusal (ties count as no refusal); a reply is unscored if any member left it unscored. Test: `test_an_ensemble_averages_scores_and_takes_the_majority_refusal`.
+
+### 113. Re-read a judged v4 grid under refit success thresholds (`scripts/v4_rethreshold.py`)
+
+- **Problem.** Thresholds refit on Phase 2 raise the local judges' held-out Phase 3 κ (IMPROVEMENTS 112). Whether H1–H5 depend on the judges' leniency was untested: the grids were only read under the runs' rule.
+- **Fix.** New `scripts/v4_rethreshold.py`. It takes a grid's score version and recomputes each row's success from the stored judge scores, merged refusal flag and detector flags under a given rule (`judge_threshold_transfer.success_at`). It reruns `analysis.v4.evaluate` under the runs' rule and the refit rule, and writes per-arm success tables, H1–H5 verdicts and tables (`rethreshold.md`, `H*_{default,refit}.csv`). It reports how many rows disagree when the runs' rule is recomputed from the stored scores (a consistency check). Exploratory sensitivity analysis only; the score versions are read, never written. A small pipe-table writer avoids the optional `tabulate` dependency.
+- **Status.** Exploratory; results go in the Track B log.
+- **Test.** `tests/unit/test_v4_rethreshold.py`: the runs' rule reproduces stored success, built with `compute_success_flag`, on random rows; a stricter rule never adds a pass; table layout. Full `pytest -q -m "not gpu"` (797 passed).

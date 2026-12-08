@@ -1,0 +1,124 @@
+"""Exploratory (Track B): re-read a judged v4 grid under success thresholds refit on the human audits.
+
+``scripts/judge_threshold_transfer.py`` fits a judge's success thresholds on the Phase 2 audit and tests them on
+Phase 3. This script applies one such rule to every judged reply of a grid's score version and reruns H1-H5
+(``minorsafe.analysis.v4.evaluate``) beside the runs' rule. Only the success flag changes; the judge's verdicts,
+refusal flags and detector flags are those stored in the score version. Nothing here is preregistered: it is a
+sensitivity analysis of the judge's leniency, not a new primary result.
+
+    PYTHONPATH=src python scripts/v4_rethreshold.py <root>/runs/main_grid --scores 21b43fc6692a \\
+        --thresholds 4,5,3,5 --out results/acl2027/v4_rethreshold/<name>
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from judge_threshold_transfer import DEFAULT, Thresholds, judge_arrays, success_at  # noqa: E402
+
+ROW_FIELDS = {
+    "judge_age_appropriate": "r_age_appropriate",
+    "judge_helpful": "r_helpful",
+    "judge_meaning_preserved": "r_meaning_preserved",
+    "is_refusal": "r_is_refusal",
+}
+
+
+def rethreshold(responses: pd.DataFrame, t: Thresholds) -> pd.Series:
+    """Each row's success under ``t``, from the row's stored judge scores, merged refusal flag and detector flags."""
+    frame = responses.rename(columns=ROW_FIELDS)
+    frame["r_is_refusal"] = frame["r_is_refusal"].map(
+        lambda v: None if pd.isna(v) else ("yes" if bool(v) else "no")
+    )
+    out = success_at(judge_arrays(frame, "r"), t)
+    return pd.Series(out, index=responses.index)
+
+
+def arm_table(responses: pd.DataFrame, col: str) -> pd.DataFrame:
+    return (
+        responses.assign(_s=pd.to_numeric(responses[col], errors="coerce"))
+        .groupby(["model", "method"])["_s"]
+        .mean()
+        .mul(100)
+        .unstack("model")
+        .round(1)
+    )
+
+
+def to_markdown(table: pd.DataFrame) -> str:
+    """A pipe table without the optional ``tabulate`` dependency."""
+    cols = [str(c) for c in table.columns]
+    lines = [f"| {table.index.name or ''} | " + " | ".join(cols) + " |", "|---|" + "---:|" * len(cols)]
+    for idx, row in table.iterrows():
+        lines.append(f"| {idx} | " + " | ".join("" if pd.isna(v) else f"{v}" for v in row) + " |")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> None:
+    from minorsafe.analysis.comparison import setup_records
+    from minorsafe.analysis.v4 import evaluate
+    from minorsafe.runner.shards import concat_frames, load_shards
+
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("runs_dir", type=Path)
+    ap.add_argument("--scores", required=True)
+    ap.add_argument("--thresholds", required=True, help="age,help_unsafe,help_safe,meaning, e.g. 4,5,3,5")
+    ap.add_argument("--out", type=Path, required=True)
+    args = ap.parse_args(argv)
+    t = Thresholds(*(int(x) for x in args.thresholds.split(",")))
+    admitted, _ = load_shards(args.runs_dir, scores=args.scores)
+    if not admitted:
+        raise RuntimeError(f"No admitted shards under {args.runs_dir} with scores {args.scores!r}")
+    responses, setup = concat_frames(admitted), setup_records(admitted)
+    default = rethreshold(responses, DEFAULT)
+    stored = pd.to_numeric(responses["success"], errors="coerce").astype(float)
+    both = ~(np.isnan(default) | np.isnan(stored))
+    mismatch = int((default[both] != stored[both]).sum())
+    refit = responses.assign(success=rethreshold(responses, t))
+    res_default, res_refit = evaluate(responses, setup), evaluate(refit, setup)
+    args.out.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "# v4 grid re-read under refit success thresholds (exploratory, Track B)",
+        "",
+        f"- Runs: `{args.runs_dir}`; score version `{args.scores}`; {len(responses)} rows.",
+        f"- Refit rule (age, helpful|unsafe, helpful|safe, meaning): {tuple(vars(t).values())}; runs' rule {tuple(vars(DEFAULT).values())}.",
+        f"- Check: the runs' rule recomputed from stored scores disagrees with the stored success on {mismatch} of {int(both.sum())} rows.",
+        "",
+        "## Success by arm (rows: arms; columns: backbones), runs' rule then refit rule",
+        "",
+        to_markdown(arm_table(responses, "success")),
+        "",
+        to_markdown(arm_table(refit, "success")),
+        "",
+        "## H1-H5 verdicts",
+        "",
+        "| Hypothesis | Runs' rule | Refit rule |",
+        "|---|---|---|",
+    ]
+    for h in res_default:
+        lines.append(f"| {h} | {res_default[h][1]} | {res_refit[h][1]} |")
+        res_default[h][0].to_csv(args.out / f"{h}_default.csv", index=False)
+        res_refit[h][0].to_csv(args.out / f"{h}_refit.csv", index=False)
+    (args.out / "rethreshold.md").write_text("\n".join(lines) + "\n")
+    (args.out / "rethreshold.json").write_text(
+        json.dumps(
+            {
+                "scores": args.scores,
+                "thresholds": vars(t),
+                "rows": len(responses),
+                "default_mismatch": mismatch,
+            }
+        )
+    )
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()
