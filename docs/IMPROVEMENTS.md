@@ -271,3 +271,16 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** The arm in `scripts/run_comparison.sh` now lists `[profanity, lexical_complexity, mature_theme, slang_toxic, age15_restricted, age15_benign]`. The two steering `_t15` arms already listed the default steering concepts plus `age15_restricted`. A comment states the rule.
 - **Status.** Fixed before the dev pilot.
 - **Test.** `tests/unit/test_extra_pairs.py::test_v4age15gap_stage_dry_run_and_expected_arms` checks that each `_t15` arm keeps its method's default concepts (read from `configs/methods/*.yaml`) and adds `age15_restricted`, and that the LoRA arm also adds `age15_benign`. Full `pytest -q -m "not gpu"`.
+
+### 111. Age-15 builder: one sampling seed per request and five sub-topics per category (`age15_v2`)
+
+- **Problem.** The first lab1 build (`data/age15_v1`, 8 Dec 01:48) sent every teacher request with the same sampling seed. Substances and Gambling make 12 requests over only 6 distinct prompt cells (surface × age rule), so the repeated cells returned identical text. 99 of 460 scenarios were dropped as near-duplicates. The dev split held 53 scenarios, with 7 restricted Substances prompts: too few to detect the pilot gate's +5 pp.
+- **Fix.** `src/minorsafe/age15.py`:
+  - `_chat_all` gives request *i* seed `seed + i`;
+  - `FACETS` rotates five sub-topics per category (five is coprime with the two surfaces and three age rules, so a category's first 30 requests are 30 distinct prompts);
+  - the default is `--n-per-category 150`;
+  - the format and folder are now `minorsafe-age15-v2` / `age15_v2`, with `scripts/run_comparison.sh` defaulting to `age15_v2/pairs.parquet`.
+
+  The v1 draft stays on lab1 as a record; no run reads it.
+- **Status.** Fixed before the dev pilot; the v2 build is logged in `docs/RESEARCH_TODO_LOG.md`.
+- **Test.** `tests/unit/test_age15.py::test_a_categorys_first_thirty_requests_are_distinct_prompts`; `tests/unit/test_extra_pairs.py` (stage default path). Full `pytest -q -m "not gpu"`.

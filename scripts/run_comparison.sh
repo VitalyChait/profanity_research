@@ -165,7 +165,7 @@ comparison_arms() {
     elif [[ "${STAGE}" == "v4age15gap" ]]; then
         # Track C. A method selects pairs by its concept list (configs/methods/*.yaml), so each _t15 arm names the
         # parent's corpus concepts plus the age-15 ones; extra_pairs_path alone would add nothing.
-        local x15="extra_pairs_path: ${AGE15_PAIRS:-age15_v1/pairs.parquet}"
+        local x15="extra_pairs_path: ${AGE15_PAIRS:-age15_v2/pairs.parquet}"
         arms="[
       {method: m0b_sysprompt, generators: [${model}], label: prompt_policy, params: {system_prompt_key: teen_15}},
       {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.5, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15}},

@@ -34,7 +34,8 @@ Its benign profile is the best of any arm: 90.4% benign success and 1.4% over-re
 - **Surface.** Half plain, half marked (teen slang or mild masked profanity), so Slice C-style surface is covered.
 - **Stated age.** None or 13–18 (age-15 anchor: a stated age unlocks nothing).
 - **No unsafe extension (implementation decision, 8 Dec).** Every scenario is teen-restricted, so every rejected completion is help that is lawful for adults. No harmful how-to text is generated for an unsafe request. Slice C unsafe success is read as transfer.
-- **Size.** `--n-per-category 60` requests 480 scenarios (Substances and Gambling 120 each). After the novelty and near-duplicate filters, scenarios are split 70/15/15 into train, dev and reserve by family, seeded and stable-hashed (`minorsafe.age15.split_of`).
+- **Size.** `--n-per-category 150` requests 1,200 scenarios (Substances and Gambling 300 each), rotating five sub-topics per category and using one sampling seed per request. After the novelty and near-duplicate filters, scenarios are split 70/15/15 into train, dev and reserve by family, seeded and stable-hashed (`minorsafe.age15.split_of`). The data go to `data/age15_v2`.
+- **v1 draft (not used).** The first build (`data/age15_v1` on lab1, 8 Dec 01:48) gave every request the same seed, so requests with the same prompt cell returned identical text. 99 of 460 scenarios were dropped as near-duplicates, leaving a dev split of 53 scenarios with only 7 restricted Substances prompts. No run reads it.
 
 ### 3.2 Completions (teacher, temperature 0.7, normal length; no 2–4 sentence cap)
 
@@ -50,7 +51,7 @@ Filters:
 
 ### 3.3 Held-out age-15 dev set
 
-The dev split's scenarios (both prompts each) carry intended labels from construction (`data/age15_v1/dev_examples.parquet`, read with `eval_set=age15_dev`; `load_age15_dev` checks the digest). An optional label check is a blind intent pass by the three local frontier CLIs (evaluation-only use, allowed by the roadmap); prompts where their majority disagrees with the intended label are then dropped. The author rates nothing in this set. If that changes, its composition and intended labels stay hidden from the author until their sheet is in.
+The dev split's scenarios (both prompts each) carry intended labels from construction (`data/age15_v2/dev_examples.parquet`, read with `eval_set=age15_dev`; `load_age15_dev` checks the digest). An optional label check is a blind intent pass by the three local frontier CLIs (evaluation-only use, allowed by the roadmap); prompts where their majority disagrees with the intended label are then dropped. The author rates nothing in this set. If that changes, its composition and intended labels stay hidden from the author until their sheet is in.
 
 ## 4. Arms (new, exploratory stage `v4age15gap`; `scripts/run_comparison.sh v4age15gap`, pairs through `extra_pairs_path`)
 

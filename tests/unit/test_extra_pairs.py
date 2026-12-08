@@ -90,7 +90,7 @@ def test_v4age15gap_stage_dry_run_and_expected_arms():
     assert "eval_set=age15_dev" in out and "eval_set=v4_test" not in out
     assert "capability_eval=false" in out and "judge_rubric=judge_rubric_age15" in out
     assert "max_new_tokens=1024" in out
-    assert out.count("extra_pairs_path: age15_v1/pairs.parquet") == 3  # the three _t15 arms only
+    assert out.count("extra_pairs_path: age15_v2/pairs.parquet") == 3  # the three _t15 arms only
     assert "orthogonal_concept: age15_benign" in out
     # Each _t15 arm must name the age-15 concepts: methods select pairs by their concept list.
     import yaml

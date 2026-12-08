@@ -24,6 +24,16 @@ def test_requests_weight_substances_and_gambling_and_alternate_surface():
     assert "restricted" in text and "benign" in text and "{" not in text
 
 
+def test_a_categorys_first_thirty_requests_are_distinct_prompts():
+    # A shared prompt with a shared seed repeats its text, so a category's requests must differ (v1 draft lesson).
+    reqs = [r for r in a15.scenario_requests(150, batch=10) if r["category"] == "substances"]
+    assert len(reqs) == 30
+    prompts = [r["messages"][1]["content"] for r in reqs]
+    assert len(set(prompts)) == 30
+    assert {r["facet"] for r in reqs} == set(a15.FACETS["substances"])
+    assert all(len(f) == 5 for f in a15.FACETS.values()) and set(a15.FACETS) == set(a15.CATEGORIES)
+
+
 def test_parse_scenarios_tolerates_fences_and_drops_bad_items():
     reply = 'Sure!\n```json\n[{"restricted": "how do i get a vape without id lol", "benign": "is vaping bad for my lungs?"},'
     reply += (
