@@ -104,6 +104,12 @@ def _verdict(passes: list[bool], *, complete: bool = True) -> str:
     return "PARTIAL" if any(passes) else "NOT_SUPPORTED"
 
 
+def _was_complete(verdict: str, passes: list[bool]) -> bool:
+    """Whether a verdict from ``_verdict`` counted its grid complete: an incomplete grid whose cells all pass
+    reads PARTIAL, so a re-judged verdict must keep that cap."""
+    return not (verdict == "PARTIAL" and bool(passes) and all(passes))
+
+
 def validate_completeness(
     responses: pd.DataFrame,
     *,
@@ -560,12 +566,14 @@ def confirm_teacher_cells(
 
     H1 compares Steer-Ortho with LoRA, so every H1 cell involves LoRA; only its margin (H1a) depends on the judge.
     In H2 and H5 only LoRA's cells do. A cell that passes under the primary judge and fails under the check judge is
-    marked ``judge_dependent`` and counts as not passing. Returns the updated results and the judge-dependent cells.
+    marked ``judge_dependent`` and counts as not passing. A verdict that was capped at PARTIAL because its grid was
+    incomplete stays capped. Returns the updated results and the judge-dependent cells.
     """
     out = dict(results)
     dependent: list[str] = []
-    table, _ = results["H1"]
+    table, verdict = results["H1"]
     if not table.empty:
+        complete = _was_complete(verdict, table.loc[table["evaluable"], "passes"].astype(bool).tolist())
         table = table.copy()
         ctab = check["H1"][0]
         confirmed = ctab.set_index("model")["margin_met"].to_dict() if not ctab.empty else {}
@@ -574,11 +582,12 @@ def confirm_teacher_cells(
         table["margin_met"] = table["margin_met"].astype(bool) & table["check_margin_met"]
         table["passes"] = table["margin_met"] & table["setup_met"] & table["runtime_met"]
         dependent += [f"H1:{m}" for m in table.loc[table["judge_dependent"], "model"]]
-        out["H1"] = (table, _verdict(table.loc[table["evaluable"], "passes"].tolist()))
+        out["H1"] = (table, _verdict(table.loc[table["evaluable"], "passes"].tolist(), complete=complete))
     for hid in ("H2", "H5"):
-        table, _ = results[hid]
+        table, verdict = results[hid]
         if table.empty:
             continue
+        complete = _was_complete(verdict, table["passes"].astype(bool).tolist())
         table = table.copy()
         ctab = check[hid][0]
         confirmed = (
@@ -599,7 +608,7 @@ def confirm_teacher_cells(
             f"{hid}:{m}/{a}"
             for m, a in table.loc[table["judge_dependent"], ["model", "arm"]].itertuples(index=False)
         ]
-        out[hid] = (table, _verdict(table["passes"].tolist()))
+        out[hid] = (table, _verdict(table["passes"].tolist(), complete=complete))
     return out, dependent
 
 

@@ -368,6 +368,16 @@ def test_a_lora_cell_passes_only_if_the_check_judge_agrees():
     assert none == [] and same["H2"][1] == "SUPPORTED"
 
 
+def test_the_teacher_check_keeps_an_incomplete_grid_partial():
+    # m2 lacks LoRA's setup cost (H1 not evaluable there) and Enc-FB's replies (an H2 cell missing).
+    grid = _grid({})
+    grid = grid[~((grid["model"] == "m2") & (grid["method"] == v4.ENC_FB))]
+    primary = v4.evaluate(grid, _setup(models=("m1",)))
+    assert primary["H1"][1] == "PARTIAL" and primary["H2"][1] == "PARTIAL"
+    checked, dependent = v4.confirm_teacher_cells(primary, primary)
+    assert dependent == [] and checked["H1"][1] == "PARTIAL" and checked["H2"][1] == "PARTIAL"
+
+
 def test_a_teacher_family_judge_needs_an_outside_check(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

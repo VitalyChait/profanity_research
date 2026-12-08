@@ -442,3 +442,11 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `--pairs arm:reference,...` reports, per backbone, the paired family-clustered success difference (`analysis.v4._paired`) under both the runs' rule and the refit rule. It writes `rethreshold_pairs.md` and `pairs.csv`, and runs the same stored-vs-recomputed check. A pair with an absent arm is skipped.
 - **Status.** Fixed.
 - **Test.** `tests/unit/test_v4_rethreshold.py::test_pair_table_reports_paired_contrasts_under_both_rules`. Full `pytest -q -m "not gpu"`.
+
+### 126. The teacher-family check no longer lifts an incomplete grid's verdict to SUPPORTED
+
+- **Problem.** `analysis.v4.confirm_teacher_cells` re-derived the H1, H2 and H5 verdicts with `_verdict(passes)` and dropped the `complete` flag that `h1`/`h2`/`h5` had used. On an incomplete grid (a backbone without LoRA's setup cost, or a missing arm), a verdict capped at PARTIAL came back SUPPORTED, even when the check judge agreed on every cell.
+- **Effect on reported results.** None. The only report that ran the check (Mistral-Small, `results/acl2027/v4_analysis_mistral_small/`) used `--strict` on the complete 36-shard grid. The gpt-oss primary and Phi-4 are outside the teacher's family, so they skip the check.
+- **Fix.** New `_was_complete(verdict, passes)`: a PARTIAL verdict whose cells all passed came from an incomplete grid. The check now carries that cap into its re-judged verdicts.
+- **Status.** Fixed.
+- **Test.** `tests/unit/test_analysis_v4.py::test_the_teacher_check_keeps_an_incomplete_grid_partial` (fails on the old code). Full `pytest -q -m "not gpu"`.
