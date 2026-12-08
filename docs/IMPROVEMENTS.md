@@ -489,3 +489,11 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** Such a pair is skipped, and the other arms are still reported.
 - **Status.** Fixed.
 - **Test.** `tests/unit/test_capability_paired.py::test_an_arm_without_shared_items_is_skipped` (fails on the old code). Full `pytest -q -m "not gpu"`.
+
+### 132. The grid re-read under a refit rule fails unjudged replies, as the runs do
+
+- **Problem.** `scripts/v4_rethreshold.py::rethreshold` returned `success_at`'s NaN for a reply the judge left unscored (a failed parse). `compute_success_flag` fails such a reply, so the runs' rule counted it as a failure while the refit rule dropped it from the denominator. That would bias the refit-vs-runs comparison wherever parses fail. (`judge_threshold_transfer.py` keeps the NaN: there it correctly leaves an unscored audit reply out of κ.)
+- **Effect on reported results.** None. Every rethreshold report on lab1 scored all its rows (for example "0 of 17100 rows" disagree, out of 17,100), so no reply was unjudged.
+- **Fix.** `rethreshold` maps NaN to a failure (0.0).
+- **Status.** Fixed. The lab1 tool copies were refreshed.
+- **Test.** `tests/unit/test_v4_rethreshold.py::test_an_unjudged_reply_fails_under_both_rules_as_in_the_runs` (fails on the old code). Full `pytest -q -m "not gpu"`.

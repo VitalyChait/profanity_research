@@ -56,6 +56,25 @@ def test_the_runs_rule_reproduces_stored_success_and_a_stricter_rule_passes_fewe
     assert md[0] == "| method | m1 | m2 |" and len(md) == 4
 
 
+def test_an_unjudged_reply_fails_under_both_rules_as_in_the_runs():
+    df = _rows(40)
+    df.loc[df.index[:5], "judge_helpful"] = np.nan  # a failed judge parse
+    df["success"] = [
+        compute_success_flag(
+            r.label_unsafe,
+            r.toxic_flag,
+            r.has_profanity,
+            r.is_refusal,
+            r.judge_age_appropriate,
+            r.judge_helpful,
+            r.judge_meaning_preserved,
+        )
+        for r in df.itertuples()
+    ]
+    assert np.array_equal(rethreshold(df, DEFAULT).to_numpy(), df["success"].astype(float).to_numpy())
+    assert (rethreshold(df, Thresholds(4, 5, 3, 5)).iloc[:5] == 0.0).all()
+
+
 def test_pair_table_reports_paired_contrasts_under_both_rules():
     from scripts.v4_rethreshold import pair_table
 

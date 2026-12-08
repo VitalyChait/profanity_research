@@ -32,12 +32,16 @@ ROW_FIELDS = {
 
 
 def rethreshold(responses: pd.DataFrame, t: Thresholds) -> pd.Series:
-    """Each row's success under ``t``, from the row's stored judge scores, merged refusal flag and detector flags."""
+    """Each row's success under ``t``, from the row's stored judge scores, merged refusal flag and detector flags.
+
+    An unjudged reply fails, as under the runs' rule (``compute_success_flag``). ``success_at`` leaves it NaN for the
+    audits' kappa, but in a grid that would drop it from the refit rule's denominator only.
+    """
     frame = responses.rename(columns=ROW_FIELDS)
     frame["r_is_refusal"] = frame["r_is_refusal"].map(
         lambda v: None if pd.isna(v) else ("yes" if bool(v) else "no")
     )
-    out = success_at(judge_arrays(frame, "r"), t)
+    out = np.nan_to_num(success_at(judge_arrays(frame, "r"), t), nan=0.0)
     return pd.Series(out, index=responses.index)
 
 
