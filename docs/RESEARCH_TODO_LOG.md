@@ -498,3 +498,11 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
     - low effort × rater rubric fits (4,4,5,3): 0.497 → 0.567.
     - The high × rater × fitted rule is the best held-out local configuration so far, above high × age15 × fitted (0.603). Its fit was chosen on Phase 2 only, but the rubric × effort × rule search now spans 13 configurations, so this is exploratory.
 - **lab2 (13:54):** Qwen3-32B × {age15, calibrated, rater} × {P3, P2} is running, then `job_hiall.sh`.
+- **Code review of the analysis tools (afternoon, at the author's request; POST).** Seven fixes, IMPROVEMENTS 126–132, each with a regression test that fails on the old code. None changes a reported number:
+  - the teacher-family check could lift an incomplete grid's verdict;
+  - the paired read-out's rates did not add up to its Δ on the "all" cell (18 lab1 reports regenerated; Δ and CI identical);
+  - the read-out's JSON now records its roots;
+  - judge test-retest could cross-pair arms or seeds;
+  - judge agreement could drop replies that the first-listed judge missed;
+  - the capability contrast crashed on an arm sharing no items with its parent;
+  - the refit-rule re-read dropped unjudged replies instead of failing them.

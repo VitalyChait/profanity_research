@@ -70,6 +70,24 @@ Keep this block current. The dated entries below it record each session, newest 
     - Security hygiene: confirm whether the old rotated `HF_TOKEN` has been revoked/replaced.
   - **Author checklist (pre-submission):** finalize OpenReview profile/conflicts and ARR reviewing duty, confirm Responsible NLP checklist (`report/acl2027/RESPONSIBLE_NLP_V4.md`), package final anonymised split-license artifact bundle once ready, and review final `main_v4.pdf`.
 
+## 8 December 2026 (afternoon): judge-sensitivity results and a code review of the analysis tools
+
+- **Author (afternoon):** document the work, make sure it is committed, and find and fix bugs in the repo.
+- **Results logged** ([docs/RESEARCH_TODO_LOG.md](RESEARCH_TODO_LOG.md), Track C and Track B):
+  - Track C under the high-effort judge (`f800561402bf`, seed 0): the restricted gain is larger (+17.4 to +26.6 pp); the small-backbone benign cost holds (−14.9 / −10.0 pp); Qwen-7B shows −3.2 pp.
+  - Phase 2 rater-rubric checks: the rater rubric does not beat the unchanged age-15 rubric at either effort.
+  - Primary-judge rerun on Phase 3: 98.7% success agreement with its first run (κ 0.94), κ against the raters 0.317 → 0.350. High effort's 0.0007 miss of the 0.60 bar is within that noise.
+  - High effort × rater rubric × Phase-2-fitted rule: held-out κ 0.676 (exploratory).
+- **Code review** (IMPROVEMENTS 126–132; each fix has a regression test that fails on the old code; 816 CPU tests pass). No reported number changes:
+  - 126: `analysis.v4.confirm_teacher_cells` lifted an incomplete grid's PARTIAL to SUPPORTED.
+  - 127: `analysis.age15_confirm` printed row-mean rates beside a family-weighted Δ; all 18 lab1 read-outs were regenerated (identical Δ and CI; "all"-cell rates moved ≤ 2.1 pp).
+  - 128: the read-out's JSON records its input roots.
+  - 129: `analysis.judge_retest` cross-paired two arms or seeds of one backbone.
+  - 130: `scripts/judge_agreement_v4.py` dropped replies the first judge did not score from the self-preference bootstrap.
+  - 131: `analysis.capability_paired` crashed on an arm with no items shared with its parent.
+  - 132: `scripts/v4_rethreshold.py` dropped unjudged replies under the refit rule instead of failing them.
+- **Running:** lab2 Qwen3-32B bake-off steps, then `job_hiall.sh` (about 8 h, high-effort re-score of the remaining six v4test arms). lab1 idle.
+
 ## 8 December 2026, Track B: local judge bake-off with a judge-prompt calibration ablation (in progress)
 
 - **Author (night of 8 Dec):** go ahead with the recommended Track B and keep the labs busy with further runs without asking first.
