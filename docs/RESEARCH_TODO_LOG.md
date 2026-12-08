@@ -489,3 +489,12 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - Reading: the Track C summary is judge-robust in direction. The high-effort judge is stricter on benign helpfulness, so it puts the benign cost at least as high as the primary does.
   - Reports: `results/acl2027/age15_gap/confirm_c1_gptoss_high/`, `confirm_c1_gptoss_high_refit_4553/`.
 - **lab2 (13:16):** the bake-off chain has started its remaining steps (the Phase 2 rater-rubric checks, the gpt-oss × age15 Phase 3 repro, Qwen3-32B × {age15, calibrated, rater} × {P3, P2}). `job_hiall.sh` (high-effort re-score of the remaining six v4test arms) follows it.
+- **Track B, remaining gpt-oss steps** (lab2 13:16–13:54; scored on lab1 with `score_phase2.py` and `judge_threshold_transfer.py`; reports `results/acl2027/judge_bakeoff/private/bakeoff_phase{2,3}.json`, `threshold_transfer.json`).
+  - **Phase 2 with the rater rubric:** low effort κ 0.478 / 0.458 and high effort 0.495 / 0.537 (author / rater 2), both below high effort with the unchanged age-15 rubric (0.582 / 0.633). Phase 2 thus agrees with Phase 3: the rater rubric does not beat the unchanged rubric.
+  - **gpt-oss Phase 3 rerun** (same judge, rubric and effort as the primary; scored again in a separate run). Against the original scores: success agreement 98.7% (κ 0.94), refusal κ 0.97, helpful exact agreement 80.7%. Its κ against the raters is 0.350, against 0.317 the first time, with a pass rate of 86.7% against 88.0%.
+    - Reading: a κ difference of about 0.03 between two runs of one judge is noise. High effort's 0.599 at the default rule (0.0007 below the pre-specified 0.60 bar) is within that noise, so the bar's verdict was effectively a coin flip. The decision stands as pre-specified (`21b43fc6692a` stays primary, high effort is a sensitivity check), and the paper should say so.
+  - **Threshold transfer, with both rater-rubric configurations added** (fit on Phase 2, held-out Phase 3):
+    - high effort × rater rubric fits (4,4,4,5): held-out κ 0.577 → **0.676**, gain CI [−0.000, +0.201], pass rate 66.7% (humans 58.0%);
+    - low effort × rater rubric fits (4,4,5,3): 0.497 → 0.567.
+    - The high × rater × fitted rule is the best held-out local configuration so far, above high × age15 × fitted (0.603). Its fit was chosen on Phase 2 only, but the rubric × effort × rule search now spans 13 configurations, so this is exploratory.
+- **lab2 (13:54):** Qwen3-32B × {age15, calibrated, rater} × {P3, P2} is running, then `job_hiall.sh`.
