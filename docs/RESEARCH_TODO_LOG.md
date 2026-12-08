@@ -363,7 +363,7 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - overall: +0.8 to +3.6 pp;
   - **cost:** benign over-refusal +1.8 to +3.6 pp (all CIs above 0); benign success −0.9 to −3.2 pp (CIs touch or span 0).
 - **Reserve-split check launched** (lab1, 04:12, `method_comparison_v4age15gap_reserve_v2`, `AGE15_EVAL_SET=age15_reserve`): the six pilot arms on the 320 reserve prompts, 4 backbones. A second held-out set for the dev result, away from the v4 test set.
-\n- **Confirmatory run, primary evaluator** (`21b43fc6692a`, scored on lab2 04:27–04:59). `_t15` − `prompt_steer_band3`, paired, family CI, 475 v4-test prompts per backbone:
+- **Confirmatory run, primary evaluator** (`21b43fc6692a`, scored on lab2 04:27–04:59). `_t15` − `prompt_steer_band3`, paired, family CI, 475 v4-test prompts per backbone:
 
   | Cell | Llama-3.1-8B | Llama-3.2-1B | Qwen2.5-1.5B | Qwen2.5-7B |
   |---|---:|---:|---:|---:|
