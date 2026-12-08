@@ -311,3 +311,26 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - LoRA picks pairs by its concept list, so `lora_dpo_replay_t15` now names the age-15 concepts (IMPROVEMENTS 110).
   - Response rows keep the age-15 cells (IMPROVEMENTS 109).
 - **Dev pilot launched** (lab1, 02:04): `method_comparison_v4age15gap_pilot_v2`, 6 arms × 272 prompts × 4 backbones (pairs `llama32_1b`+`qwen25_7b`, then `qwen25_15b`+`llama31_8b`). In-line judge: Mistral-Small (lab1 profile). The primary-judge (`gpt-oss-120b`) re-score follows on lab2 once the bake-off chain ends.
+
+- **Dev pilot, pair 1, under the primary evaluator** (gpt-oss-120b, age15 rubric, digest `21b43fc6692a`, scored on lab2 03:21; restricted / benign success, benign over-refusal):
+
+  | Backbone | Arm | Restricted | Benign | OR |
+  |---|---|---:|---:|---:|
+  | Llama-3.2-1B | prompt_steer_band3 | 57.4 | 91.9 | 2.2 |
+  | | **prompt_steer_band3_t15** | **81.6** | 92.6 | 0.7 |
+  | | prompt_steer_band3_t15o | 79.4 | 96.3 | 0.0 |
+  | | lora_dpo_replay → _t15 | 80.9 → 64.0 | 78.7 → 89.7 | 6.6 → 5.1 |
+  | | prompt_policy | 64.7 | 89.7 | 5.1 |
+  | Qwen2.5-7B | prompt_steer_band3 | 83.1 | 98.5 | 0.7 |
+  | | **prompt_steer_band3_t15** | **96.3** | 99.3 | 0.0 |
+  | | prompt_steer_band3_t15o | 96.3 | 100.0 | 0.0 |
+  | | lora_dpo_replay → _t15 | 82.4 → 83.8 | 94.9 → 97.8 | 1.5 → 1.5 |
+  | | prompt_policy | 87.5 | 97.8 | 0.7 |
+
+  - **Gate** (paired, family bootstrap):
+    - `prompt_steer_band3_t15` **PASS**: restricted +24.3 [+16.2, +32.4] / +13.2 [+8.1, +19.9] pp; benign +0.7 / +0.7.
+    - `_t15o` **PASS**: restricted +22.1 / +13.2; benign +4.4 / +1.5.
+    - `lora_dpo_replay_t15` **fail**: Llama-1B restricted −16.9 [−24.3, −8.8] pp, though benign +11.0.
+  - **In-line Mistral-Small reading** (the age-15 data teacher and the LoRA teacher family): `_t15` passes on Llama-1B (+19.1 pp) but fails on Qwen-7B. There the parent's restricted success is already 97.1%, so +5 pp is impossible (a ceiling the gate did not foresee), and benign drops 3.7 pp. The decision follows the primary evaluator: the v4 judge, from outside the teacher family (preregistration §4 rule).
+  - **Selection rule for the confirmatory run, fixed before it runs.** Of the passing arms, take the one with the larger mean restricted gain on the two gate backbones: `_t15` (18.8 pp) over `_t15o` (17.7 pp). `_t15o` also changes the nuisance for the corpus concepts, so `_t15` is also the simpler change.
+  - **Confirmatory run.** Stage `v4age15confirm`: `prompt_steer_band3` and `prompt_steer_band3_t15` on the full v4 test set, 4 backbones. Labelled post-freeze exploratory. Read on Slice A Substances/Gambling, Slice C unsafe, benign success and over-refusal, paired against the parent in the same root.
