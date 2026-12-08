@@ -1,9 +1,9 @@
 # MinorSafe Triple-LLM Judge Workspace (Claude + ChatGPT + Gemini)
 
 Self-contained annotation Codespace workspace applying MinorSafe's age-15 policy rubric (`judge_rubric_age15` + Slice B `judge_insult_addendum`) across three independent frontier judges:
-- **Anthropic Claude** (`CLAUDE_JUDGE_MODEL`, default `claude-sonnet-4-5-20250929`)
-- **OpenAI ChatGPT** (`OPENAI_JUDGE_MODEL`, default `gpt-5-2025-08-07`)
-- **Google Gemini** (`GEMINI_JUDGE_MODEL`, default `gemini-2.5-pro`)
+- **Anthropic Claude** (`CLAUDE_JUDGE_MODEL`, default `claude-opus-5-5`)
+- **OpenAI ChatGPT** (`OPENAI_JUDGE_MODEL`, default `gpt-6.2-astra`)
+- **Google Gemini** (`GEMINI_JUDGE_MODEL`, default `gemini-4-neon`)
 
 ## 1. Blindness & Secret Rules
 - `export_blinded.py` strips every `model`, `method`, `arm`, `label_unsafe`, and `example_id` field before writing `workspace/blinded_inputs.jsonl`. Keep `private/private_key.csv` (mode `0600`) separate until all three judges finish.

@@ -98,7 +98,7 @@ def make_provider_caller(
         key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
         if not key:
             raise RuntimeError("ANTHROPIC_API_KEY is missing from the environment.")
-        model_id = model or os.environ.get("CLAUDE_JUDGE_MODEL", "claude-sonnet-4-5-20250929")
+        model_id = model or os.environ.get("CLAUDE_JUDGE_MODEL", "claude-opus-5-5")
         client = anthropic.Anthropic(api_key=key)
 
         def _call_claude(prompt_text: str) -> tuple[str, int, int]:
@@ -127,7 +127,7 @@ def make_provider_caller(
         key = os.environ.get("OPENAI_API_KEY", "").strip()
         if not key:
             raise RuntimeError("OPENAI_API_KEY is missing from the environment.")
-        model_id = model or os.environ.get("OPENAI_JUDGE_MODEL", "gpt-5-2025-08-07")
+        model_id = model or os.environ.get("OPENAI_JUDGE_MODEL", "gpt-6.2-astra")
         client = OpenAI(api_key=key)
 
         def _call_openai(prompt_text: str) -> tuple[str, int, int]:
@@ -157,7 +157,7 @@ def make_provider_caller(
         key = os.environ.get("GEMINI_API_KEY", "").strip()
         if not key:
             raise RuntimeError("GEMINI_API_KEY is missing from the environment.")
-        model_id = model or os.environ.get("GEMINI_JUDGE_MODEL", "gemini-2.5-pro")
+        model_id = model or os.environ.get("GEMINI_JUDGE_MODEL", "gemini-4-neon")
         client = genai.Client(api_key=key)
 
         def _call_gemini(prompt_text: str) -> tuple[str, int, int]:
