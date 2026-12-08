@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 8 December 2026, 16:20 EST)
+## Current status (updated 8 December 2026, 16:50 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -38,6 +38,7 @@ Keep this block current. The dated entries below it record each session, newest 
     - Decision per the pre-specified rule: high-effort gpt-oss misses the 0.60 bar by 0.0007 at the default thresholds, so the confirmatory grid's core arms were re-scored under it as a judge-sensitivity check (`f800561402bf`); `21b43fc6692a` stays primary.
     - **Run-to-run noise:** the primary judge rerun on Phase 3 matches its first run on 98.7% of success flags (κ 0.94), yet its κ against the raters moves 0.317 → 0.350. A 0.0007 miss of the bar is therefore within noise; the decision stands as pre-specified.
     - High effort with the rater rubric and a Phase-2-fitted rule (4,4,4,5) reaches held-out κ 0.676 (exploratory; 16 configurations searched).
+    - **Mistral API judge removed (author, 8 Dec: no more API calls; IMPROVEMENTS 133).** `mistral_large_4`, the API client and `STAGE_MISTRAL_KEY` staging are gone. Its archived partial scores (14/36 shards) remain reported, and the §9 deviation record is unchanged.
     - **Qwen3-32B (Qwen-family control) is not competitive:** Phase 3 κ 0.270 / 0.324 / 0.334 (age15 / calibrated / rater), 0.37–0.40 with a Phase-2-fitted rule; Phase 2 0.33–0.41. The local judge search is complete.
     - **H1 efficacy is judge- and rule-sensitive.** Steering − LoRA overall:
       - high effort at the runs' rule: −7.6 to −5.5 pp (low effort: −5.9 to −2.1);
@@ -88,6 +89,12 @@ Keep this block current. The dated entries below it record each session, newest 
   - 131: `analysis.capability_paired` crashed on an arm with no items shared with its parent.
   - 132: `scripts/v4_rethreshold.py` dropped unjudged replies under the refit rule instead of failing them.
 - **Qwen3-32B bake-off steps (lab2 13:54–15:33, all rc=0; scored on lab1 16:10):** Phase 3 κ 0.270 / 0.324 / 0.334 with the age15 / calibrated / rater rubric (pass 85–89%, humans 58%); with a Phase-2-fitted rule 0.373 / 0.392 / 0.403. Phase 2 κ 0.33–0.41. It is below gpt-oss at either effort, so the local judge search ends with gpt-oss high effort as the strongest local judge.
+- **Author (16:30):** remove Mistral Large from the repo; there are no API calls any more.
+  - **Done (IMPROVEMENTS 133, 808 CPU tests pass).** Removed the `mistral_large_4` model entry, `ModelSpec.api`, `eval/api_client.py`, `LLMJudge`'s API backend, the API block of the evaluator identity, `scripts/api_judge.py`, and `STAGE_MISTRAL_KEY` staging in `remote.sh`.
+  - Every local judge's evaluator digest and the frozen teacher descriptors are unchanged.
+  - **Kept, deliberately:** the archived Mistral Large 4 scores (14 of 36 shards) and their columns in the paper's judge tables, the preregistration and its §9 deviation record (why gpt-oss became primary), and the dated history. `analysis.v4.RETIRED_JUDGE_FAMILIES` keeps those scores under the teacher-family check.
+  - The lab checkouts get the change at their next sync, after the lab2 re-score.
+  - Housekeeping slip, repaired: while checking the tests against the old code, a `git stash pop` popped an older stash (`0f3f260`, 7 Dec, a table reformat of `docs/MODERATE_TUNING_PLAN.md`). It was restored to the stash list unchanged, and the file reverted.
 - **Running:** lab2 `job_hiall.sh` since 15:34 (high-effort re-score of the remaining six v4test arms, 24 shards, about 8 h). lab1 idle.
 
 ## 8 December 2026, Track B: local judge bake-off with a judge-prompt calibration ablation (in progress)
