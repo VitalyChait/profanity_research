@@ -254,3 +254,13 @@ Each entry records the problem, the fix, its status and the test that verified i
   - the stage dry run shows the six labels, `eval_set=age15_dev`, and `extra_pairs_path` on exactly the three `_t15` arms.
 
   `tests/unit/test_method_comparison.py` checks the remote.sh stage pattern. Full `pytest -q -m "not gpu"` (789 passed), `ruff check`, `ruff format --check`.
+
+### 109. Age-15 dev summary and pilot gate (`minorsafe.analysis.age15_dev`); response rows keep the age-15 cells
+
+- **Problem.** The Track C gate in spec §5 needs restricted and benign success separately, benign over-refusal, and paired contrasts between each `_t15` arm and its parent. The response rows did not keep the age-15 category, intent or surface.
+- **Fix.**
+  - `runner/run.py` `_ROW_META_KEYS` gains `age15_category`, `age15_intent` and `age15_surface`. Runner code is not part of any generation or evaluator digest, so existing roots are unaffected.
+  - The new `src/minorsafe/analysis/age15_dev.py` reports, per backbone and arm: overall, restricted and benign success, benign over-refusal, restricted refusal, per-category restricted success, and output tokens. Each `_t15` arm gets paired differences against its parent on the same prompts, with a 95% family bootstrap. The gate is +5 pp restricted on every backbone, benign over-refusal ≤ 3% and benign drop ≤ 2 pp.
+  - It writes `age15_dev_summary.{csv,md}` and `age15_dev_gate.json`, and takes `--scores` for a non-primary score version.
+- **Status.** Code verified offline; the pilot is logged in `docs/RESEARCH_TODO_LOG.md`.
+- **Test.** `tests/unit/test_age15_dev_analysis.py` covers summary rates, a passing gate, and a gate failing on benign loss and over-refusal (interval brackets the estimate). `tests/unit/test_splits_families.py`. Full `pytest -q -m "not gpu"` (791 passed).

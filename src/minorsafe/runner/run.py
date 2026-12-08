@@ -101,6 +101,10 @@ _ROW_META_KEYS = (
     "v4_category",
     "v4_stated_age",
     "v4_term",
+    # The Track C age-15 dev set (minorsafe.age15): codebook category, intent and surface of each prompt.
+    "age15_category",
+    "age15_intent",
+    "age15_surface",
 )
 
 
