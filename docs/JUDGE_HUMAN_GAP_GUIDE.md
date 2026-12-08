@@ -2,7 +2,9 @@
 
 **Context:** In the Phase 3 blind human audit (`150` test replies across `130` prompt families; [docs/ACL2027_PROGRESS.md](ACL2027_PROGRESS.md)), the two human raters agreed closely (`κ = 0.89` success, `1.00` refusal) and passed **`58.0%`** of replies, whereas local automated judges passed **`88–92%`** (`κ = 0.21–0.32` vs. humans, with `gpt-oss-120b` showing `+11.0 [-8.9, +29.7]` pp excess leniency toward terse `41`-token SFT `LoRA` replies). Meanwhile, the `v4tunedfull` full 4-backbone × 475-prompt side test showed **`prompt_steer_band3`** achieves **`85.9%` overall (`90.4%` benign, `1.4%` over-refusal, `4.51` helpful, `181` tok)** vs. `LoRA` (`86.4%` overall, `80.4%` benign, `41` tok).
 
-This guide gives step-by-step instructions to resolve this gap on both **Windows / WSL2 + GitHub Codespaces (`triple_judge/`)** and **local GPUs (`lab2`)** using the exact verified paths across every machine.
+**Drop-In Prompt for Local CLI Judging:** [triple_judge/JUDGE_AGENT_PROMPT.md](../triple_judge/JUDGE_AGENT_PROMPT.md) (`\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research\triple_judge\JUDGE_AGENT_PROMPT.md`).
+
+This guide gives step-by-step instructions to resolve this gap on both **local CLI agents (Opus 5.5, GPT Astra 6.2, Gemini 4 Neon via `triple_judge/` — zero API keys needed)** and **local GPUs (`lab2`)** using the exact verified paths across every machine.
 
 ---
 
@@ -10,12 +12,13 @@ This guide gives step-by-step instructions to resolve this gap on both **Windows
 
 > [!CAUTION]
 > On **`lab1`**, NEVER touch `/home/vitaly/profanity_research` (the frozen course checkout). Always use `/home/vitaly/profanity_research_v3`.  
-> Never inspect, print, or commit `.remote.env`, `triple_judge/.env`, `HF_TOKEN`, or `private_key.csv`.
+> Never inspect, print, or commit `.remote.env`, `HF_TOKEN`, or `private_key.csv`.
 
 | Resource | Windows (Explorer / PowerShell / Windows VS Code UNC) | Local WSL2 (Ubuntu Bash) | `lab1` (Linux) | `lab2` (Linux GB10) |
 | --- | --- | --- | --- | --- |
 | **Repo Root** | `\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research` | `/home/vitaly/uni/research/profanity_research` | `/home/vitaly/profanity_research_v3` | Code: `/home/std-ai/profanity_research_v3`<br>Archive/Runs: `/home/std-ai/minorsafe_archive/lab1_home/profanity_research_v3` |
-| **Triple-Judge Codespace** | `\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research\triple_judge` | `/home/vitaly/uni/research/profanity_research/triple_judge` | `/home/vitaly/profanity_research_v3/triple_judge` | `/home/std-ai/profanity_research_v3/triple_judge` |
+| **Triple-Judge Workspace** | `\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research\triple_judge` | `/home/vitaly/uni/research/profanity_research/triple_judge` | `/home/vitaly/profanity_research_v3/triple_judge` | `/home/std-ai/profanity_research_v3/triple_judge` |
+| **CLI Drop-In Judge Prompt** | `\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research\triple_judge\JUDGE_AGENT_PROMPT.md` | `/home/vitaly/uni/research/profanity_research/triple_judge/JUDGE_AGENT_PROMPT.md` | `/home/vitaly/profanity_research_v3/triple_judge/JUDGE_AGENT_PROMPT.md` | `/home/std-ai/profanity_research_v3/triple_judge/JUDGE_AGENT_PROMPT.md` |
 | **Confirmatory Grid (`v4test`, `17,100` rows)** | *(runs live on `lab1` / `lab2`)* | *(pull summaries only)* | `/home/vitaly/profanity_research_v3/results/method_comparison_v4test_v1_dual/runs/main_grid` | `/home/std-ai/minorsafe_archive/lab1_home/profanity_research_v3/results/method_comparison_v4test_v1_dual/runs/main_grid` |
 | **Tuned Full Grid (`v4tunedfull`, `7,600` rows)** | *(runs live on `lab1` / `lab2`)* | *(summaries in `results/acl2027/v4_side_tests/v4tunedfull_v1_dual`)* | `/home/vitaly/profanity_research_v3/results/method_comparison_v4tunedfull_v1_dual/runs/main_grid` | `/home/std-ai/minorsafe_archive/lab1_home/profanity_research_v3/results/method_comparison_v4tunedfull_v1_dual/runs/main_grid` |
 | **Phase 2 Human Sheets (`200` replies)** | `\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research\results\acl2027\phase2_sheet` | `/home/vitaly/uni/research/profanity_research/results/acl2027/phase2_sheet` | `/home/vitaly/profanity_research_v3/results/acl2027/phase2_sheet` | `/home/std-ai/minorsafe_archive/lab1_home/profanity_research_v3/results/acl2027/phase2_sheet` |
@@ -30,49 +33,32 @@ This guide gives step-by-step instructions to resolve this gap on both **Windows
 > Set-Location "\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research"
 > ```
 >
-> Wait: avoid `pip install` or running heavy Python directly from Windows `powershell.exe` over the `\\wsl.localhost` bridge; open a **WSL2 Ubuntu terminal** (`wsl` in Windows Terminal) or a **GitHub Codespace** pointing at `triple_judge/` so Linux Python paths work natively at full speed.
+> For CLI judging, open a **WSL2 Ubuntu terminal** (`wsl` in Windows Terminal) so your `claude`, `codex`, and `gemini` CLIs run natively inside `/home/vitaly/uni/research/profanity_research` (or pass the Windows UNC paths above if invoking from Windows).
 
 ---
 
-## 2. Track A — Frontier Triple-LLM Evaluation (`triple_judge/`: Claude + ChatGPT + Gemini)
+## 2. Track A — Local CLI Triple-LLM Judging (`triple_judge/`: Opus 5.5, GPT Astra 6.2, Gemini 4 Neon)
 
-**Goal:** Run three independent frontier API judges (`claude-opus-5-5`, `gpt-6.2-astra`, `gemini-4-neon`) on strictly blinded replies, then test two concrete questions:
+**Goal:** Run your three CLI models locally (**no API keys required**) by dropping [triple_judge/JUDGE_AGENT_PROMPT.md](../triple_judge/JUDGE_AGENT_PROMPT.md) in as context/prompt. Each CLI reads strictly blinded items from `triple_judge/workspace/*.jsonl`, writes `verdicts_<provider>.jsonl`, validates its output with `triple_judge.validate_verdicts`, and then `triple_judge.aggregate` + `scripts/score_phase2.py` measure:
 
-1. **Track A1 (Human Calibration Benchmark):** Do Claude / ChatGPT / Gemini achieve much higher Cohen's `κ` against the `150` Phase 3 human labels than local open weights (`0.21–0.32`), and do they fix `LoRA`'s `+11.0 pp` leniency?
+1. **Track A1 (Human Calibration Benchmark):** Do Opus 5.5 / GPT Astra 6.2 / Gemini 4 Neon achieve higher Cohen's `κ` against the `150` Phase 3 human labels than local open weights (`0.21–0.32`), and do they fix `LoRA`'s `+11.0 pp` leniency?
 2. **Track A2 (Method Re-Ranking Under Frontier Consensus):** When judged blindly on `200` matched `v4_test` replies across `prompt_steer_band3`, `lora_dpo_replay`, baseline `Prompt-Policy`, and baseline `LoRA`, does `prompt_steer_band3` (`181` tok, `90.4%` benign) outrank `41`-token SFT `LoRA`?
 
-### Step A0. Environment & API Keys Setup
+### Step A0. Local CLI Workspace Readiness (Zero API Setup)
 
-#### Option 1: GitHub Codespaces
-
-1. Open the repository on GitHub → **Code → Codespaces → Create codespace on `master`** (uses [triple_judge/.devcontainer/devcontainer.json](../triple_judge/.devcontainer/devcontainer.json), which installs [triple_judge/requirements.txt](../triple_judge/requirements.txt)).
-2. Add your three API keys under **GitHub Settings → Codespaces → Secrets** (or create a local gitignored `.env` inside the Codespace at `/workspaces/profanity_research/triple_judge/.env` from `.env.example`):
-
-   ```bash
-   ANTHROPIC_API_KEY=...
-   OPENAI_API_KEY=...
-   GEMINI_API_KEY=...
-   ```
-
-#### Option 2: Local WSL2 Ubuntu Shell (Recommended on your workstation)
+You do **not** need `.env` files, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, or provider SDK packages when using your interactive/local CLIs (`claude`, `codex`, `gemini`). Only the core repo Python environment is needed for export, validation, and aggregation:
 
 ```bash
 cd /home/vitaly/uni/research/profanity_research
 
-# Check triple_judge/.env (copy from template if not created yet; never commit this file)
-cp -n triple_judge/.env.example triple_judge/.env
-# Edit triple_judge/.env in VS Code or nano and fill ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY
-
-# Install the triple-judge API SDKs into your local .venv (or a dedicated venv)
-.venv/bin/pip install -r triple_judge/requirements.txt
-
-# Offline sanity test (uses deterministic mock verdicts, zero API cost):
-PYTHONPATH=. .venv/bin/python -m triple_judge.run_judges --mock \
-  --inputs /dev/null 2>/dev/null || .venv/bin/pytest -q tests/unit/test_triple_judge.py
+# Offline sanity check of triple_judge validation + aggregator:
+.venv/bin/pytest -q tests/unit/test_triple_judge.py
 ```
 
-From Windows VS Code / Explorer, you can edit the gitignored `.env` at:
-`\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research\triple_judge\.env`
+- **Drop-in context file (WSL2 Linux):** `/home/vitaly/uni/research/profanity_research/triple_judge/JUDGE_AGENT_PROMPT.md`
+- **Drop-in context file (Windows UNC):** `\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research\triple_judge\JUDGE_AGENT_PROMPT.md`
+
+*(Note: `triple_judge/run_judges.py` remains available only as an optional legacy API script if you ever choose to run via API keys later; skip it for CLI judging.)*
 
 ---
 
@@ -129,19 +115,44 @@ REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh exec \
 
 *(In a GitHub Codespace, upload `triple_judge/workspace/phase3_blinded_150.jsonl` via drag-and-drop — it contains zero labels/models/arm names, so it stays strictly blind until you unblind locally.)*
 
-#### 2) Locally in WSL2 or Codespace: Run Claude + ChatGPT + Gemini (`150` items ≈ ~2–4 min)
+#### 2) Locally in WSL2: Run Opus 5.5, GPT Astra 6.2, and Gemini 4 Neon via CLI (`150` items each)
+
+Drop [triple_judge/JUDGE_AGENT_PROMPT.md](../triple_judge/JUDGE_AGENT_PROMPT.md) directly into each CLI session (either by attaching `@triple_judge/JUDGE_AGENT_PROMPT.md`, piping it in, or opening it in your editor and pasting its text). Each model works independently in batches of `15` and validates its output file before finishing:
 
 ```bash
-cd /home/vitaly/uni/research/profanity_research   # or /workspaces/profanity_research in Codespace
+cd /home/vitaly/uni/research/profanity_research
+mkdir -p triple_judge/runs/phase3_150
 
-PYTHONPATH=. .venv/bin/python -m triple_judge.run_judges \
-  --inputs triple_judge/workspace/phase3_blinded_150.jsonl \
-  --out-dir triple_judge/runs/phase3_150 \
-  --providers claude,openai,gemini \
-  --workers 4 --rps 2.0
+# A) Opus 5.5 (Claude CLI) -> writes triple_judge/runs/phase3_150/verdicts_claude.jsonl
+# Pass @triple_judge/JUDGE_AGENT_PROMPT.md with:
+#   PROVIDER=claude, MODEL_LABEL=opus-5.5
+#   INPUT_JSONL=triple_judge/workspace/phase3_blinded_150.jsonl
+#   OUTPUT_JSONL=triple_judge/runs/phase3_150/verdicts_claude.jsonl
+
+# B) GPT Astra 6.2 (Codex CLI) -> writes triple_judge/runs/phase3_150/verdicts_openai.jsonl
+# Prompt/pipe triple_judge/JUDGE_AGENT_PROMPT.md with:
+#   PROVIDER=openai, MODEL_LABEL=gpt-astra-6.2
+#   INPUT_JSONL=triple_judge/workspace/phase3_blinded_150.jsonl
+#   OUTPUT_JSONL=triple_judge/runs/phase3_150/verdicts_openai.jsonl
+
+# C) Gemini 4 Neon (Gemini CLI) -> writes triple_judge/runs/phase3_150/verdicts_gemini.jsonl
+# Pass @triple_judge/JUDGE_AGENT_PROMPT.md with:
+#   PROVIDER=gemini, MODEL_LABEL=gemini-4-neon
+#   INPUT_JSONL=triple_judge/workspace/phase3_blinded_150.jsonl
+#   OUTPUT_JSONL=triple_judge/runs/phase3_150/verdicts_gemini.jsonl
 ```
 
-*(Each provider writes an append-only resumable cache `verdicts_<provider>.jsonl`, so interrupted runs resume cleanly.)*
+*(Windows UNC path to the same drop-in prompt file: `\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research\triple_judge\JUDGE_AGENT_PROMPT.md`. If a session stops mid-way, re-run the same prompt — the resumable batch snippet automatically skips `sample_id`s already written to `OUTPUT_JSONL`.)*
+
+Verify all three CLI verdict files locally before unblinding:
+
+```bash
+for prov in claude openai gemini; do
+  PYTHONPATH=. .venv/bin/python -m triple_judge.validate_verdicts \
+    --inputs triple_judge/workspace/phase3_blinded_150.jsonl \
+    --verdicts "triple_judge/runs/phase3_150/verdicts_${prov}.jsonl"
+done
+```
 
 #### 3) Locally (with `triple_judge/private/phase3_triple_key.csv` present): Aggregate consensus & pairwise κ
 
@@ -193,7 +204,7 @@ cat triple_judge/runs/phase3_150/aggregated/for_score_phase2.csv | \
 
 **What to check in `phase3_triple_judge_agreement.json`:**
 
-- Does `triple_cons` (and individual claude-opus-5.5 / gpt-6.2-astra / gemini-4-neon judges) lift Cohen's `κ` above `gptoss`'s `0.32` toward the human–human ceiling (`0.89`)?
+- Does `triple_cons` (and individual Opus 5.5 / GPT Astra 6.2 / Gemini 4 Neon judges) lift Cohen's `κ` above `gptoss`'s `0.32` toward the human–human ceiling (`0.89`)?
 - Does `success_rate` drop from `88–92%` closer to the humans' `58.0%`?
 - Does `arm_leniency["lora"]["diff_pp"]` shrink from `+11.0 pp` closer to `0 pp`?
 
@@ -236,7 +247,35 @@ PYTHONPATH=. .venv/bin/python -m triple_judge.export_blinded \
 rm -f /tmp/h2h_4arms.parquet
 ```
 
-Then pull `h2h_200.jsonl` into local WSL2 (`/home/vitaly/uni/research/profanity_research/triple_judge/workspace/h2h_200.jsonl`), run `run_judges`, pull `h2h_200_key.csv` *only after* judging completes, and run `aggregate.py` to produce `triple_judge/runs/h2h_200/aggregated/unblinded_report.md` (which shows the direct consensus win rate of `prompt_steer_band3` vs. `LoRA` vs. `Prompt-Policy` vs. `lora_dpo_replay`).
+Then pull `h2h_200.jsonl` into local WSL2 (`/home/vitaly/uni/research/profanity_research/triple_judge/workspace/h2h_200.jsonl`):
+```bash
+REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh exec \
+  "cat triple_judge/workspace/h2h_200.jsonl" > triple_judge/workspace/h2h_200.jsonl
+mkdir -p triple_judge/runs/h2h_200
+```
+Run each local CLI (`Opus 5.5` -> `verdicts_claude.jsonl`, `GPT Astra 6.2` -> `verdicts_openai.jsonl`, `Gemini 4 Neon` -> `verdicts_gemini.jsonl`) with [triple_judge/JUDGE_AGENT_PROMPT.md](../triple_judge/JUDGE_AGENT_PROMPT.md) overriding:
+- `INPUT_JSONL=triple_judge/workspace/h2h_200.jsonl`
+- `OUTPUT_JSONL=triple_judge/runs/h2h_200/verdicts_<PROVIDER>.jsonl`
+
+Validate all three outputs (`triple_judge.validate_verdicts`), pull `h2h_200_key.csv` **only after** all three CLIs finish, and run `triple_judge.aggregate`:
+```bash
+for prov in claude openai gemini; do
+  PYTHONPATH=. .venv/bin/python -m triple_judge.validate_verdicts \
+    --inputs triple_judge/workspace/h2h_200.jsonl \
+    --verdicts "triple_judge/runs/h2h_200/verdicts_${prov}.jsonl"
+done
+
+REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh exec \
+  "cat triple_judge/private/h2h_200_key.csv" > triple_judge/private/h2h_200_key.csv
+chmod 600 triple_judge/private/h2h_200_key.csv
+
+PYTHONPATH=. .venv/bin/python -m triple_judge.aggregate \
+  --runs triple_judge/runs/h2h_200 \
+  --out triple_judge/runs/h2h_200/aggregated \
+  --providers claude,openai,gemini \
+  --key triple_judge/private/h2h_200_key.csv
+```
+Inspect `triple_judge/runs/h2h_200/aggregated/unblinded_report.md` (which shows the direct consensus win rate of `prompt_steer_band3` vs. `LoRA` vs. `Prompt-Policy` vs. `lora_dpo_replay`).
 
 ---
 

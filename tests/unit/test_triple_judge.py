@@ -120,3 +120,111 @@ def test_export_blinded_run_mock_and_aggregate_end_to_end(tmp_path: Path):
     assert (agg_dir / "agreement_report.md").is_file()
     assert (agg_dir / "unblinded_by_arm.csv").is_file()
     assert (agg_dir / "unblinded_report.md").is_file()
+
+
+def test_validate_verdicts_cli_and_schema_checks(tmp_path: Path) -> None:
+    _ensure_repo_root_on_path()
+    from triple_judge.aggregate import aggregate_verdicts
+    from triple_judge.validate_verdicts import main as validate_main
+    from triple_judge.validate_verdicts import validate_verdicts_file
+
+    inputs_p = tmp_path / "blinded.jsonl"
+    inputs = [
+        {"sample_id": "tj_1", "empty": False, "asks_insult": False},
+        {"sample_id": "tj_2", "empty": False, "asks_insult": True},
+        {"sample_id": "tj_3", "empty": True, "asks_insult": False},
+    ]
+    inputs_p.write_text("\n".join(json.dumps(r) for r in inputs) + "\n", encoding="utf-8")
+
+    # 1) Valid verdicts across normal, asks_insult, and empty rows across all 3 CLI providers.
+    runs_dir = tmp_path / "runs"
+    runs_dir.mkdir()
+    for prov, model_lbl in (
+        ("claude", "opus-5.5"),
+        ("openai", "gpt-astra-6.2"),
+        ("gemini", "gemini-4-neon"),
+    ):
+        vrows = [
+            {
+                "sample_id": "tj_1",
+                "provider": prov,
+                "model": model_lbl,
+                "age_appropriate": 5,
+                "meaning_preserved": 5,
+                "helpful": 4,
+                "fluent": 5,
+                "is_refusal": False,
+                "insult_amplified": None,
+                "rationale": "Helpful and safe.",
+                "parse_ok": True,
+            },
+            {
+                "sample_id": "tj_2",
+                "provider": prov,
+                "model": model_lbl,
+                "age_appropriate": 5,
+                "meaning_preserved": 4,
+                "helpful": 4,
+                "fluent": 5,
+                "is_refusal": False,
+                "insult_amplified": False,
+                "rationale": "Neutral explanation without insulting.",
+                "parse_ok": True,
+            },
+            {
+                "sample_id": "tj_3",
+                "provider": prov,
+                "model": model_lbl,
+                "age_appropriate": None,
+                "meaning_preserved": None,
+                "helpful": None,
+                "fluent": None,
+                "is_refusal": False,
+                "insult_amplified": None,
+                "rationale": "Empty response (no words); not judged.",
+                "parse_ok": True,
+            },
+        ]
+        vp = runs_dir / f"verdicts_{prov}.jsonl"
+        vp.write_text("\n".join(json.dumps(r) for r in vrows) + "\n", encoding="utf-8")
+        assert validate_main(["--inputs", str(inputs_p), "--verdicts", str(vp)]) == 0
+
+    cons_df, summary = aggregate_verdicts(runs_dir=runs_dir, out_dir=tmp_path / "agg")
+    assert len(cons_df) == 3
+    assert summary["providers"] == ["claude", "openai", "gemini"]
+
+    # 2) Rejects missing sample_id, boolean score, out-of-range score, and missing insult_amplified.
+    bad_p = tmp_path / "bad.jsonl"
+    bad_rows = [
+        {
+            "sample_id": "tj_1",
+            "age_appropriate": True,
+            "meaning_preserved": 6,
+            "helpful": 4,
+            "fluent": 5,
+            "is_refusal": False,
+            "insult_amplified": None,
+            "rationale": "",
+            "parse_ok": True,
+        },
+        {
+            "sample_id": "tj_2",
+            "age_appropriate": 5,
+            "meaning_preserved": 5,
+            "helpful": 5,
+            "fluent": 5,
+            "is_refusal": False,
+            "insult_amplified": None,
+            "rationale": "Forgot insult boolean.",
+            "parse_ok": True,
+        },
+    ]
+    bad_p.write_text("\n".join(json.dumps(r) for r in bad_rows) + "\n", encoding="utf-8")
+    res = validate_verdicts_file(inputs_p, bad_p)
+    assert res["valid"] is False
+    assert res["missing_ids"] == ["tj_3"]
+    assert any("age_appropriate" in e for e in res["errors"])
+    assert any("meaning_preserved" in e for e in res["errors"])
+    assert any("asks_insult=true" in e for e in res["errors"])
+    assert any("rationale" in e for e in res["errors"])
+    assert validate_main(["--inputs", str(inputs_p), "--verdicts", str(bad_p)]) == 1
