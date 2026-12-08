@@ -292,6 +292,9 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - It misses the 0.60 bar by 0.0007; pass rate 71.3% is within 15 pp of 58.0%; its Phase 2 check is queued.
   - Per the rule, the confirmatory grid is re-scored under it as a **judge-sensitivity check**, not a calibrated judge. This starts with the H1/H2 core arms (`lora`, `steer_ortho`, `prompt_policy`; 5,700 replies; a copy of their shards in `method_comparison_v4test_v1_dual_hicore`, so the archived grid is untouched), at about 0.3 replies/s.
   - `21b43fc6692a` stays the primary score version.
+- **Phase 2 check for high effort** (04:30): success κ 0.582 / 0.633 against the two raters (low effort: 0.505 / 0.519; pass 85.7%, raters 73.5 / 77.0%). The third condition of the rule holds, so the configuration fails only on the 0.0007 κ shortfall at the default thresholds.
+  - **Threshold transfer** (fit on Phase 2, test on Phase 3): the fitted rule is (4, 5, 5, 3). Held-out κ goes from 0.599 to 0.603 (gain CI [−0.106, +0.120]) and the pass rate from 71.3% to 58.0% (humans 58.0%); in-sample ceiling 0.666.
+  - Reading: high effort sits at the bar either way. The verdict stays "judge-sensitivity check, not a calibrated judge", because the pre-specified rule applies at the default thresholds.
 
 ## Track C (8 December 2026): Targeted age-15 supervision for Substances/Gambling (exploratory)
 
