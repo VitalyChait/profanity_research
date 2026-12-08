@@ -319,3 +319,15 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `scripts/remote.sh run` passes `AGE15_EVAL_SET` and `AGE15_PAIRS` through.
 - **Status.** Code verified offline; used only for a dev-selected arm.
 - **Test.** `tests/unit/test_age15.py::test_pairs_examples_and_the_dev_loader` (reserve load, digest, unknown split refused); `tests/unit/test_extra_pairs.py::test_experiments_accept_the_age15_dev_eval_set`; `::test_v4age15gap_can_confirm_on_the_reserve_split_only`. Full `pytest -q -m "not gpu"`.
+
+### 115. Track C confirmatory stage `v4age15confirm`
+
+- **Problem.** The dev gate passed (`prompt_steer_band3_t15`, primary evaluator, RESEARCH_TODO_LOG Track C). The spec allows one confirmatory run on the v4 test set, but no stage ran the chosen arm there: `v4age15gap` refuses the v4 test set by design.
+- **Fix.** New stage `v4age15confirm` in `scripts/{run_comparison.sh,publish_comparison.py,remote.sh}`. It runs `prompt_steer_band3` and `prompt_steer_band3_t15` with the same parameters as in `v4age15gap`, with `eval_set=v4_test`, no capability eval, the age-15 rubric and 1,024 tokens. Post-freeze exploratory; the preregistered grid is untouched.
+- **Status.** Code verified offline; the run is logged in `docs/RESEARCH_TODO_LOG.md`.
+- **Test.** `tests/unit/test_extra_pairs.py::test_v4age15confirm_runs_the_chosen_arm_and_its_parent_on_the_v4_test_set`:
+  - expected arms and main-grid stage;
+  - `eval_set=v4_test`, and `extra_pairs_path` on the `_t15` arm only;
+  - each arm's spec identical to its spec in `v4age15gap`.
+
+  `tests/unit/test_method_comparison.py` checks the remote.sh pattern. Full `pytest -q -m "not gpu"`.

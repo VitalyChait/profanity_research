@@ -110,7 +110,7 @@ def test_v4age15gap_stage_dry_run_and_expected_arms():
     lora = next(ln for ln in lines if "m2_lora" in ln)
     assert "age15_benign" in lora.split("concepts: [", 1)[1].split("]", 1)[0]
     src = (REPO_ROOT / "scripts" / "remote.sh").read_text()
-    assert "v4tunedfull|v4age15gap)" in src
+    assert "v4tunedfull|v4age15gap|v4age15confirm)" in src
 
 
 def test_v4age15gap_can_confirm_on_the_reserve_split_only():
@@ -123,3 +123,48 @@ def test_v4age15gap_can_confirm_on_the_reserve_split_only():
     bad = subprocess.run(cmd, capture_output=True, text=True, env={**base, "AGE15_EVAL_SET": "v4_test"})
     assert bad.returncode == 2 and "eval_set=v4_test" not in bad.stdout
     assert "AGE15_EVAL_SET AGE15_PAIRS" in (REPO_ROOT / "scripts" / "remote.sh").read_text()
+
+
+def test_v4age15confirm_runs_the_chosen_arm_and_its_parent_on_the_v4_test_set():
+    from scripts.publish_comparison import MAIN_GRID_STAGES, V4AGE15CONFIRM_ARMS, expected_arms
+
+    assert "v4age15confirm" in MAIN_GRID_STAGES
+    assert (
+        expected_arms("v4age15confirm")
+        == {"prompt_steer_band3", "prompt_steer_band3_t15"}
+        == set(V4AGE15CONFIRM_ARMS)
+    )
+    env = {**os.environ, "DRY_RUN": "1", "COMPARISON_TAG": "t1", "COMPARISON_COUNT": ""}
+    out = subprocess.run(
+        [
+            "bash",
+            str(REPO_ROOT / "scripts" / "run_comparison.sh"),
+            "v4age15confirm",
+            "gpu_lab1",
+            "llama32_1b",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    ).stdout
+    assert "eval_set=v4_test" in out and "capability_eval=false" in out and "max_new_tokens=1024" in out
+    assert out.count("label: prompt_steer_band3,") == 1 and out.count("label: prompt_steer_band3_t15,") == 1
+    assert out.count("extra_pairs_path: age15_v2/pairs.parquet") == 1
+    # The confirmed arm is the dev-gate arm, unchanged: same params as in the v4age15gap stage.
+    gap = subprocess.run(
+        ["bash", str(REPO_ROOT / "scripts" / "run_comparison.sh"), "v4age15gap", "gpu_lab1", "llama32_1b"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    ).stdout
+
+    def arm(text: str, label: str) -> str:
+        import re
+
+        (spec,) = set(re.findall(rf"label: {label}, params: \{{[^{{}}]*\}}", text))
+        return spec
+
+    for label in V4AGE15CONFIRM_ARMS:
+        assert arm(out, label) == arm(gap, label)
