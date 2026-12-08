@@ -133,8 +133,7 @@ def evaluator_identity(
         "target_fk_grade": float(target_fk_grade),
         "device": device,
     }
-    judge_api = bool(judge_hf is not None and getattr(models[judge], "api", None))
-    if settings.get("judge_backend") == "vllm" and not judge_api:
+    if settings.get("judge_backend") == "vllm":
         from minorsafe.eval.judge import JUDGE_PREFIX_CACHING
 
         # With prefix caching, a shard's scores depend on the shards scored before it (item 27).
@@ -145,10 +144,6 @@ def evaluator_identity(
 
         if harmony := harmony_engine_settings(models[judge]):
             identity.setdefault("judge_engine", {})["harmony"] = harmony
-        from minorsafe.eval.api_client import api_engine_settings
-
-        if api := api_engine_settings(models[judge]):
-            identity.setdefault("judge_engine", {})["api"] = api
         # The rubric and the Slice B insult question decide the verdicts, so editing either is a new evaluator.
         prompts = load_prompts()
         identity["judge_prompts"] = stable_hash(

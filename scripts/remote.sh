@@ -30,8 +30,7 @@ set -euo pipefail
 # owned-process matching and the duplicate-launch check.
 #   status                       Show remote live status, autopilot state, GPU utilization, and log tail
 #   logs                         Stream remote results/logs/latest.log
-#   exec '<command>'             Run a command inside REMOTE_DIR without syncing (STAGE_HF_TOKEN=1 stages HF_TOKEN;
-#                                STAGE_MISTRAL_KEY=1 also stages MISTRAL_KEY, for a judge served by the Mistral API)
+#   exec '<command>'             Run a command inside REMOTE_DIR without syncing (STAGE_HF_TOKEN=1 stages HF_TOKEN)
 #   pull                         Rsync results/ back from the remote server (excluding weights)
 #   pull-artifacts [root]        Rsync every artifact store under results/ (or results/<root>/artifacts) back,
 #                                including adapter/guard/steering weights (A2)
@@ -405,26 +404,18 @@ remote_env_prefix() {
     echo "${parts};"
 }
 
-_stage_mistral_key() {
-    [[ "${STAGE_MISTRAL_KEY:-0}" == "1" && -n "${MISTRAL_KEY:-}" ]]
-}
-
 _staged_env() {
-    # The credentials one launch hands over: HF_TOKEN, and MISTRAL_KEY only when STAGE_MISTRAL_KEY=1.
+    # The one credential a launch hands over: HF_TOKEN.
     if [[ -n "${HF_TOKEN:-}" ]]; then printf 'export HF_TOKEN=%q\n' "${HF_TOKEN}"; fi
-    if _stage_mistral_key; then printf 'export MISTRAL_KEY=%q\n' "${MISTRAL_KEY}"; fi
     return 0
 }
 
 stage_remote_hf_token() {
-    if [[ -z "${HF_TOKEN:-}" ]] && ! _stage_mistral_key; then
+    if [[ -z "${HF_TOKEN:-}" ]]; then
         return 0
     fi
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
-        local names="HF_TOKEN=***"
-        if [[ -z "${HF_TOKEN:-}" ]]; then names=""; fi
-        if _stage_mistral_key; then names="${names:+${names} }MISTRAL_KEY=***"; fi
-        echo "[remote] DRY_RUN: stage ${names} over ssh stdin to ${HF_STAGE_FILE}"
+        echo "[remote] DRY_RUN: stage HF_TOKEN=*** over ssh stdin to ${HF_STAGE_FILE}"
         return 0
     fi
     check_vpn_reachable
@@ -768,7 +759,7 @@ EOF
         # STAGE_HF_TOKEN=1 stages HF_TOKEN as a launch does (owner-only file over ssh stdin, deleted when read),
         # for a command that reads gated Hub data, e.g. the release exporter. The token never enters argv.
         EXEC_PRE=""
-        if { [[ "${STAGE_HF_TOKEN:-0}" == "1" && -n "${HF_TOKEN:-}" ]]; } || _stage_mistral_key; then
+        if [[ "${STAGE_HF_TOKEN:-0}" == "1" && -n "${HF_TOKEN:-}" ]]; then
             stage_remote_hf_token
             EXEC_PRE="if [ -f ${HF_STAGE_FILE} ]; then . ${HF_STAGE_FILE} && rm -f ${HF_STAGE_FILE}; fi; "
         fi

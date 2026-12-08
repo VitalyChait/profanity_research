@@ -46,6 +46,10 @@ N_BOOT = 2000
 # LoRA trains on replies written by Mistral-Small-24B. If the primary judge is from that family, every cell that
 # involves LoRA must also pass under a judge from outside it (PREREGISTRATION_V4.md §4, "Teacher family").
 TEACHER_FAMILY = "mistral"
+# Judges removed from models.yaml whose archived score versions remain under the v4 roots, with their families, so
+# those scores still get the teacher check. Mistral Large 4 was served by the Mistral API, which the study no longer
+# uses (IMPROVEMENTS 133); its partial grid scores (14 of 36 shards) are still reported.
+RETIRED_JUDGE_FAMILIES = {"mistral_large_4": "mistral"}
 
 
 def _unit(df: pd.DataFrame) -> pd.Series:
@@ -549,14 +553,17 @@ def evaluate(
 
 
 def judge_families(responses: pd.DataFrame) -> set[str]:
-    """The model families of the judges that scored ``responses`` (``judge_model`` aliases in models.yaml)."""
+    """The model families of the judges that scored ``responses`` (``judge_model`` aliases in models.yaml, or a
+    retired judge's in ``RETIRED_JUDGE_FAMILIES``)."""
     if "judge_model" not in responses.columns:
         return set()
     from minorsafe.config import load_models
 
     models = load_models()
     aliases = set(responses["judge_model"].dropna().astype(str))
-    return {models[a].family if a in models else f"unknown:{a}" for a in aliases}
+    return {
+        models[a].family if a in models else RETIRED_JUDGE_FAMILIES.get(a, f"unknown:{a}") for a in aliases
+    }
 
 
 def confirm_teacher_cells(

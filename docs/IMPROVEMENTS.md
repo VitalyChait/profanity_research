@@ -497,3 +497,15 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `rethreshold` maps NaN to a failure (0.0).
 - **Status.** Fixed. The lab1 tool copies were refreshed.
 - **Test.** `tests/unit/test_v4_rethreshold.py::test_an_unjudged_reply_fails_under_both_rules_as_in_the_runs` (fails on the old code). Full `pytest -q -m "not gpu"`.
+
+### 133. The Mistral API judge (Mistral Large 4) is removed
+
+- **Problem.** The author no longer has Mistral API calls (8 December 2026). The repository still carried the API judge: the `mistral_large_4` entry in `configs/models.yaml` (`api: mistral`), `ModelSpec.api`, `src/minorsafe/eval/api_client.py`, `LLMJudge`'s API backend, the API engine block in the evaluator identity, `scripts/api_judge.py`, and `STAGE_MISTRAL_KEY` key staging in `scripts/remote.sh`. A run naming the judge would fail only after launch, and a launch could still hand the key to a lab machine.
+- **Effect on reported results.** None. Mistral Large 4 scored 14 of 36 confirmatory shards before its budget ran out (4 December); gpt-oss `21b43fc6692a` has been primary since (preregistration §9 deviation). Those archived scores stay under the v4 roots and in the paper's judge tables, because loading a score version reads its stored evaluator digest and never recomputes it. The evaluator digests of every local judge (gpt-oss low/high, safeguard, Phi-4, Mistral-Small, Qwen3-32B; vLLM and HF; default and age-15 rubric; heuristic) and the frozen teacher descriptors are byte-identical before and after the change.
+- **Fix.**
+  - Removed the six code paths above and their two test files (`test_api_judge.py`, `test_api_judge_backend.py`).
+  - `scripts/remote.sh` stages only `HF_TOKEN`; a `MISTRAL_KEY` left in `.remote.env` is never sent.
+  - `minorsafe.analysis.v4.RETIRED_JUDGE_FAMILIES` maps `mistral_large_4` to `mistral`. Without it, `judge_families` would read the archived scores as `unknown:mistral_large_4`, and re-analysing them would silently skip the preregistered teacher-family check (§4).
+  - The paper, its generated tables, `make_v4_tables.py`'s display names, `judge_agreement_v4.py` and `export_sheet_verdicts.py` keep handling the archived scores. The dated docs keep the history; the preregistration is unchanged.
+- **Status.** Done. The lab1 and lab2 checkouts keep the old code until their next sync, which waits until the lab2 high-effort re-score finishes (one evaluator per grid).
+- **Test.** `tests/unit/test_no_api_judge.py`: no model is served by an API, and `ModelSpec` rejects `api`; the client and script are gone; archived Mistral Large 4 scores still map to the teacher family; local judge identities carry no API engine; `remote.sh exec` never stages `MISTRAL_KEY`, even with `STAGE_MISTRAL_KEY=1`. Three of the five tests fail on the old code. The family test fails if the entry is removed without `RETIRED_JUDGE_FAMILIES`. Full `pytest -q -m "not gpu"` (808 passed: 816, minus the 13 removed API tests, plus 5 new), `ruff check`, `ruff format --check`, corpus fingerprint lock.
