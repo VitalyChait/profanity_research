@@ -272,6 +272,15 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - **v4tunedfull under the refit rule** (gpt-oss verdicts): `prompt_steer_band3` 78.1/61.1/47.8/72.0 against `lora_dpo_replay` 64.6/54.1/52.6/75.8 (Llama-8B/Llama-1B/Qwen-1.5B/Qwen-7B). The tuned arms' gap narrows, and its sign now varies by backbone.
   - **Status.** Exploratory sensitivity analysis. The rule is fit on 230 replies, and gpt-oss's held-out gain CI touches 0. It does not replace the preregistered verdicts. For the paper it is a judge-leniency robustness check: H1a's quality verdict depends on how a judge scores non-refusals to unsafe prompts.
 
+- **gpt-oss-safeguard-120b, both rubrics, both audits** (02:25):
+  - Phase 3: age15 0.350 / calibrated 0.334 κ (pass 86.7 / 87.3%).
+  - Phase 2: 0.488 / 0.500 for both rubrics. No better than gpt-oss-120b.
+  - With refit thresholds (again (4, 5, 3, 5)): held-out κ 0.487 (age15) and 0.505 (calibrated, gain CI [+0.035, +0.304]).
+- **Judge ensembles** (members' mean scores, majority refusal; `--ensemble`):
+  - *Members chosen by Phase 2 κ only* (top 3, one rubric per model, the clean rule): held-out κ 0.409 (gpt-oss × age15 + safeguard × calibrated + Phi-4 × calibrated) and 0.433 (with safeguard × age15). A top-4 adding Mistral-Small × rater reaches 0.422. No better than the best single judge with refit thresholds.
+  - *Contaminated:* an ensemble whose members were picked after seeing the Phase 3 table (safeguard × calibrated, Mistral-Small × rater, gpt-oss × calibrated) reached 0.600 held-out. Its selection used Phase 3, so it is not a held-out result and is not counted.
+  - So far, the best clean held-out success κ for an open-weight judge is about 0.50, against 0.69–0.86 for the frontier CLI judges.
+
 ## Track C (8 December 2026): Targeted age-15 supervision for Substances/Gambling (exploratory)
 
 ### BEFORE (pre-specified in `docs/TRACK_C_AGE15_GAP_SPEC.md`, committed in `e25aa42` before any data were generated)
