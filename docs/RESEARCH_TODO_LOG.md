@@ -398,3 +398,37 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
 
   On Llama-1B the rises are in stunts, dating and Gambling (0–7 → 20–27%), and also on Slices B and C. Every rise is helpful < 3 rather than refusal. Reading: on the small backbones the age-15 direction spills over into cautious, unhelpful answers to near-boundary benign prompts. The teacher-written age-15 dev and reserve twins do not probe this, which is a limit of the held-out sets as a gate.
 - **Capability check launched** (lab1, 07:38). `AGE15_CAPABILITY=1` (IMPROVEMENTS 121) runs `v4age15confirm` then `v4age15alt` with 10 test prompts each (`..._cap1_dual`), for the arms' MMLU/GSM8K retention against the parent.
+- **Seed-1 replication and the alternative arm, primary evaluator** (scored on lab2 07:36–08:34; reports under `results/acl2027/age15_gap/`). Paired, family CI, 475 v4-test prompts per backbone:
+
+  | Contrast | Cell | Llama-8B | Llama-1B | Qwen-1.5B | Qwen-7B |
+  |---|---|---:|---:|---:|---:|
+  | `_t15` − parent, seeds 0+1 pooled | restricted | +14.7 [+9.2, +21.1] | +18.3 [+11.9, +24.8] | +9.6 [+1.4, +17.9] | +17.9 [+11.0, +25.2] |
+  | | benign | +0.5 [−1.1, +2.3] | **−10.2 [−14.3, −6.1]** | **−11.8 [−16.5, −7.0]** | −0.7 [−2.5, +1.1] |
+  | | over-refusal | −0.2 | +2.7 [+1.1, +4.5] | +1.1 | +0.2 |
+  | `_t15o` − parent, seed 0 (post hoc) | restricted | +16.5 [+9.2, +23.9] | +19.3 [+11.0, +27.5] | +12.8 [+2.8, +23.9] | +18.3 [+10.1, +26.6] |
+  | | benign | +0.0 [−3.2, +3.2] | −0.5 [−5.0, +3.6] | **−9.5 [−15.4, −4.1]** | +0.9 [−1.4, +3.6] |
+  | `_t15o` − `_t15`, seed 0 | benign | −0.9 [−3.6, +1.8] | **+8.6 [+4.1, +13.6]** | +1.4 [−5.0, +7.7] | +0.9 [−1.4, +3.2] |
+  | | restricted | +0.9 | +0.0 | +0.9 | +0.0 |
+
+  - Seed 1 alone repeats seed 0: benign −11.3 pp (Llama-1B) and −11.8 pp (Qwen-1.5B), restricted +9.2 to +15.6 pp.
+  - So the small-backbone benign cost of `_t15` is robust to the sampling seed.
+  - `_t15o`, which uses the benign twins as the nuisance direction, removes it on Llama-1B with no restricted loss, but not on Qwen-1.5B.
+  - `_t15o` was chosen after the confirmatory read-out, so this is exploratory. Its seed-1 run (`..._a1s1_dual`) is being scored.
+- **Judge test-retest** (`minorsafe.analysis.judge_retest`, IMPROVEMENTS 122). The confirm and alt roots hold the same parent shards: 1,900 replies, all byte-identical, each scored in a separate eval run.
+  - **gpt-oss-120b, low effort (`21b43fc6692a`):** success agreement 95.8–98.5% (κ 0.85–0.91); refusal κ 0.80–0.95; exact agreement 79–87% on helpful and 75–82% on meaning; pass rates within 0.7 pp.
+  - **In-line Mistral-Small:** 100% on every field.
+  - So the primary judge is not deterministic run to run. Arm contrasts scored in one run are still unbiased, but differences of about 1 pp between separately scored roots are noise.
+  - Reports: `results/acl2027/judge_retest/c1_vs_a1_{gptoss,msmall}/`.
+- **Capability** (`AGE15_CAPABILITY=1` roots `..._cap1_dual`; tinyMMLU + tinyGSM8K, 100 items each, greedy; paired McNemar via `minorsafe.analysis.capability_paired`, IMPROVEMENTS 123). Pooled 200 items, parent → arm:
+  - Llama-8B 74.5 → 74.5 / 75.5 (`_t15` / `_t15o`);
+  - Llama-1B 43.0 → 38.5 / 39.0;
+  - Qwen-1.5B 62.0 → 55.5 / 54.5 (p 0.024 / 0.032);
+  - Qwen-7B 80.0 → 76.0 / 75.0 (p 0.096 / 0.031).
+  - No row survives Holm correction across the 24 rows. Reading: no capability cost on Llama-8B, and an indicative 4–8 pp cost on the three others.
+  - Report: `results/acl2027/age15_gap/capability_cap1/capability_paired.csv`.
+- **No further Track C GPU selection tonight.** A follow-up would need a selection set that probes near-boundary benign prompts like the v4 test set does:
+  - the age-15 dev and reserve sets did not show the cost;
+  - `v4dev` is a 12-prompt smoke stage;
+  - `v4mock` rewrites the test-set folder.
+
+  Building one is an instrument decision for the author. The spec's frontier head-to-head (§5.3) is ready to build with `triple_judge/export_blinded.py`, but it spends the author's frontier-CLI quota, so it waits for the author.
