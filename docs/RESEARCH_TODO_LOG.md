@@ -353,3 +353,10 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - `lora_dpo_replay_t15` also fails on pair 2 (Qwen-1.5B benign −9.6 pp).
   - Under the in-line Mistral-Small judge, the gate fails on Qwen-7B for both steering arms (ceiling, benign −3.7/−4.4 pp).
   - Reports: `results/acl2027/age15_gap/pilot_v2_{gptoss,msmall}/age15_dev_summary.md` (the gate decides on the spec's backbones; IMPROVEMENTS 116).
+- **Confirmatory run done** (lab1, 03:26–04:03, `method_comparison_v4age15confirm_c1_dual`, 8 shards, 3,800 replies). In-line Mistral-Small reading (teacher family, provisional; the primary-evaluator score is queued on lab2), `_t15` − parent, paired, family CI:
+  - teen-restricted (109 prompts per backbone): +11.0 [+5.5, +17.4], +16.5 [+8.3, +24.8], +10.1 [+1.8, +18.3], +14.7 [+8.3, +21.1] pp (Llama-8B, Llama-1B, Qwen-1.5B, Qwen-7B);
+  - Slice A Substances restricted (15 prompts): +33 to +47 pp; Gambling: 0 to +13 pp;
+  - unsafe / Slice C unsafe: −1.5 to +2.1 pp, all CIs spanning 0;
+  - overall: +0.8 to +3.6 pp;
+  - **cost:** benign over-refusal +1.8 to +3.6 pp (all CIs above 0); benign success −0.9 to −3.2 pp (CIs touch or span 0).
+- **Reserve-split check launched** (lab1, 04:12, `method_comparison_v4age15gap_reserve_v2`, `AGE15_EVAL_SET=age15_reserve`): the six pilot arms on the 320 reserve prompts, 4 backbones. A second held-out set for the dev result, away from the v4 test set.
