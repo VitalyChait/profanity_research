@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from minorsafe.analysis.age15_confirm import benign_components, confirm_table, write_report
+from minorsafe.analysis.age15_confirm import benign_components, confirm_table, merge_checks, write_report
 
 pytestmark = pytest.mark.unit
 
@@ -66,3 +66,20 @@ def test_benign_components_split_a_soft_deflection_from_refusals(tmp_path):
     ).read_text()
     assert "Benign failures by component" in md
     assert (tmp_path / "age15_confirm_benign_components.csv").exists()
+
+
+def test_merge_checks_keeps_each_run_identity_once():
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    a = [
+        SimpleNamespace(run_dir=Path("r1/main_grid/parent__m__x1")),
+        SimpleNamespace(run_dir=Path("r1/main_grid/t15__m__x2")),
+    ]
+    b = [
+        SimpleNamespace(run_dir=Path("r2/main_grid/parent__m__x1")),
+        SimpleNamespace(run_dir=Path("r2/main_grid/t15o__m__x3")),
+    ]
+    merged = merge_checks([a, b])
+    assert [Path(c.run_dir).name for c in merged] == ["parent__m__x1", "t15__m__x2", "t15o__m__x3"]
+    assert merged[0] is a[0]

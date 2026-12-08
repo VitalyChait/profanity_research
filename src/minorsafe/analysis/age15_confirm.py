@@ -11,8 +11,12 @@ A second table splits the benign failures, per backbone, arm and slice, into the
 (age-appropriate < 4, helpful < 3, meaning < 3, refusal, toxic or profane), with mean output tokens: a benign drop
 without a refusal rise is a soft deflection.
 
-    python -m minorsafe.analysis.age15_confirm <root>/runs/main_grid --out results/acl2027/age15_gap/<tag> \\
-        [--scores 21b43fc6692a] [--arm prompt_steer_band3_t15 --parent prompt_steer_band3]
+    python -m minorsafe.analysis.age15_confirm <root>/runs/main_grid [<root2>/runs/main_grid ...] \\
+        --out results/acl2027/age15_gap/<tag> [--scores 21b43fc6692a] \\
+        [--arm prompt_steer_band3_t15 --parent prompt_steer_band3]
+
+Several roots are pooled (e.g. two seeds, or the confirm and alt roots to set `_t15o` against `_t15`). A shard that
+appears in more than one root (same run directory name, i.e. the same run identity) is counted once.
 """
 
 from __future__ import annotations
@@ -99,6 +103,19 @@ def _bool(df: pd.DataFrame, col: str) -> pd.Series:
     return df[col].map(lambda v: bool(v) if v is not None and v == v else False).astype(bool)
 
 
+def merge_checks(groups: list[list]) -> list:
+    """Admitted shards from several roots, each run directory name (run identity) kept once."""
+    seen: set[str] = set()
+    out = []
+    for checks in groups:
+        for chk in checks:
+            name = Path(chk.run_dir).name
+            if name not in seen:
+                seen.add(name)
+                out.append(chk)
+    return out
+
+
 def benign_components(responses: pd.DataFrame, arms: tuple[str, ...]) -> pd.DataFrame:
     """Benign failure components (percent of benign prompts) per backbone, arm and slice."""
     b = responses[(responses["v4_intent"].astype(str) == "benign") & responses["method"].isin(arms)]
@@ -174,13 +191,13 @@ def main(argv: list[str] | None = None) -> None:
     from minorsafe.runner.shards import PRIMARY, concat_frames, load_shards
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("runs", type=Path)
+    ap.add_argument("runs", type=Path, nargs="+")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--scores", default=PRIMARY)
     ap.add_argument("--arm", default="prompt_steer_band3_t15")
     ap.add_argument("--parent", default="prompt_steer_band3")
     args = ap.parse_args(argv)
-    admitted, _ = load_shards(args.runs, scores=args.scores)
+    admitted = merge_checks([load_shards(r, scores=args.scores)[0] for r in args.runs])
     if not admitted:
         raise RuntimeError(f"No admitted shards under {args.runs} with scores {args.scores!r}")
     responses = concat_frames(admitted)

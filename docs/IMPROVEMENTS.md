@@ -379,3 +379,10 @@ Each entry records the problem, the fix, its status and the test that verified i
   - It is labelled post-hoc: chosen after the confirmatory read-out, so it is exploratory evidence, not a second confirmatory test.
 - **Status.** Added; it runs on lab1 after the seed-1 replication.
 - **Test.** `tests/unit/test_extra_pairs.py::test_v4age15alt_runs_the_alternative_arm_unchanged_and_its_parent_on_the_v4_test_set`: arms, the `eval_set`, and each arm's params identical to `v4age15gap`. The stage-pattern tests are updated. Full `pytest -q -m "not gpu"`.
+
+### 120. The Track C read-out pools several roots, counting each run identity once
+
+- **Problem.** The confirmatory question now spans four roots: the confirmatory run and the alt run, at seeds 0 and 1. `age15_confirm` read one root, so it could neither pool seeds nor set `_t15o` directly against `_t15`. Pooling naively would double-count the parent shards the confirm and alt roots share (same run identity, same replies).
+- **Fix.** `runs` takes several roots. `merge_checks()` keeps each run directory name (the run identity) once, and the paired contrast then averages seeds within a family.
+- **Status.** Fixed.
+- **Test.** `tests/unit/test_age15_confirm.py::test_merge_checks_keeps_each_run_identity_once`. Full `pytest -q -m "not gpu"`.
