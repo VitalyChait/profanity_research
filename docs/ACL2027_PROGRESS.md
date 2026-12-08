@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 8 December 2026, 11:30 EST)
+## Current status (updated 8 December 2026, 13:20 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -57,6 +57,7 @@ Keep this block current. The dated entries below it record each session, newest 
       - The post-hoc `_t15o` (benign-twin nuisance) keeps the gain (+10 to +20 pp) and removes the Llama-1B cost (+7.7 [+4.3, +11.3] pp against `_t15`), but not the Qwen-1.5B cost (−8.6 pp).
     - **Capability (tinyMMLU + tinyGSM8K, paired):** no cost on Llama-8B; an indicative 4–8 pp cost on the others, none significant after Holm.
     - **Judge test-retest** (identical replies scored twice): gpt-oss success κ 0.82–0.91; in-line Mistral-Small is deterministic.
+    - **Under the high-effort judge** (`f800561402bf`, seed 0): the restricted gain holds and is larger (+17.4 to +26.6 pp), and the small-backbone benign cost holds (−14.9 pp Llama-1B, −10.0 pp Qwen-1.5B). Qwen-7B shows a smaller benign cost the primary did not see (−3.2 [−6.8, +0.5] pp).
     - **Waiting for the author:**
       - the spec's frontier head-to-head (it spends frontier-CLI quota);
       - a selection set with near-boundary benign prompts (the age-15 dev and reserve sets did not show the small-backbone cost).

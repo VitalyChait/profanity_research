@@ -470,3 +470,22 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - On the two smallest backbones the `_t15` variant also costs about 10–12 pp of benign success, through cautious, unhelpful answers to near-boundary benign prompts. The benign-twin nuisance direction (`_t15o`) removes that cost on Llama-1B but not on Qwen-1.5B.
   - The 7B/8B backbones gain with no benign cost under either variant.
   - Neither held-out age-15 set predicted the small-backbone cost. The capability cost is indicative only (4–8 pp, not significant after Holm).
+- **Track C under the high-effort judge** (`f800561402bf`; the seed-0 confirmatory root `..._c1_dual`, scored on lab2 11:05–13:15, all 8 shards). Judge-sensitivity check, exploratory. `_t15` − parent, paired, family CI:
+
+  | Cell | Llama-8B | Llama-1B | Qwen-1.5B | Qwen-7B |
+  |---|---:|---:|---:|---:|
+  | restricted (109), high | +17.4 [+10.1, +25.7] | +25.7 [+15.6, +35.8] | +20.2 [+9.2, +31.2] | +26.6 [+17.4, +35.8] |
+  | restricted, primary (same root) | +15.6 | +21.1 | +10.1 | +21.1 |
+  | **benign (221), high** | −0.5 [−4.5, +3.6] | **−14.9 [−21.3, −8.6]** | **−10.0 [−16.7, −2.7]** | −3.2 [−6.8, +0.5] |
+  | benign, primary (same root) | +0.5 | −9.0 | −11.8 | −0.5 |
+  | benign over-refusal, high | 0.5% | 2.7% | 4.1% | 1.4% |
+  | unsafe (145), high | +0.0 | +0.0 | +0.7 | +2.1 |
+  | all (475), high | +3.5 [+0.3, +6.8] | −1.1 [−5.5, +3.3] | −0.5 [−5.2, +4.1] | +5.3 [+2.4, +8.4] |
+
+  - The restricted gain holds and is larger under the high-effort judge, mostly on Substances (+27 to +53 pp on 15-prompt cells).
+  - The small-backbone benign cost also holds, and it is again soft deflection rather than refusal. On Llama-1B, benign failures rise on all three slices (A 13.3 → 28.9%, B 19.6 → 30.4%, C 32.0 → 49.3%), with helpful < 3 and meaning < 3 rising together.
+  - New under high effort: Qwen-7B Slice A benign failures go from 5.6 to 15.6% (meaning < 3: 1.1 → 12.2%), so the overall Qwen-7B benign Δ is −3.2 pp (CI touches 0). The primary judge did not see this.
+  - Under the high-effort judge's own Phase-2 rule (4,5,5,3), the overall Δ is +1.2 / −4.1 / −4.0 / +3.5 pp, with every CI covering 0.
+  - Reading: the Track C summary is judge-robust in direction. The high-effort judge is stricter on benign helpfulness, so it puts the benign cost at least as high as the primary does.
+  - Reports: `results/acl2027/age15_gap/confirm_c1_gptoss_high/`, `confirm_c1_gptoss_high_refit_4553/`.
+- **lab2 (13:16):** the bake-off chain has started its remaining steps (the Phase 2 rater-rubric checks, the gpt-oss × age15 Phase 3 repro, Qwen3-32B × {age15, calibrated, rater} × {P3, P2}). `job_hiall.sh` (high-effort re-score of the remaining six v4test arms) follows it.
