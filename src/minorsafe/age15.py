@@ -387,10 +387,12 @@ def build(
     seed_everything(SEED)
     from vllm import LLM
 
-    quant = "awq" if "awq" in teacher.hf_id.lower() else None
+    # As the corpus teacher (minorsafe.data.synth): vLLM reads the quantisation from the checkpoint and picks its
+    # fastest kernel (awq_marlin), where quantization="awq" would force the slow AWQ kernel.
     llm = LLM(
         model=teacher.hf_id,
-        quantization=quant,
+        dtype="auto",
+        trust_remote_code=False,
         gpu_memory_utilization=profile.vllm_gpu_memory_utilization,
         max_model_len=4096,
         seed=SEED,

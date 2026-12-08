@@ -233,7 +233,7 @@ Each entry records the problem, the fix, its status and the test that verified i
   - the dev prompts are saved as `dev_examples.parquet` with a digest.
 
   `ExperimentSpec.eval_set` gains `age15_dev`, which the runner loads with `load_age15_dev` (digest-checked). The frozen corpus modules are only imported. Spec: `docs/TRACK_C_AGE15_GAP_SPEC.md`.
-- **Status.** Code verified offline; the lab1 build is logged in `docs/RESEARCH_TODO_LOG.md`.
+- **Status.** Code verified offline; the lab1 build is logged in `docs/RESEARCH_TODO_LOG.md`. Before the first build, the teacher engine was changed to match the corpus teacher (`dtype="auto"`, quantisation read from the checkpoint) instead of forcing `quantization="awq"`.
 - **Test.** `tests/unit/test_age15.py` covers:
   - category weights, surface rotation, JSON parsing with fences and bad items;
   - the stable 70/15/15 split;
