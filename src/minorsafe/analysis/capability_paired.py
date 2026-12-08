@@ -57,6 +57,8 @@ def paired_table(items: dict, arms: list[str], parent: str) -> pd.DataFrame:
             if a is None:
                 continue
             shared = [k for k in par if k in a]
+            if not shared:  # e.g. a capability.json without per-item records: nothing to pair
+                continue
             for task in [*sorted({k[0] for k in shared}), POOLED]:
                 ks = shared if task == POOLED else [k for k in shared if k[0] == task]
                 lost = sum(par[k] and not a[k] for k in ks)

@@ -481,3 +481,11 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** Every judge's rows carry their unit; after each merge a missing unit is filled from the newly merged judge.
 - **Status.** Fixed.
 - **Test.** `tests/unit/test_judge_agreement_v4.py::test_replies_the_first_judge_did_not_score_keep_their_family` (fails on the old code). Full `pytest -q -m "not gpu"`.
+
+### 131. The paired capability contrast skips an arm with no items shared with its parent
+
+- **Problem.** `analysis.capability_paired.paired_table` divided by the number of shared items. An arm whose `capability.json` shares no item with its parent's (for example an older file without per-item records, read as no items) raised `ZeroDivisionError` and stopped the whole table.
+- **Effect on reported results.** None. Every Track C capability shard holds 200 per-item records.
+- **Fix.** Such a pair is skipped, and the other arms are still reported.
+- **Status.** Fixed.
+- **Test.** `tests/unit/test_capability_paired.py::test_an_arm_without_shared_items_is_skipped` (fails on the old code). Full `pytest -q -m "not gpu"`.

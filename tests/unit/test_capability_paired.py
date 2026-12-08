@@ -30,3 +30,13 @@ def test_paired_contrast_counts_lost_and_gained_items_and_pools_tasks(tmp_path):
     assert t.loc["pooled", "n"] == 20 and t.loc["pooled", "lost"] == 3 and t.loc["pooled", "arm_acc"] == 0.85
     assert t.loc["pooled", "mcnemar_p"] == pytest.approx(0.25)  # exact binomial, 0 of 3 discordant gained
     assert (t["holm_p"] >= t["mcnemar_p"]).all()
+
+
+def test_an_arm_without_shared_items_is_skipped():
+    items = {
+        ("m1", "parent"): {("mmlu", "m0"): True},
+        ("m1", "arm"): {},
+        ("m1", "arm2"): {("mmlu", "m0"): False},
+    }
+    t = paired_table(items, ["arm", "arm2"], "parent")
+    assert set(t["arm"]) == {"arm2"} and t.loc[t["task"] == "pooled", "lost"].item() == 1
