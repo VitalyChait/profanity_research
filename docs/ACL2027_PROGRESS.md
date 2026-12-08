@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 8 December 2026, 02:30 EST)
+## Current status (updated 8 December 2026, 03:45 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -31,9 +31,10 @@ Keep this block current. The dated entries below it record each session, newest 
     - *Track A2 matched head-to-head frontier judging ([results/acl2027/triple_judge/h2h_200/h2h_paired_summary.md](../results/acl2027/triple_judge/h2h_200/h2h_paired_summary.md), `50` matched prompts × `4` arms = `200` items, Fleiss' $\kappa=0.803$ pass / $0.932$ refusal, `86.0%` 3–0 unanimity):* Under `triple_cons`, **`prompt_steer_band3`** (`60.0%`) and **`lora_dpo_replay`** (`62.0%`) recover benign helpfulness (`76.0%` with `0.0%` over-refusal, and `72.0%`, vs.\ terse `38.8`-token `LoRA`'s **`56.0%`**, a **`+20.0 [+0.0, +40.0]` pp** benign win for `prompt_steer_band3`, `+32.0` pp under `claude`) that `gpt-oss-120b` had overstated (`84.0%` `LoRA` benign), while `LoRA` retains higher unsafe compliance (`72.0%` vs.\ `56.0%` `Prompt-Policy`, `52.0%` `lora_dpo_replay`, `44.0%` `prompt_steer_band3`, overall `64.0% / 66.0% / 62.0% / 60.0%`). Next: Track B (`lab2` open-weight safeguard judge bake-off) or age-15 Substances/Gambling + slang-unsafe targeted replay/steering.
 - **8 December 2026 (night, author asleep; runs pre-authorised): Track B judge bake-off and Track C age-15 pilot, in progress.** Log: [docs/RESEARCH_TODO_LOG.md](RESEARCH_TODO_LOG.md) (Track B, Track C). IMPROVEMENTS 104–113.
   - *Track B (Phase 3, n=150; humans 58.0% pass, human–human κ 0.891):*
-    - No local judge × prompt configuration reaches the pre-specified mean success κ of 0.60. Best so far: Mistral-Small × rater rubric at 0.361, gpt-oss-safeguard × age15 at 0.350, gpt-oss × calibrated at 0.334; gpt-oss × age15 (the primary verdicts) is at 0.317.
-    - The calibration warning and the rater-aligned rubric add about +0.02 to +0.10 κ.
-    - Still running on lab2: gpt-oss at high reasoning effort, gpt-oss × rater rubric, and Qwen3-32B.
+    - **Reasoning effort is the main confound.** gpt-oss-120b with the unchanged age-15 rubric at *high* effort reaches success κ 0.599 (pass 71.3%, age-appropriate κ 0.66–0.75). At the primary's *low* effort it scores 0.317 (pass 88.0%). The frontier CLI judges (0.69–0.86) also ran at high effort.
+    - Prompt changes help less: the calibration warning adds about +0.02 κ. The rater rubric gives gpt-oss 0.497 at low effort, but 0.577 at high effort, below the unchanged rubric.
+    - gpt-oss-safeguard reaches 0.33–0.35, Mistral-Small 0.25–0.36 and Phi-4 0.21–0.23.
+    - Decision per the pre-specified rule: high-effort gpt-oss misses the 0.60 bar by 0.0007. The confirmatory grid's core arms are being re-scored under it on lab2 as a judge-sensitivity check; `21b43fc6692a` stays primary.
   - *Threshold transfer (zero GPU):* success thresholds refit on Phase 2 raise held-out Phase 3 κ (Mistral-Small 0.249 → 0.503, gpt-oss 0.317 → 0.449). Even the in-sample best rule stays at or below 0.56.
   - *Re-reading the confirmatory grid under the refit rule (exploratory):*
     - H1a's quality reading flips from steering −2 to −6 pp against LoRA to +8 to +15 pp (gpt-oss and Phi-4 verdicts).
@@ -41,7 +42,9 @@ Keep this block current. The dated entries below it record each session, newest 
     - H1 stays NOT_SUPPORTED (setup cost). The preregistered verdicts are unchanged; this is a judge-leniency robustness check.
   - *Track C:*
     - Built `data/age15_v2`: 1,049 teacher-written teen-restricted/benign scenarios, all at cosine < 0.47 to the v4 test set; 753 train, 136 dev, 160 reserve.
-    - The dev pilot `method_comparison_v4age15gap_pilot_v2` (6 arms × 272 dev prompts × 4 backbones) is running on lab1. The gate is in `docs/TRACK_C_AGE15_GAP_SPEC.md`.
+    - **Dev pilot (primary evaluator): `prompt_steer_band3_t15` passes the pre-specified gate on both gate backbones.** Restricted success +24.3 [+16.2, +32.4] pp (Llama-1B) and +13.2 [+8.1, +19.9] pp (Qwen-7B); benign +0.7 pp on both; over-refusal ≤ 0.7%.
+    - The LoRA variant fails: on Llama-1B, restricted success falls 16.9 pp.
+    - The confirmatory v4-test run (`v4age15confirm`, `prompt_steer_band3` against `_t15`, 4 backbones) is running on lab1.
 - **Remaining work before submission:**
   - **Open owner checks (still pending per owner, 6 Dec):**
     - `O13` hardware check: inspect `lab1` GPU 0 cooling/airflow (observed hitting 90–91°C with `sw_thermal_slowdown=Active` during concurrent judging vs.\ GPU 1 at 83–85°C).

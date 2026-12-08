@@ -286,6 +286,12 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - Age-appropriate κ 0.661 / 0.751 (0.309 at low); refusal κ 0.835; helpfulness mean 3.82 (4.12 at low); LoRA leniency +7.6 [−7.9, +23.7] pp.
   - All 150 verdicts parsed; 8 min 15 s for 150 replies on the GB10 (0.30 replies/s, about 1,170 output tokens each).
   - Against the pre-specified rule (mean κ ≥ 0.60, pass rate within 15 pp, Phase 2 κ not below low effort's): it misses the κ bar by 0.0007, meets the pass-rate condition (13.3 pp), and its Phase 2 check is queued. The frontier CLI judges also ran at high effort, so most of the Track A1 judge gap was the local judges' "low" effort, not the model or the prompt.
+- **gpt-oss × rater rubric** (low effort): Phase 3 κ 0.497 / 0.497 (pass 80.7%), against 0.317 with the age15 rubric. **gpt-oss high × rater rubric**: 0.563 / 0.592, mean 0.577 (pass 76.7%; refusal κ 0.957). At high effort, the rater rubric adds nothing over the unchanged age15 rubric (0.599).
+- **Track B decision (pre-specified rule, 03:40).**
+  - Best configuration on Phase 3 mean success κ: `gpt_oss_120b_high` × `judge_rubric_age15`, i.e. the primary judge and primary rubric at high reasoning effort (0.5993).
+  - It misses the 0.60 bar by 0.0007; pass rate 71.3% is within 15 pp of 58.0%; its Phase 2 check is queued.
+  - Per the rule, the confirmatory grid is re-scored under it as a **judge-sensitivity check**, not a calibrated judge. This starts with the H1/H2 core arms (`lora`, `steer_ortho`, `prompt_policy`; 5,700 replies; a copy of their shards in `method_comparison_v4test_v1_dual_hicore`, so the archived grid is untouched), at about 0.3 replies/s.
+  - `21b43fc6692a` stays the primary score version.
 
 ## Track C (8 December 2026): Targeted age-15 supervision for Substances/Gambling (exploratory)
 
