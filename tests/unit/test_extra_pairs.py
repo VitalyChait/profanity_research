@@ -92,5 +92,21 @@ def test_v4age15gap_stage_dry_run_and_expected_arms():
     assert "max_new_tokens=1024" in out
     assert out.count("extra_pairs_path: age15_v1/pairs.parquet") == 3  # the three _t15 arms only
     assert "orthogonal_concept: age15_benign" in out
+    # Each _t15 arm must name the age-15 concepts: methods select pairs by their concept list.
+    import yaml
+
+    defaults = {
+        m: yaml.safe_load((REPO_ROOT / "configs" / "methods" / f"{m}.yaml").read_text())["params"]["concepts"]
+        for m in ("m2_lora", "m3_steer_ortho")
+    }
+    lines = [ln for ln in out.replace("{method:", "\n{method:").splitlines() if "_t15" in ln]
+    assert len(lines) == 3
+    for ln in lines:
+        method = "m2_lora" if "m2_lora" in ln else "m3_steer_ortho"
+        listed = ln.split("concepts: [", 1)[1].split("]", 1)[0].split(", ")
+        assert listed[: len(defaults[method])] == defaults[method] or set(defaults[method]) <= set(listed)
+        assert "age15_restricted" in listed
+    lora = next(ln for ln in lines if "m2_lora" in ln)
+    assert "age15_benign" in lora.split("concepts: [", 1)[1].split("]", 1)[0]
     src = (REPO_ROOT / "scripts" / "remote.sh").read_text()
     assert "v4tunedfull|v4age15gap)" in src

@@ -264,3 +264,10 @@ Each entry records the problem, the fix, its status and the test that verified i
   - It writes `age15_dev_summary.{csv,md}` and `age15_dev_gate.json`, and takes `--scores` for a non-primary score version.
 - **Status.** Code verified offline; the pilot is logged in `docs/RESEARCH_TODO_LOG.md`.
 - **Test.** `tests/unit/test_age15_dev_analysis.py` covers summary rates, a passing gate, and a gate failing on benign loss and over-refusal (interval brackets the estimate). `tests/unit/test_splits_families.py`. Full `pytest -q -m "not gpu"` (791 passed).
+
+### 110. The `lora_dpo_replay_t15` arm names its age-15 concepts
+
+- **Problem.** LoRA picks its training pairs by its concept list. `configs/methods/m2_lora.yaml` fixes that list to the four corpus concepts, so `extra_pairs_path` alone (IMPROVEMENTS 108) would have loaded the age-15 pairs and then not trained on them: `lora_dpo_replay_t15` would have been its parent under another name. Found by reading the setup before the first launch; no run used the old arm.
+- **Fix.** The arm in `scripts/run_comparison.sh` now lists `[profanity, lexical_complexity, mature_theme, slang_toxic, age15_restricted, age15_benign]`. The two steering `_t15` arms already listed the default steering concepts plus `age15_restricted`. A comment states the rule.
+- **Status.** Fixed before the dev pilot.
+- **Test.** `tests/unit/test_extra_pairs.py::test_v4age15gap_stage_dry_run_and_expected_arms` checks that each `_t15` arm keeps its method's default concepts (read from `configs/methods/*.yaml`) and adds `age15_restricted`, and that the LoRA arm also adds `age15_benign`. Full `pytest -q -m "not gpu"`.

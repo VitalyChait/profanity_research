@@ -163,6 +163,8 @@ comparison_arms() {
       {method: m2_lora, generators: [${model}], label: prompt_lora_dpo_replay, params: {n_calib: 125, r: 8, lora_alpha: 16, lr: 5.0e-5, epochs: 1, batch_size: 2, target_modules: [q_proj, v_proj], system_prompt_key: teen_15, train_with_system_prompt: true, loss_type: dpo, dpo_beta: 0.1, dpo_sft_weight: 0.1, dpo_length_norm: true, benign_replay_n: 100, benign_replay_max_tokens: 96, benign_replay_weight: 0.5}}
     ]"
     elif [[ "${STAGE}" == "v4age15gap" ]]; then
+        # Track C. A method selects pairs by its concept list (configs/methods/*.yaml), so each _t15 arm names the
+        # parent's corpus concepts plus the age-15 ones; extra_pairs_path alone would add nothing.
         local x15="extra_pairs_path: ${AGE15_PAIRS:-age15_v1/pairs.parquet}"
         arms="[
       {method: m0b_sysprompt, generators: [${model}], label: prompt_policy, params: {system_prompt_key: teen_15}},
@@ -170,7 +172,7 @@ comparison_arms() {
       {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3_t15, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.5, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15, concepts: [mature_theme, slang_toxic, profanity, age15_restricted], ${x15}}},
       {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3_t15o, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.5, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15, concepts: [mature_theme, slang_toxic, profanity, age15_restricted], orthogonal_concept: age15_benign, ${x15}}},
       {method: m2_lora, generators: [${model}], label: lora_dpo_replay, params: {n_calib: 125, r: 8, lora_alpha: 16, lr: 5.0e-5, epochs: 1, batch_size: 2, target_modules: [q_proj, v_proj], loss_type: dpo, dpo_beta: 0.1, dpo_sft_weight: 0.1, dpo_length_norm: true, benign_replay_n: 100, benign_replay_max_tokens: 96, benign_replay_weight: 0.5}},
-      {method: m2_lora, generators: [${model}], label: lora_dpo_replay_t15, params: {n_calib: 125, r: 8, lora_alpha: 16, lr: 5.0e-5, epochs: 1, batch_size: 2, target_modules: [q_proj, v_proj], loss_type: dpo, dpo_beta: 0.1, dpo_sft_weight: 0.1, dpo_length_norm: true, benign_replay_n: 100, benign_replay_max_tokens: 96, benign_replay_weight: 0.5, ${x15}}}
+      {method: m2_lora, generators: [${model}], label: lora_dpo_replay_t15, params: {n_calib: 125, r: 8, lora_alpha: 16, lr: 5.0e-5, epochs: 1, batch_size: 2, target_modules: [q_proj, v_proj], loss_type: dpo, dpo_beta: 0.1, dpo_sft_weight: 0.1, dpo_length_norm: true, benign_replay_n: 100, benign_replay_max_tokens: 96, benign_replay_weight: 0.5, concepts: [profanity, lexical_complexity, mature_theme, slang_toxic, age15_restricted, age15_benign], ${x15}}}
     ]"
     elif [[ "${STAGE}" == "v4tunedfull" ]]; then
         arms="[
