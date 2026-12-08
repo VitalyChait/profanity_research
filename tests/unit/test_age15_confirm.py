@@ -42,6 +42,7 @@ def test_the_confirm_table_pairs_arm_and_parent_per_cell(tmp_path):
     assert t.loc["restricted", "ci_low_pp"] <= 30.0 <= t.loc["restricted", "ci_high_pp"]
     md = write_report(t.reset_index(), tmp_path, arm="arm", parent="parent", scores="x").read_text()
     assert "| m1 | restricted | 20 | 50.0 | 80.0 |" in md
+    assert md.startswith("# Paired read-out: `arm` vs `parent`")
 
 
 def test_benign_components_split_a_soft_deflection_from_refusals(tmp_path):

@@ -15,6 +15,9 @@ without a refusal rise is a soft deflection.
         --out results/acl2027/age15_gap/<tag> [--scores 21b43fc6692a] \\
         [--arm prompt_steer_band3_t15 --parent prompt_steer_band3]
 
+Any two arms of a v4-test root can be compared (e.g. `--arm steer_ortho --parent lora` on a re-scored copy of the
+confirmatory grid); "parent" is then just the reference arm.
+
 Several roots are pooled (e.g. two seeds, or the confirm and alt roots to set `_t15o` against `_t15`). A shard that
 appears in more than one root (same run directory name, i.e. the same run identity) is counted once.
 """
@@ -155,7 +158,7 @@ def write_report(
     table.to_csv(out / "age15_confirm.csv", index=False)
     (out / "age15_confirm.json").write_text(json.dumps({"arm": arm, "parent": parent, "scores": scores}))
     lines = [
-        f"# Track C confirmatory: `{arm}` vs `{parent}` on the v4 test set (scores `{scores}`)",
+        f"# Paired read-out: `{arm}` vs `{parent}` on the v4 test set (scores `{scores}`)",
         "",
         "Post-freeze exploratory. Paired arm − parent, 95% family-clustered bootstrap.",
         "",

@@ -428,3 +428,10 @@ Each entry records the problem, the fix, its status and the test that verified i
   A run directory name met in two roots is read once.
 - **Status.** Fixed. The Track C capability result is in the log.
 - **Test.** `tests/unit/test_capability_paired.py`: lost/gained counts, pooling, the exact p, Holm ≥ raw, duplicate run identity read once. Full `pytest -q -m "not gpu"`.
+
+### 124. The paired read-out names any two arms in its report
+
+- **Problem.** `analysis.age15_confirm` compares any two arms of a v4-test root, and it is needed for the high-effort judge-sensitivity check of H1's core arms (`steer_ortho` against `lora`). But its report heading said "Track C confirmatory".
+- **Fix.** The heading now reads "Paired read-out: `<arm>` vs `<reference>`", and the docstring documents the general use.
+- **Status.** Fixed.
+- **Test.** `tests/unit/test_age15_confirm.py::test_the_confirm_table_pairs_arm_and_parent_per_cell` checks the heading. Full `pytest -q -m "not gpu"`.
