@@ -309,3 +309,13 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** New `scripts/v4_rethreshold.py`. It takes a grid's score version and recomputes each row's success from the stored judge scores, merged refusal flag and detector flags under a given rule (`judge_threshold_transfer.success_at`). It reruns `analysis.v4.evaluate` under the runs' rule and the refit rule, and writes per-arm success tables, H1–H5 verdicts and tables (`rethreshold.md`, `H*_{default,refit}.csv`). It reports how many rows disagree when the runs' rule is recomputed from the stored scores (a consistency check). Exploratory sensitivity analysis only; the score versions are read, never written. A small pipe-table writer avoids the optional `tabulate` dependency.
 - **Status.** Exploratory; results go in the Track B log.
 - **Test.** `tests/unit/test_v4_rethreshold.py`: the runs' rule reproduces stored success, built with `compute_success_flag`, on random rows; a stricter rule never adds a pass; table layout. Full `pytest -q -m "not gpu"` (797 passed).
+
+### 114. The age-15 reserve split as an eval set (`age15_reserve`)
+
+- **Problem.** Track C picks arms on the age-15 dev prompts. The only other held-out set was the v4 test set, which the spec reserves for a single confirmatory run. Any further dev-selected variant had no clean place for confirmation.
+- **Fix.**
+  - `minorsafe.age15.load_age15_dev(..., split="dev"|"reserve")` loads the reserve prompts against their own recorded digest. `ExperimentSpec.eval_set` gains `age15_reserve`, and the runner loads it.
+  - `scripts/run_comparison.sh v4age15gap` takes `AGE15_EVAL_SET=age15_reserve`: any other value exits 2, and the v4 test set is never reachable from this stage.
+  - `scripts/remote.sh run` passes `AGE15_EVAL_SET` and `AGE15_PAIRS` through.
+- **Status.** Code verified offline; used only for a dev-selected arm.
+- **Test.** `tests/unit/test_age15.py::test_pairs_examples_and_the_dev_loader` (reserve load, digest, unknown split refused); `tests/unit/test_extra_pairs.py::test_experiments_accept_the_age15_dev_eval_set`; `::test_v4age15gap_can_confirm_on_the_reserve_split_only`. Full `pytest -q -m "not gpu"`.

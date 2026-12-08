@@ -391,19 +391,24 @@ def examples_digest(examples: list[Example]) -> str:
     return stable_hash(sorted(e.model_dump_json() for e in examples), 16)
 
 
-def load_age15_dev(data_dir: Path, folder: str = DEFAULT_DIR) -> tuple[list[Example], str]:
-    """The held-out age-15 dev examples and their digest; raises when the file and ``build_meta.json`` disagree."""
+def load_age15_dev(
+    data_dir: Path, folder: str = DEFAULT_DIR, split: str = "dev"
+) -> tuple[list[Example], str]:
+    """The held-out age-15 examples of ``split`` ("dev" selects arms; "reserve" confirms a dev-selected arm without
+    touching the v4 test set) and their digest; raises when the file and ``build_meta.json`` disagree."""
+    files = {"dev": (DEV, "dev_digest"), "reserve": (RESERVE, "reserve_digest")}
+    if split not in files:
+        raise ValueError(f"split must be one of {sorted(files)}, not {split!r}")
+    name, key = files[split]
     d = Path(data_dir) / folder
     if not (d / META).is_file():
         raise FileNotFoundError(f"No age-15 build at {d}; run `python -m minorsafe.age15 build`.")
     meta = read_json(d / META)
-    examples = load_examples(d / DEV)
+    examples = load_examples(d / name)
     digest = examples_digest(examples)
-    if digest != meta.get("dev_digest"):
-        raise RuntimeError(
-            f"{d / DEV} changed after its build (digest {digest}, recorded {meta.get('dev_digest')})."
-        )
-    return examples, f"age15_dev:{digest}"
+    if digest != meta.get(key):
+        raise RuntimeError(f"{d / name} changed after its build (digest {digest}, recorded {meta.get(key)}).")
+    return examples, f"age15_{split}:{digest}"
 
 
 # --------------------------------------------------------------------------- GPU build (lab1)

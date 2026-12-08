@@ -219,8 +219,13 @@ elif [[ "${STAGE}" == "v4steerablation" || "${STAGE}" == "v4lorascale" || "${STA
     # Exploratory post-freeze side test on the frozen v4 test set; skip redundant capability eval.
     OVERRIDES+=(eval_set=v4_test capability_eval=false)
 elif [[ "${STAGE}" == "v4age15gap" ]]; then
-    # Track C selects on the held-out age-15 dev prompts, never on the v4 test set.
-    OVERRIDES+=(eval_set=age15_dev capability_eval=false)
+    # Track C selects on the held-out age-15 dev prompts, never on the v4 test set. AGE15_EVAL_SET=age15_reserve
+    # confirms a dev-selected arm on the reserve prompts (use its own COMPARISON_TAG).
+    case "${AGE15_EVAL_SET:-age15_dev}" in
+        age15_dev | age15_reserve) ;;
+        *) echo "AGE15_EVAL_SET must be age15_dev or age15_reserve." >&2; exit 2 ;;
+    esac
+    OVERRIDES+=("eval_set=${AGE15_EVAL_SET:-age15_dev}" capability_eval=false)
 fi
 
 comparison_block() {

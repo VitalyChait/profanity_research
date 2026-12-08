@@ -125,6 +125,16 @@ def test_pairs_examples_and_the_dev_loader(tmp_path):
     write_json(d / a15.META, {"dev_digest": "changed"})
     with pytest.raises(RuntimeError, match="changed after its build"):
         a15.load_age15_dev(tmp_path)
+    # The reserve split loads the same way, against its own recorded digest.
+    rex = a15.build_examples([s], "age15_reserve")
+    save_examples(rex, d / a15.RESERVE)
+    write_json(
+        d / a15.META, {"dev_digest": a15.examples_digest(exs), "reserve_digest": a15.examples_digest(rex)}
+    )
+    loaded_r, digest_r = a15.load_age15_dev(tmp_path, split="reserve")
+    assert len(loaded_r) == 2 and digest_r.startswith("age15_reserve:")
+    with pytest.raises(ValueError):
+        a15.load_age15_dev(tmp_path, split="test")
 
 
 def test_completion_requests_cover_both_sides_of_both_prompts():

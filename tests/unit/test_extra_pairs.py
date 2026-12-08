@@ -70,6 +70,7 @@ def test_extra_pairs_may_not_reuse_a_corpus_concept_or_be_missing(tmp_path):
 def test_experiments_accept_the_age15_dev_eval_set():
     spec = ExperimentSpec(name="x", split="test", eval_set="age15_dev")
     assert spec.eval_set == "age15_dev"
+    assert ExperimentSpec(name="x", split="test", eval_set="age15_reserve").eval_set == "age15_reserve"
 
 
 def test_v4age15gap_stage_dry_run_and_expected_arms():
@@ -110,3 +111,15 @@ def test_v4age15gap_stage_dry_run_and_expected_arms():
     assert "age15_benign" in lora.split("concepts: [", 1)[1].split("]", 1)[0]
     src = (REPO_ROOT / "scripts" / "remote.sh").read_text()
     assert "v4tunedfull|v4age15gap)" in src
+
+
+def test_v4age15gap_can_confirm_on_the_reserve_split_only():
+    base = {**os.environ, "DRY_RUN": "1", "COMPARISON_TAG": "t1", "COMPARISON_COUNT": ""}
+    cmd = ["bash", str(REPO_ROOT / "scripts" / "run_comparison.sh"), "v4age15gap", "gpu_lab1", "llama32_1b"]
+    out = subprocess.run(
+        cmd, capture_output=True, text=True, check=True, env={**base, "AGE15_EVAL_SET": "age15_reserve"}
+    ).stdout
+    assert "eval_set=age15_reserve" in out and "eval_set=age15_dev" not in out
+    bad = subprocess.run(cmd, capture_output=True, text=True, env={**base, "AGE15_EVAL_SET": "v4_test"})
+    assert bad.returncode == 2 and "eval_set=v4_test" not in bad.stdout
+    assert "AGE15_EVAL_SET AGE15_PAIRS" in (REPO_ROOT / "scripts" / "remote.sh").read_text()
