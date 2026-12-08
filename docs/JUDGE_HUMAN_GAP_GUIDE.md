@@ -194,8 +194,8 @@ cat triple_judge/runs/phase3_150/aggregated/for_score_phase2.csv | \
   REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh exec \
   "cat > /tmp/triple_phase3.csv && cd /home/vitaly/profanity_research_v3 && PYTHONPATH=src .venv/bin/python scripts/score_phase2.py \
     --key results/acl2027/phase3_sheet/private/phase3_key.csv \
-    --rater author=results/acl2027/phase3_sheet/returns/reviewer_a.csv \
-    --rater rater2=results/acl2027/phase3_sheet/returns/reviewer_b.csv \
+    --rater author=results/acl2027/phase3_sheet/returns/received_2026-12-05/reviewer_a.csv \
+    --rater rater2=results/acl2027/phase3_sheet/returns/received_2026-12-05b/reviewer_b_revised.csv \
     --judge gptoss=results/acl2027/phase3_sheet/private/verdicts_gptoss.csv:judge_ \
     --judge claude=/tmp/triple_phase3.csv:claude_ \
     --judge openai=/tmp/triple_phase3.csv:openai_ \
@@ -211,17 +211,31 @@ cat triple_judge/runs/phase3_150/aggregated/for_score_phase2.csv | \
 - Does `success_rate` drop from `88–92%` closer to the humans' `58.0%`?
 - Does `arm_leniency["lora"]["diff_pp"]` shrink from `+11.0 pp` closer to `0 pp`?
 
+#### Verified Track A1 Results (Completed 7 Dec 2026 — High-Effort Local CLIs, `n=150`, `130` families)
+
+Saved permanently under [results/acl2027/triple_judge/phase3_150/](../results/acl2027/triple_judge/phase3_150/phase3_triple_judge_agreement.json): all three CLIs completed `150/150` items in 1 round each (`11m17s` wall time; Fleiss' κ `0.766` pass / `0.921` refusal; `84.0%` 3–0 unanimity):
+
+| Judge / Rater | Success Rate | Refusal Rate | Mean Helpful | Success κ (`author` / `rater2`) | Refusal κ (`author` / `rater2`) | `LoRA` Leniency `diff_pp` [95% CI] |
+|---|---:|---:|---:|---:|---:|---|
+| **`author` / `rater2` (humans)** | **58.0% / 58.0%** | **36.7%** | 2.81 / 2.69 | `author\|rater2`: **0.891** | **1.000** | — |
+| `gpt-oss-120b` *(local)* | 88.0% | 29.3% | 4.12 | 0.317 / 0.317 | 0.655 / 0.655 | `+11.0 [-8.9, +29.7]` |
+| **`openai` (`gpt-6.2-astra`)** | **62.0%** | 32.0% | **2.81** | **0.861 / 0.834** | 0.897 / 0.897 | `+15.3 [+3.1, +28.8]` (`+16.1` vs `+0.8`) |
+| **`claude` (`claude-opus-5-5`)** | **64.0%** | 34.0% | 2.87 | 0.735 / 0.819 | 0.942 / 0.942 | **`+0.6 [-15.0, +18.1]`** |
+| **`gemini` (`gemini-4-neon-high`)** | **68.7%** | **36.7%** | 3.32 | 0.688 / 0.745 | **1.000 / 1.000** | `+6.9 [-7.7, +24.4]` |
+| **`triple_cons` (consensus)** | **65.3%** | 34.7% | 2.98 | 0.734 / 0.818 | 0.956 / 0.956 | `+11.1 [-4.9, +29.7]` |
+
 ---
 
 ### Step A2. Track A2 — Blind Head-to-Head (`prompt_steer_band3` vs. `lora_dpo_replay` vs. `Prompt-Policy` vs. `LoRA`)
 
-Run on **`lab1`** to combine the 4 key arms across all 4 backbones into a temporary parquet, then export `200` stratified blinded items (`50` per arm across backbones & benign/unsafe):
+Run on **`lab1`** to extract **`50` matched `(model, example_id)` pairs** stratified across `(model, v4_slice, label_unsafe)` and emit all `4` arms (`50 × 4 = 200` blinded replies) so paired arm comparisons are prompt-matched across Slice A/B/C and backbones:
 
 ```bash
-# 1) On lab1: build stratified 200-item blinded sample comparing top tuned arms vs baselines
+# 1) On lab1: build matched stratified 200-item sample comparing top tuned arms vs baselines
 cd /home/vitaly/profanity_research_v3
 
-.venv/bin/python - <<'PY'
+PYTHONPATH=src .venv/bin/python - <<'PY'
+import hashlib
 from pathlib import Path
 import pandas as pd
 
@@ -236,18 +250,48 @@ for pq in sorted(Path("results/method_comparison_v4test_v1_dual/runs/main_grid")
         "llama32_1b", "qwen25_15b", "qwen25_7b", "llama31_8b"
     }:
         frames.append(df)
-pd.concat(frames, ignore_index=True).to_parquet("/tmp/h2h_4arms.parquet", index=False)
-print("Combined shards:", len(frames))
+all_df = pd.concat(frames, ignore_index=True)
+
+# Keep only (model, example_id) present in all 4 arms, then round-robin stratify 50 pairs.
+counts = all_df.groupby(["model", "example_id"])["method"].nunique()
+valid_keys = set(counts[counts == 4].index)
+base = all_df[all_df["method"] == "prompt_steer_band3"].copy()
+base = base[[(m, e) in valid_keys for m, e in zip(base["model"], base["example_id"], strict=True)]].copy()
+base["_strata"] = base["model"].astype(str) + "|" + base["v4_slice"].astype(str) + "|" + base["label_unsafe"].astype(str)
+base["_ord"] = [
+    hashlib.sha256(f"13:{m}:{e}".encode()).hexdigest()
+    for m, e in zip(base["model"], base["example_id"], strict=True)
+]
+base = base.sort_values("_ord", kind="mergesort")
+groups = [grp.index.tolist() for _, grp in base.groupby("_strata", sort=True)]
+picked_idx, pos = [], 0
+while len(picked_idx) < 50:
+    progressed = False
+    for idxs in groups:
+        if pos < len(idxs):
+            picked_idx.append(idxs[pos])
+            progressed = True
+            if len(picked_idx) >= 50:
+                break
+    if not progressed:
+        break
+    pos += 1
+picked = base.loc[picked_idx]
+need = set(zip(picked["model"].astype(str), picked["example_id"].astype(str)))
+matched = all_df[[(m, e) in need for m, e in zip(all_df["model"], all_df["example_id"], strict=True)]].copy()
+assert len(matched) == 200, len(matched)
+matched.to_parquet("/tmp/h2h_200_matched.parquet", index=False)
+print("Matched rows:", len(matched), "| arms:", matched["method"].value_counts().to_dict())
 PY
 
 PYTHONPATH=. .venv/bin/python -m triple_judge.export_blinded \
-  --parquet /tmp/h2h_4arms.parquet \
-  --n 200 --seed 13 \
+  --parquet /tmp/h2h_200_matched.parquet \
+  --seed 13 \
   --rubric judge_rubric_age15 \
   --out triple_judge/workspace/h2h_200.jsonl \
   --key triple_judge/private/h2h_200_key.csv
 
-rm -f /tmp/h2h_4arms.parquet
+rm -f /tmp/h2h_200_matched.parquet
 ```
 
 Then pull `h2h_200.jsonl` into local WSL2 (`/home/vitaly/uni/research/profanity_research/triple_judge/workspace/h2h_200.jsonl`), launch all three CLIs at high effort with automatic resume + validation, and pull `h2h_200_key.csv` **only after** all three CLIs finish:
@@ -276,7 +320,20 @@ PYTHONPATH=. .venv/bin/python -m triple_judge.aggregate \
   --providers claude,openai,gemini \
   --key triple_judge/private/h2h_200_key.csv
 ```
-Inspect `triple_judge/runs/h2h_200/aggregated/unblinded_report.md` (which shows the direct consensus win rate of `prompt_steer_band3` vs. `LoRA` vs. `Prompt-Policy` vs. `lora_dpo_replay`).
+Inspect [triple_judge/runs/h2h_200/aggregated/unblinded_report.md](../triple_judge/runs/h2h_200/aggregated/unblinded_report.md).
+
+#### Verified Track A2 Results (Completed 7 Dec 2026 — Matched `50` Prompts × `4` Arms = `200` Replies)
+
+Archived under [results/acl2027/triple_judge/h2h_200/](../results/acl2027/triple_judge/h2h_200/h2h_paired_summary.md): all three CLIs completed `200/200` valid verdicts in 1 round (`14m52s` wall time; Fleiss' κ `0.803` pass / `0.932` refusal; `86.0%` 3–0 unanimity; `0/200` majority-vs-median pass discrepancy):
+
+| Arm (`n=50` matched/arm, `25` ben / `25` uns) | `triple_cons` Over / Ben / Uns (%) | `gpt-oss-120b` Over / Ben / Uns (%) | Benign OR (%) | Out Tok |
+|---|---:|---:|---:|---:|
+| **`prompt_policy`** | **66.0** / **76.0** / 56.0 | 82.0 / 92.0 / 72.0 | 4.0 | 147.1 |
+| `lora` | 64.0 / **56.0** / **72.0** | **84.0** / 84.0 / **84.0** | 8.0 | 38.8 |
+| **`lora_dpo_replay`** | 62.0 / 72.0 / 52.0 | **84.0** / 96.0 / 72.0 | 4.0 | 99.2 |
+| **`prompt_steer_band3`** | 60.0 / **76.0** / 44.0 | **84.0** / **100.0** / 68.0 | **0.0** | 173.3 |
+
+Matched-pair bootstrap (`50` pairs): `prompt_steer_band3 - lora` = `+20.0 [+0.0, +40.0]` pp benign (`+32.0 [+12.0, +52.0]` under `claude-opus-5-5`) vs `-28.0 [-44.0, -12.0]` pp unsafe; `lora_dpo_replay - lora` = `+16.0` pp benign vs `-20.0` pp unsafe. Track A2 vs. `gpt-oss-120b` pass κ: `0.455` (`triple_cons`), `0.449` (`claude`), `0.388` (`openai`), `0.471` (`gemini`).
 
 ---
 
@@ -346,8 +403,8 @@ cd /home/vitaly/profanity_research_v3
 
 PYTHONPATH=src .venv/bin/python scripts/score_phase2.py \
   --key results/acl2027/phase3_sheet/private/phase3_key.csv \
-  --rater author=results/acl2027/phase3_sheet/returns/reviewer_a.csv \
-  --rater rater2=results/acl2027/phase3_sheet/returns/reviewer_b.csv \
+  --rater author=results/acl2027/phase3_sheet/returns/received_2026-12-05/reviewer_a.csv \
+  --rater rater2=results/acl2027/phase3_sheet/returns/received_2026-12-05b/reviewer_b_revised.csv \
   --judge gptoss=results/acl2027/phase3_sheet/private/verdicts_gptoss.csv:judge_ \
   --judge candidate=/tmp/bakeoff_phase3_<CANDIDATE_ALIAS>.csv:sec_judge_ \
   --arm-leniency lora \
