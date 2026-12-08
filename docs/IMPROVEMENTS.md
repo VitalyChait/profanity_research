@@ -456,7 +456,7 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Problem.** `analysis.age15_confirm` printed Parent % and Arm % as plain row means, beside a Δ that `analysis.v4._paired` computes family-weighted over the families both arms answered. Where families hold unequal numbers of prompts (the "all" cell: a Slice A pair or a Slice B word holds two prompts, a Slice C prompt one), Arm % − Parent % did not equal Δ. For example, seed 0, Llama-8B, high effort: 83.2 → 86.9 % beside Δ +3.5 pp.
 - **Effect on reported results.** None of the logged numbers. Every Δ and CI is unchanged. In the benign, restricted and unsafe cells each family holds one prompt, so their rates (and the quoted over-refusal rates) are unchanged too.
 - **Fix.** Both rates are now family-weighted means over the paired families, so Arm % − Parent % = Δ. The report says so.
-- **Status.** Fixed.
+- **Status.** Fixed. All 18 paired read-outs on lab1 (`results/acl2027/age15_gap/*`, `judge_sensitivity/v4test_{low,high}/*`) were regenerated with the fixed tool (8 Dec, 14:40). Every Δ and CI is identical; only the "all"-cell rates moved, by at most 2.1 pp.
 - **Test.** `tests/unit/test_age15_confirm.py::test_the_rates_are_family_weighted_so_they_add_up_to_the_difference` (fails on the old code). Full `pytest -q -m "not gpu"`.
 
 ### 128. The paired read-out records which roots it read
