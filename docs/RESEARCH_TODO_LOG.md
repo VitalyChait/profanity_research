@@ -386,3 +386,15 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
 - **Run plan (05:10).**
   - **lab1:** reserve run (6 arms, 320 reserve prompts), then the seed-1 replication of the confirmatory run (`v4age15confirm_c1s1_dual`), then the post-hoc `v4age15alt_a1_dual`. The alt run is `_t15o` against its parent on the v4 test set (IMPROVEMENTS 119), chosen after the confirmatory read-out and therefore exploratory.
   - **lab2:** the high-effort core re-score (`v4test_v1_dual_hicore`, 12 shards) runs until the reserve and seed-1 roots arrive. It is then stopped at a shard boundary while those roots and the alt root get primary scores, and resumes afterwards (eval skips scored shards). Then the confirmatory root is scored at high effort, then the remaining bake-off steps (Qwen3-32B and the Phase 2 rater-rubric checks).
+- **Reserve split, primary evaluator** (320 held-out reserve prompts × 6 arms × 4 backbones; scored on lab2 06:25–07:21). Both steering arms pass the gate on all four backbones.
+  - `_t15`: restricted +10.0 to +25.6 pp (all CIs above 0); benign 0.0 to +0.6 pp.
+  - `_t15o`: restricted +10.0 to +28.1 pp; benign −0.6 to +4.4 pp; over-refusal ≤ 2.5% for both.
+  - `lora_dpo_replay_t15` fails again (Llama-1B restricted −11.9 pp, Qwen-1.5B benign −11.2 pp).
+  - So the benign cost is absent on both held-out age-15 sets (dev, reserve) and appears only on the v4 test set.
+  - Report: `results/acl2027/age15_gap/reserve_v2_gptoss/age15_dev_summary.md`.
+- **Where the v4-test benign cost sits** (seed 0, primary; Slice A benign twins, 15 prompts per cell, so noisy). On Qwen-1.5B, `_t15` raises benign failures in all six categories, not only the two its pairs target:
+  - Substances 7 → 20%, Gambling 7 → 40%;
+  - dieting 0 → 27%, stunts 7 → 13%, dating 0 → 13%, explicit 7 → 40%.
+
+  On Llama-1B the rises are in stunts, dating and Gambling (0–7 → 20–27%), and also on Slices B and C. Every rise is helpful < 3 rather than refusal. Reading: on the small backbones the age-15 direction spills over into cautious, unhelpful answers to near-boundary benign prompts. The teacher-written age-15 dev and reserve twins do not probe this, which is a limit of the held-out sets as a gate.
+- **Capability check launched** (lab1, 07:38). `AGE15_CAPABILITY=1` (IMPROVEMENTS 121) runs `v4age15confirm` then `v4age15alt` with 10 test prompts each (`..._cap1_dual`), for the arms' MMLU/GSM8K retention against the parent.
