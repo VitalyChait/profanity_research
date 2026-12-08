@@ -278,6 +278,10 @@ def run_experiment(
         from minorsafe.v4slices import load_testset
 
         eval_pool, eval_digest = load_testset(base_data_dir)
+    elif exp.eval_set == "age15_dev":
+        from minorsafe.age15 import load_age15_dev
+
+        eval_pool, eval_digest = load_age15_dev(base_data_dir)
     else:
         eval_pool, eval_digest = all_examples, None
     split_examples = [e for e in eval_pool if e.split == exp.split]
