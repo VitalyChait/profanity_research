@@ -415,3 +415,16 @@ Each entry records the problem, the fix, its status and the test that verified i
   - only shared run identities are used.
 
   Full `pytest -q -m "not gpu"`.
+
+### 123. Paired capability contrast on the same items (`minorsafe.analysis.capability_paired`)
+
+- **Problem.** The capability eval uses the 100-item tinyMMLU and tinyGSM8K sets, so comparing two unpaired accuracies leaves about ±10 pp of noise. The per-item results in each shard's `capability.json` allow a paired test, and nothing used them.
+- **Fix.** New `src/minorsafe/analysis/capability_paired.py`. It reads only each item's task, id and correct flag. Per backbone, arm and task, and pooled over both tasks, it reports:
+  - both accuracies;
+  - items lost and gained;
+  - an exact McNemar p;
+  - a Holm-adjusted p over the table.
+
+  A run directory name met in two roots is read once.
+- **Status.** Fixed. The Track C capability result is in the log.
+- **Test.** `tests/unit/test_capability_paired.py`: lost/gained counts, pooling, the exact p, Holm ≥ raw, duplicate run identity read once. Full `pytest -q -m "not gpu"`.
