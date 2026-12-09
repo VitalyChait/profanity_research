@@ -539,3 +539,10 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - Canary, 21:11–21:23 on lab1 GPU 0, code `4f22d5c`: `raw` × `llama32_1b`, seed 0, into `results/j2_canary_s0`. The shard hash is the same as the grid's (`4351a0ab`), and all 475 of 475 replies are identical to the 4 December grid. The in-line Mistral-Small judge agreed on 474 of 475 success flags. So today's code generates exactly what the confirmatory grid used.
   - The first launch was refused by the confirmatory check: the sync carried uncommitted docs. It is relaunched from a clean commit.
 - **J3: Track C borderline-benign set (author, 21:05; BEFORE).** The spec addendum (`docs/TRACK_C_AGE15_GAP_SPEC.md` §7) will be committed before any borderline data are generated. The lab1 build waits for J2 to finish, since lab1 is never synced while a grid runs.
+- **J2 and J3 (DURING, 21:55).**
+  - J2 was launched on lab1 at 21:27 from `76ecac5` and passed the preregistration check. By 21:47, 11 shards were done; GPU 0 was at 89 °C.
+  - Automation:
+    - a local chain copies the root to lab2 when `DONE stage=v4test … v1s1_dual` appears, and marks it at 36 shards;
+    - lab2 queue 6 (`results/logs/job_queue6.sh`) waits for queue 5, then scores with gpt-oss and then Phi-4. On `gpu_gb10` these give `21b43fc6692a` and `fe3f6fda8ee7`, the seed-0 digests; on lab1 they would differ.
+  - J3: a local chain waits for J2's generation, checks that lab1 is idle and syncs it, then builds the borderline set on GPU 0 (`results/logs/j3_borderline_build.log`). It then runs `v4age15bb` (tag `bb1_dual`, 4 backbones) and copies the root to lab2. After queue 6 ends and no eval is running, it syncs lab2's code folder (`/home/std-ai/profanity_research_v3`; this also delivers the pending Mistral-removal sync) and marks the copy for queue 7.
+  - Deviation from §7.6's estimate: Llama-3.1-8B runs as a fourth, secondary backbone, because the dual-GPU launcher needs an even number of backbones. The gate is unchanged.

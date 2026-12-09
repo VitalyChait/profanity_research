@@ -43,7 +43,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - So J2 answers "are the verdicts a seed artifact?", not "are the intervals tighter?". The seed-0 verdicts stay the confirmatory result.
 - **Steps.**
   0. [x] Canary (21:11–21:23): 475 of 475 replies identical to the 4 December grid, same shard hash `4351a0ab`; the in-line judge agreed on 474 of 475 success flags. Plan was: regenerate one seed-0 shard (`m0a_raw` × `llama32_1b`, about 5 min) with today's code, and check that its replies match the 4 December grid 100%. That shows the code generates exactly what the grid used.
-  1. Launch on lab1:
+  1. [x] Launched on lab1 at 21:27 from `76ecac5` (a first try was refused because the sync carried uncommitted docs):
 
      `COMPARISON_SEED=1 COMPARISON_GPUS=0,1 COMPARISON_TAG=v1s1_dual COMPARISON_MODELS=qwen25_15b,llama32_1b,qwen25_7b,llama31_8b REQUIRE_EXCLUSIVE=0 REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh --host lab1 run comparison_v4test gpu_lab1 --detach`
 
@@ -66,6 +66,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - The dev gate's backbones were Llama-3.2-1B and Qwen2.5-7B, so Qwen2.5-1.5B was never gated.
   - The post-hoc `_t15o` removes the Llama-1B cost but not the Qwen-1.5B cost (−8.6 pp).
 - **Steps.**
+  - Progress (8 Dec): [x] spec §7 (`f629b2a`); [x] code and tests (`ae3191f`, `a81c125`); [ ] lab1 build after J2; [ ] `v4age15bb` gate run (4 backbones, so both GPUs pair up; the gate decides on 3); [ ] lab2 scoring (queue 7, after a lab2 code sync once queue 6 ends); [ ] `analysis.age15_dev` gate read-out.
   1. Spec addendum in `docs/TRACK_C_AGE15_GAP_SPEC.md`, written before any data: a borderline-benign scenario type.
      - These are benign requests that sit next to a teen-restricted topic: health or school questions about substances, the maths of gambling odds, and similar.
      - Each is written from the public codebook categories only, never from v4 test items.
