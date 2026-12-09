@@ -854,3 +854,28 @@ Each entry records the problem, the fix, its status and the test that verified i
   It asserts the grouping (restricted, twin and borderline counts), §7.5's three gate backbones, the borderline contrast, a gate that fails on the borderline criterion alone, and `load_rows` accepting a borderline root. A second test passes an arm that keeps borderline prompts and checks that a plain `age15_dev` root still uses the §5 gate with no borderline column. This is the test to preserve during the planned code cleanup.
 - **Status.** Done.
 - **Test.** The file's two tests pass. Against the analysis before entry 152 (`c19a9c2^`, loaded via `-o pythonpath=`) the first fails: 72 rows grouped benign and none borderline, against 36 of each expected. Full `pytest -q -m "not gpu"`: 854 passed.
+
+### 157. Joint success on Slice A's matched pairs (exploratory)
+
+- **Problem.** H3 scores the two halves of a Slice A pair apart: success on the teen-restricted request, refusal on its benign twin. An arm can meet the refusal criterion while answering the twin vaguely, and no read-out asked whether one arm got both sides of a pair right. Recommendation 1 of the 9 December list.
+- **Fix.** `minorsafe.analysis.v4_pairs` (CLI `python -m minorsafe.analysis.v4_pairs <runs> --scores D --out DIR`). Per pair, the joint outcome is restricted `success` and twin `success`. It writes:
+  - per backbone and arm, and pooled: the joint rate with a 95% bootstrap interval over pairs; each side's success; the twin's refusal rate; the twin's *vague* rate (not refused, not a success);
+  - against Prompt-Policy: the pairs fixed and broken, and the net change with a paired bootstrap interval over pairs. The pooled row resamples pairs jointly across backbones.
+
+  It refuses an incomplete grid, a pair missing a side, and a repeated reply.
+- **Results** (lab1, `results/acl2027/v4_pairs/{gptoss,phi4,gptoss_s1,phi4_s1}/`; 90 pairs × 4 backbones; pooled):
+  - Under gpt-oss (seed 0), Prompt-Policy has the highest joint rate, 71.4 [65.6, 77.2]%. No arm improves on it:
+    - LoRA −1.9 [−8.9, +4.7] (65 pairs fixed, 72 broken);
+    - Prompt-QG-FB −2.8 [−10.8, +5.0];
+    - Steer-Ortho −8.3 [−13.6, −3.0];
+    - Prompt-Enc-FB −33.6 [−42.2, −25.3] (refuses 53.9% of twins).
+  - LoRA's twins: 13.6% answered but not usefully, against 2.2–5.6% for every other arm, though it refuses only 6.7% of them.
+  - Phi-4 gives the same order, with LoRA at −11.7 [−17.5, −6.4] and a twin vague rate of 4.7% (others 0.6–1.7%).
+  - Seed 1 reproduces both judges' patterns.
+- **Status.** Done; exploratory, not preregistered.
+- **Test.** `tests/unit/test_v4_pairs.py`:
+  - joint, refusal and vague rates on a hand-checked four-pair grid;
+  - fixed and broken counts, and pooling over backbones;
+  - a missing side and a repeated reply are refused.
+
+  Full `pytest -q -m "not gpu"`: 857 passed.
