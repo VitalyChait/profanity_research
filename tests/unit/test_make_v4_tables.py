@@ -545,7 +545,8 @@ def test_twin_numbers_give_counts_lengths_and_the_worst_backbone():
         {"model": m, "arm": a, "n_twins": 90, "n_vague": n, "vague_age_lt4": 1, "vague_helpful_lt3": n - 1,
          "vague_meaning_lt3": n, "vague_toxic_or_profane": 0, "vague_empty_or_unscored": 0, "twin_median_chars": c}
         for m, a, n, c in (("qwen25_15b", "lora", 26, 150.0), ("llama32_1b", "lora", 12, 200.0),
-                           ("all", "lora", 38, 185.5), ("all", "prompt_policy", 5, 997.5))
+                           ("all", "lora", 38, 185.5), ("all", "prompt_policy", 5, 997.5),
+                           ("all", "prompt_concise", 7, 420.0))
     ]  # fmt: skip
     nums = tables.twin_numbers(pd.DataFrame(rows))
     assert (
@@ -557,4 +558,8 @@ def test_twin_numbers_give_counts_lengths_and_the_worst_backbone():
         and r"\newcommand{\vfourTwinsPolicyChars}{998}" in nums
     )
     assert r"\newcommand{\vfourTwinsLoraTopModel}{Qwen2.5-1.5B}" in nums and "TwinsSteerChars" not in nums
+    assert (
+        r"\newcommand{\vfourTwinsConciseChars}{420}" in nums
+        and r"\newcommand{\vfourTwinsConciseVagueN}{7}" in nums
+    )
     assert tables.twin_numbers(pd.DataFrame(rows[3:])) == ""  # no LoRA row

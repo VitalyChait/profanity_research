@@ -1040,7 +1040,7 @@ Each entry records the problem, the fix, its status and the test that verified i
     - the median reply length in characters.
 
     It writes counts and lengths only. A missing score counts as unscored, so it cannot pass silently.
-  - `make_v4_tables.py --pairs` turns it into `\vfourTwins…` macros (primary judge, pooled): LoRA's vague count and its failure counts, LoRA's, Prompt-Policy's and Steer-Ortho's median lengths, and the backbone with the most LoRA vague twins.
+  - `make_v4_tables.py --pairs` turns it into `\vfourTwins…` macros (primary judge, pooled): LoRA's vague count and its failure counts; the median lengths for LoRA, Prompt-Policy, Steer-Ortho and Prompt-Concise; Prompt-Concise's vague count; and the backbone with the most LoRA vague twins. Prompt-Concise is the paper's brevity control: told to answer in 2–4 sentences, its twins are vague only 2.8% of the time (gpt-oss), so brevity alone does not explain LoRA's 13.6%.
 - **Status.** Code done. The lab1 run and any appendix sentence wait until J4's generation ends, since lab1 is not synced during a grid.
 - **Test.**
   - `tests/unit/test_v4_pairs.py::test_twin_breakdown_counts_why_vague_twins_fail_and_their_length`: per-backbone and pooled counts, lengths, and unscored counting.

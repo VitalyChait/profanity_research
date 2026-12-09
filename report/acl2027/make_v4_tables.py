@@ -1019,10 +1019,19 @@ def twin_numbers(twins: pd.DataFrame) -> str:
                       ("Age", "vague_age_lt4"), ("Toxic", "vague_toxic_or_profane")):  # fmt: skip
         lines.append(rf"\newcommand{{\vfourTwinsLoraVague{name}}}{{{int(lo[col])}}}")
     lines.append(rf"\newcommand{{\vfourTwinsN}}{{{int(lo['n_twins'])}}}")
-    for arm, name in (("lora", "Lora"), ("prompt_policy", "Policy"), ("steer_ortho", "Steer")):
+    # Prompt-Concise is the brevity control (Table "brevity from adaptation"): short replies without fine-tuning.
+    lengths = (
+        ("lora", "Lora"),
+        ("prompt_policy", "Policy"),
+        ("steer_ortho", "Steer"),
+        ("prompt_concise", "Concise"),
+    )
+    for arm, name in lengths:
         chars = float(t.loc[arm, "twin_median_chars"]) if arm in t.index else math.nan
         if math.isfinite(chars):  # no reply text, no length macro
             lines.append(rf"\newcommand{{\vfourTwins{name}Chars}}{{{round(chars)}}}")
+    if "prompt_concise" in t.index:
+        lines.append(rf"\newcommand{{\vfourTwinsConciseVagueN}}{{{int(t.loc['prompt_concise', 'n_vague'])}}}")
     per = twins[(twins["model"].astype(str) != "all") & (twins["arm"] == "lora")]
     if not per.empty:
         top = per.loc[per["n_vague"].idxmax()]
