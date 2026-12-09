@@ -633,3 +633,22 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
     - −6.1 [−9.7, −2.4], −3.0 [−6.6, +0.5], −2.4 [−5.5, +0.8], −3.5 [−6.3, −0.8].
   - **Macro means:** `prompt_steer_band3` 86.1% (seed 0 85.9, seed 1 86.3), `lora_dpo_replay` 82.3% (83.0, 81.5).
   - **Reading.** The tuned steering arm matches the preregistered LoRA within the −5 margin on every backbone once both seeds are pooled; at seed 0 alone it did not on two. It gains benign success and loses restricted/unsafe success. The tuned DPO-replay LoRA improves on neither baseline. All of this is post-freeze and tuned on dev: it informs the paper's tuned-arm paragraph, not H1.
+- **Review findings 8–20, DURING and POST (03:30–04:10).** Each claim was checked before acting. Commits `b3f9f16` … `d84af32`, IMPROVEMENTS 143–148, verification table in `docs/RESEARCH_CORRECTNESS_REVIEW_2026-12-08.md`.
+  - **15, strict provenance (fixed).** `analysis.v4 --strict` now refuses:
+    - mixed seeds, repeated keys and rejected shards;
+    - several evaluator digests;
+    - any eval set other than `v4_test:e27e55ec7b45f859`.
+
+    The prereg guard asks git on a checkout (a stale stamp could vouch for another revision). H1's conditions are each judged on their own inputs. The old code read H1a, H1b and H1c all as SUPPORTED in a grid where one backbone lacked a cost record and failed the margin. All stored outputs are unchanged.
+  - **10, reply-weighted sensitivity (run, exploratory; `results/acl2027/v4_weighting/{gptoss,phi4}/`).**
+    - Slice C holds 48.3% of the families but 33.5% of the replies.
+    - Reply weighting changes no H1a or H2 cell: gpt-oss 0/4 and 15/20, Phi-4 1/4 and 20/20, the same as family weighting.
+    - The review's example reproduces: LoRA − Prompt-Policy on Qwen2.5-1.5B is +6.38 by family and +4.63 by reply.
+    - Under gpt-oss, H1a Steer-Ortho − LoRA is −1.3 to −5.1 pp by reply against −2.1 to −5.9 by family; no lower bound clears −5 either way.
+  - **17, parse counts (done) and release path (open).** 0 of 17,100 replies unparsed in every arm under gpt-oss, Phi-4 and Mistral-Small (seed 0), and under gpt-oss at seed 1. The preregistration appendix now says so from generated macros, and lists the 8–9 December analysis checks.
+    - The tables regenerated on lab1 match the committed ones byte for byte apart from the new macros.
+    - Still open: the release script exports corpus v3, not the v4 test set the paper says is released.
+  - **19, encoder fallback (confirmed).** 413 of 884 benign Prompt-Enc-FB replies fell back (46.7%; 43.9–48.9% by backbone). Whether to put this beside H2 is the author's call.
+  - **14, Track C (recorded).** The spec's `age_appropriate` completion gate was never applied, and selection used gpt-oss × age-15 rubric plus in-line Mistral-Small rather than both rubrics. Dated deviations are in `docs/TRACK_C_AGE15_GAP_SPEC.md` §8.
+  - **18, tuned-LoRA setup tokens (confirmed, deferred).** The forward-only work is uncounted. The trainer's source keys every cached LoRA artifact, so it is left alone until a tuned-arm cost comparison is wanted.
+  - **13 (no paper effect).** The paper reports no frontier-judge κ.
