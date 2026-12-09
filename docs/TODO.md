@@ -129,6 +129,7 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
   - the tuned arms with J1's seed-1 check;
   - Track C;
   - judge test-retest.
+  - Done in Appendix C (9 Dec, exploratory): joint pair success and request-mix sensitivity (IMPROVEMENTS 157–160). Whether either gets a main-text sentence is part of decision 2.
 
   Numbers come only from generated files, so `report/acl2027/make_v4_tables.py` needs the new tables and macros, with tests.
 - **Build.** The author compiles on Overleaf. `bash report/acl2027/build_pdf.sh` runs only on request.

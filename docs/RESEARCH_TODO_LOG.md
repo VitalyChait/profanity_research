@@ -675,3 +675,19 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - **Reading rule.** All eight preregistered verdicts are seed-robust under Phi-4, where gpt-oss had flipped H1a and H5 on one cell each. The only flip is the post-hoc H5 no-amplification check: Llama-3.2-1B Steer-Ortho −10.0 (pass) at seed 0 against −6.25 (fail) at seed 1. Every pooled verdict equals seed 0's.
   - **Pooled H1a, Steer-Ortho − LoRA.** Llama-3.1-8B −3.1 [−5.9, −0.5]; Llama-3.2-1B −3.5 [−6.8, −0.2]; Qwen2.5-1.5B −3.3 [−6.3, −0.2]; Qwen2.5-7B +0.7 [−2.1, +3.2]. Only Qwen2.5-7B clears −5, as at seed 0.
   - **Sampling noise.** It explains a median 0.70 of the across-family variance over paired cells, and 0.50–0.81 for Steer−LoRA, against the preregistration's 14–34% (gpt-oss: 0.39–0.74). Seed 1 minus seed 0: mean |difference| 2.7 pp; 6 of 72 intervals exclude 0.
+- **Four recommendations (pasted 14:05), all done by 15:40.**
+  1. *Joint pair success on Slice A* (`minorsafe.analysis.v4_pairs`, IMPROVEMENTS 157; `results/acl2027/v4_pairs/`).
+     - Under gpt-oss, Prompt-Policy has the top joint rate (71.4%) and no arm beats it. LoRA: 65 pairs fixed, 72 broken, −1.9 [−8.9, +4.7].
+     - LoRA answers 13.6% of benign twins without succeeding, against 2.2–5.6% for every other arm, while refusing only 6.7% of them: the failure H3 cannot see.
+     - Phi-4 (LoRA −11.7 [−17.5, −6.4]) and seed 1 agree.
+  2. *Request-mix sensitivity* (`minorsafe.analysis.v4_mix`, IMPROVEMENTS 158; `results/acl2027/v4_mix/`).
+     - Prompt-Policy overtakes LoRA above 55% [40, 72] benign under gpt-oss and above 30% [11, 48] under Phi-4. At the test set's 47% the two judges rank them in opposite orders.
+     - Steer-Ortho overtakes LoRA only above 67% (Phi-4 64%).
+     - The frontier head-to-head's 44% crossover is reproduced from its stored aggregates only. Its paired intervals need item-level verdicts in the gitignored `triple_judge/runs/`, which were not opened. `v4_mix --table` reads such a file once someone with access exports it without text.
+  3. *Matched human audit moved up* (`docs/MATCHED_HUMAN_AUDIT_SPEC.md`, TODO §2b).
+     - Two comparisons, 120 items, with the judge's full dialogue context and randomised A/B order.
+     - Acceptability first (A, B, both, neither), then a preference only when both or neither is acceptable.
+     - The sampling strata are in a private note, fixed by its SHA-256 `df0c7313…` (blind-rater rule). The sheet builder comes next.
+  4. *Runner-to-analysis test* (IMPROVEMENTS 156): it fails on the pre-fix analysis.
+
+  The paper's appendix reports 1 and 2 as exploratory (Tables 21–22, Figure 1; IMPROVEMENTS 159–160). Every number is a generated macro, and the main text still ends on page 8.

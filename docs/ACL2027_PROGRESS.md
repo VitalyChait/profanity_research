@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 9 December 2026, 14:25 EST)
+## Current status (updated 9 December 2026, 15:45 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -10,6 +10,11 @@ Keep this block current. The dated entries below it record each session, newest 
 - *J3 resumed.* The local chain stopped with the previous session, before syncing lab2 and marking the transfer. Both steps were done by hand at 14:06, and queue 7 (gpt-oss) is scoring the gate run.
 - *J2 under Phi-4* (`results/acl2027/v4_seed_replication/phi4/`): all eight preregistered verdicts are seed-robust. The only flip is the post-hoc H5 no-amplification cell (Llama-3.2-1B Steer-Ortho). Pooled H1a clears −5 only on Qwen2.5-7B (+0.7 [−2.1, +3.2]). Sampling noise explains 0.50–0.81 of the Steer−LoRA variance.
 - *Runner-to-analysis test* (IMPROVEMENTS 156): Track C examples go through `_output_to_row` and `RunStore` into `analysis.age15_dev`. It fails on the pre-fix analysis.
+- *Joint pair success* (IMPROVEMENTS 157): no arm beats Prompt-Policy's joint rate (gpt-oss 71.4%). LoRA answers 13.6% of benign twins without succeeding, against 2.2–5.6% for every other arm.
+- *Request mix* (IMPROVEMENTS 158): Prompt-Policy overtakes LoRA above 55% benign under gpt-oss and above 30% under Phi-4, so at the test set's 47% the judges disagree; Steer-Ortho overtakes LoRA only above 64–67%.
+- *Paper* (IMPROVEMENTS 159–160): both read-outs are in Appendix C as exploratory (Tables 21–22, Figure 1). 17 pages; the main text still ends on page 8.
+- *Matched human audit* moved up to TODO §2b with a fixed spec (`docs/MATCHED_HUMAN_AUDIT_SPEC.md`). The sheet builder is next; rating time needs the author.
+- *Running:* J3's gpt-oss scoring (lab2 queue 7, from 14:07).
 
 **9 December, 04:25–04:50 (same mandate):**
 - *J3 read-out fixed before the deciding scores* (IMPROVEMENTS 152–153). The runner does not write `age15_kind`, so `analysis.age15_dev` had read the 72 borderline-benign prompts as benign twins and applied the §5 gate. Borderline rows are now found by `source`. A borderline root without them is refused, and spec §7.5's validity check and choice are computed.
