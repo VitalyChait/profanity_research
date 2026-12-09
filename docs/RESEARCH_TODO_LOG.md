@@ -721,6 +721,7 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - The detached jobs (lab1 generation, lab2 queue 8) do not depend on the workstation's connection. But the lab1 → lab2 copy runs through it, so scoring waits until the VPN is back.
   - The local copy chain then exited, saying the run had stopped. That was a false alarm: a failed ssh call returned the same empty output as a missing process. It was replaced at 18:02 by a chain that waits out outages for up to 36 h and declares a dead run only when lab1 answers and lists no run process on two checks in a row. It also retries the copy (rsync with a checksum pass, safe to repeat) until lab2 holds all 36 shards.
   - No repo script has this flaw: the only `pgrep` runs on lab1 itself.
+  - Deadline: queue 8 polls for the marker 900 times a minute apart from 16:20, so it gives up ("v4test_s2 SKIPPED") around 07:20 on 10 December. The copy takes well under an hour, so the VPN must be back by about 06:30, or queue 8 is relaunched unchanged (the same authorised J4 job).
   - Next: when the VPN returns, check that generation is still running or finished, and that queue 8 is still waiting for the marker.
 - **Other judges on the appendix read-outs (16:10–16:20; IMPROVEMENTS 163).** `v4_pairs`/`v4_mix` under Mistral-Small and gpt-oss high.
   - Prompt-Policy overtakes LoRA at 54–61% benign under gpt-oss, gpt-oss high and Mistral-Small‡, but at 30% under Phi-4. At the test mix, three judges have LoRA ahead by 1.3–2.1 points, and Phi-4 has Prompt-Policy ahead by 1.6.

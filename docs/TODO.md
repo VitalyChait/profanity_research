@@ -103,7 +103,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 - **Steps.**
   0. [x] Canary on lab1 GPU 0 (16:07–16:16, code `d44b6cc`): same shard hash `4351a0ab`, and 475 of 475 replies identical to the 4 December grid. Plan was: regenerate `m0a_raw` × `llama32_1b` at seed 0 with today's code, and require every reply to match the 4 December grid. The runner's row code changed after J2 (IMPROVEMENTS 152), so J2's canary does not cover it.
   1. [x] Launched at 16:20 from `e6e2e5f` with `COMPARISON_SEED=2 COMPARISON_TAG=v1s2_dual` and J2's other settings. The preregistration check passed ("covered by v4-prereg"), and the frozen corpus was accepted. Expect it done around 19:50.
-  2. [ ] A local chain copies each shard to lab2 with checksums and marks the root at 36 shards; it stops and reports if the run dies without a DONE line. lab2 queue 8 (`results/logs/job_queue8.sh` in lab2's code folder, waiting since 16:20) then scores with gpt-oss (about 2 h), then Phi-4 (about 4.5 h).
+  2. [ ] **Waiting on the VPN** (the workstation lost it about 18:00; the lab jobs continue). A local chain copies each shard to lab2 with checksums and marks the root at 36 shards (replaced at 18:02 by one that waits out outages); it stops and reports if the run dies without a DONE line. lab2 queue 8 (`results/logs/job_queue8.sh` in lab2's code folder, waiting since 16:20) then scores with gpt-oss (about 2 h), then Phi-4 (about 4.5 h).
   3. [ ] Restore scores to lab1. Run `analysis.v4 --strict` on seed 2 and `v4_seeds` over the three roots under each judge, plus `v4_pairs` and `v4_mix` at seed 2.
 - **Decided.** Author, 9 Dec 16:05: "Seed 2 + both judges".
 
