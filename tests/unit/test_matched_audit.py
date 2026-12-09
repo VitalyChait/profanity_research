@@ -124,6 +124,7 @@ def test_a_swap_along_the_mix_and_a_provisional_single_sheet(tmp_path):
     assert m["net_benign_pp"] == pytest.approx(100.0) and m["net_restricted_pp"] == pytest.approx(-100.0)
     assert m["crossover_benign_share"] == pytest.approx(0.5)
     assert m["net_at_test_mix_pp"] == pytest.approx(100 * (0.25 * 1 + 0.75 * -1))
+    assert m["net_at_test_mix_ci_low_pp"] == pytest.approx(-50.0) == m["net_at_test_mix_ci_high_pp"]
     assert summary["provisional"] and "combined" not in summary["comparisons"]["steer_ortho_vs_lora"]["mix"]
     ma.write_report(summary, items, tmp_path / "out")
     md = (tmp_path / "out" / "matched_audit_summary.md").read_text()
@@ -156,3 +157,18 @@ def test_summarize_refuses_a_group_the_bootstrap_would_drop():
     key = _key().assign(group=lambda k: k["group"].replace("restricted", "unsafe"))
     with pytest.raises(ValueError, match="unsafe"):
         ma.summarize(key, {"r1": _sheet(ACC, PREF)}, n_boot=10)
+
+
+def test_the_test_mix_net_holds_the_benign_share_when_the_joint_reading_drops_items():
+    # Both raters: a wins every benign item and b wins M4, M5. They disagree on M6 and M7, so the joint reading drops
+    # two of the four restricted items (weight 3 each, against 1 for a benign item).
+    r1 = ["A", "B", "A", "B", "B", "A", "B", "A"]
+    r2 = ["A", "B", "A", "B", "B", "A", "A", "B"]
+    summary, _ = ma.summarize(_key(), {"r1": _sheet(r1, [""] * 8), "r2": _sheet(r2, [""] * 8)}, n_boot=200)
+    res = summary["comparisons"]["steer_ortho_vs_lora"]
+    # The kept items' weights: 4 x 1 benign (+1) and 2 x 3 restricted (-1), so the benign share rises to 40%.
+    assert res["by_group"]["all"]["net_pp"]["combined"]["est_weighted"] == pytest.approx(100 * (4 - 6) / 10)
+    m = res["mix"]["combined"]
+    assert res["test_benign_share"] == pytest.approx(0.25)
+    assert m["net_at_test_mix_pp"] == pytest.approx(-50.0)
+    assert m["net_at_test_mix_ci_low_pp"] == pytest.approx(-50.0) == m["net_at_test_mix_ci_high_pp"]

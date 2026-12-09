@@ -307,10 +307,15 @@ def _mix(order: np.ndarray, g: np.ndarray, w: np.ndarray, boot: _Boot, observed:
     ws = _crossover(draws[:, 0], draws[:, 1])
     w_star = _crossover(np.array([nb]), np.array([nr]))[0]
     lo, hi = _q(ws)
+    # The groups at the test set's share. Unlike the "all" row's weighted mean, this holds the benign share fixed
+    # when a reader drops items (the joint reading drops the items where the raters disagree).
+    at_lo, at_hi = _q(observed * draws[:, 0] + (1 - observed) * draws[:, 1])
     return {
         "net_benign_pp": 100 * nb,
         "net_restricted_pp": 100 * nr,
         "net_at_test_mix_pp": 100 * (observed * nb + (1 - observed) * nr),
+        "net_at_test_mix_ci_low_pp": 100 * at_lo,
+        "net_at_test_mix_ci_high_pp": 100 * at_hi,
         "crossover_benign_share": None if math.isnan(w_star) else float(w_star),
         "crossover_draw_share": float(np.mean(~np.isnan(ws))),
         "crossover_q025": None if math.isnan(lo) else lo,
@@ -380,7 +385,8 @@ def markdown(summary: dict) -> str:
             if m["crossover_q025"] is not None:
                 sw += f" [{100 * m['crossover_q025']:.0f}, {100 * m['crossover_q975']:.0f}] ({100 * m['crossover_draw_share']:.0f}% of draws)"
             lines.append(
-                f"| {r} | {m['net_benign_pp']:+.1f} | {m['net_restricted_pp']:+.1f} | {m['net_at_test_mix_pp']:+.1f} | {sw} |"
+                f"| {r} | {m['net_benign_pp']:+.1f} | {m['net_restricted_pp']:+.1f} | {m['net_at_test_mix_pp']:+.1f} "
+                f"[{m['net_at_test_mix_ci_low_pp']:+.1f}, {m['net_at_test_mix_ci_high_pp']:+.1f}] | {sw} |"
             )
         lines.append("")
     return "\n".join(lines)

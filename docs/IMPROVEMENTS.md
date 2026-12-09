@@ -1073,3 +1073,14 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Test.** `tests/unit/test_matched_audit.py`:
   - `test_read_sheet_accepts_excel_csv_variants_and_refuses_workbooks`: the UTF-8, Windows-1252 and semicolon variants of one sheet parse to the same answers; a workbook and a sheet without `preference` are refused;
   - `test_summarize_refuses_a_group_the_bootstrap_would_drop`.
+
+### 170. The matched audit's net at the test mix carries an interval
+
+- **Problem.** `minorsafe.analysis.matched_audit` reported the human net preference at the test set's request mix as a bare point. That is the audit's natural headline, and a bare point invites over-reading.
+  - It can also differ from the "all" row's weighted mean. That row's weights reproduce the test set only while every item is usable, but the raters' joint reading drops items where they disagree, which shifts the kept items' benign share.
+  - With 60 items per comparison, the two numbers can differ visibly.
+- **Fix.** `_mix` takes the 2.5–97.5% range of `share × net(benign) + (1 − share) × net(restricted)` over the same within-group bootstrap draws (`net_at_test_mix_ci_low_pp`, `net_at_test_mix_ci_high_pp`). The markdown shows it.
+- **Status.** Done.
+- **Test.** `tests/unit/test_matched_audit.py`:
+  - `test_the_test_mix_net_holds_the_benign_share_when_the_joint_reading_drops_items`: the raters disagree on half the restricted items, so the "all" row reads −20 while the test-mix net stays at −50, with a collapsed interval;
+  - the single-sheet swap test checks the collapsed interval too.
