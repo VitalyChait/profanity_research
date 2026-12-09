@@ -810,3 +810,27 @@ Each entry records the problem, the fix, its status and the test that verified i
   - the report carries the §7.5 heading.
 
   Full `pytest -q -m "not gpu"`: 850 passed.
+
+### 154. The Discussion's judge-family numbers now come from a generated file
+
+- **Problem.** The Discussion's second finding had no generated source anywhere in the repository; it was drafted on 3 December (`13c79d2`). It says that on the 2,160 development replies:
+  - the teacher-family judge rated LoRA 4.6 points higher than Phi-4 did, against −2.1 to +3.3 for the other arms;
+  - Steer-Ortho minus LoRA changed sign on Llama-3.2-1B (−6.7 under the teacher's family, +4.1 under Phi-4) and shrank from 5–8 points to about 1 on two other backbones.
+
+  Recomputed reply-weighted, the backbone contrasts did not match: Llama-3.2-1B gives −5.0 and +1.7, and +4.1 is not reachable with 60 replies per cell.
+- **Finding.** The sentence uses two estimands, each the one its own comparison uses:
+  - the per-arm leniency is reply-weighted, as in the preregistered teacher self-preference check (§6, `scripts/judge_agreement_v4.py`);
+  - the backbone contrasts are family-weighted, as in H1.
+
+  Under those estimands every number reproduces from `method_comparison_v4dev_phase2_dev` (Mistral-Small `primary` against Phi-4 `7d515462d200`, 36 shards each, none rejected, 2,160 shared replies):
+  - LoRA +4.58; other arms −2.08 to +3.33;
+  - Steer-Ortho minus LoRA, teacher → Phi-4: Llama-3.2-1B −6.67 → +4.13; Qwen2.5-1.5B −5.44 → −1.00; Qwen2.5-7B −7.78 → −1.11; Llama-3.1-8B −8.22 → −8.22.
+
+  Family-weighted throughout, LoRA's lead is +5.83 against −2.30 to +3.97, so the finding does not depend on the estimand. The paper is unchanged.
+- **Fix.** `scripts/teacher_family_dev_v4.py` writes both estimands for both read-outs. On lab1 it wrote `results/acl2027/teacher_family_dev/teacher_family_dev.json`. It refuses rejected shards and judges that scored different replies.
+- **Status.** Verified; no paper change.
+- **Test.** `tests/unit/test_teacher_family_dev_v4.py`:
+  - with unequal families the two estimands differ as computed by hand (LoRA leniency 25 reply-weighted against 50 family-weighted; the contrast −50 → 0 family-weighted);
+  - judges that scored different replies are refused.
+
+  Full `pytest -q -m "not gpu"`: 852 passed.
