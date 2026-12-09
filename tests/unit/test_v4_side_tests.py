@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
@@ -536,3 +537,71 @@ def test_write_side_breakdown_report_and_cli_with_aligned_baseline(tmp_path, mon
         0
     ]
     assert int(c_pol["n_prompts"]) == 2
+
+
+def _seed_roots(tmp_path, monkeypatch):
+    """Two seeds of a side arm and of the Prompt-Policy baseline, served by a fake ``load_shards``."""
+    frames = {
+        "side0": _make_rows(
+            "llama32_1b", "lora_s050", benign_success=[True, True], unsafe_success=[True, False]
+        ),
+        "side1": _make_rows(
+            "llama32_1b", "lora_s050", benign_success=[True, False], unsafe_success=[True, True]
+        ),
+        "base0": _make_rows(
+            "llama32_1b", "prompt_policy", benign_success=[True, False], unsafe_success=[False, False]
+        ),
+        "base1": _make_rows(
+            "llama32_1b", "prompt_policy", benign_success=[True, True], unsafe_success=[True, False]
+        ),
+    }
+    for name, df in frames.items():
+        df["seed"] = int(name[-1])
+    gpu = {"side0": 10.0, "side1": 30.0}
+
+    def _fake_load(root, scores="primary"):
+        name = Path(root).name
+        return [SimpleNamespace(run_id=name, df=frames[name], gpu=gpu.get(name, 0.0))], []
+
+    monkeypatch.setattr(side_mod, "load_shards", _fake_load)
+    monkeypatch.setattr(side_mod, "concat_frames", lambda shards: shards[0].df)
+    monkeypatch.setattr(
+        side_mod,
+        "setup_records",
+        lambda shards: pd.DataFrame(
+            [{"model": "llama32_1b", "arm": "lora_s050", "setup_gpu_s": shards[0].gpu}]
+        ),
+    )
+    return frames
+
+
+def test_seed_replicate_roots_pool_within_families(tmp_path, monkeypatch):
+    frames = _seed_roots(tmp_path, monkeypatch)
+    summary, contrasts = side_mod.write_side_test_report(
+        [tmp_path / "side0", tmp_path / "side1"],
+        tmp_path / "out",
+        baseline_runs=[tmp_path / "base0", tmp_path / "base1"],
+    )
+    expected = side_mod.contrast_against_baselines(
+        pd.concat([frames["side0"], frames["side1"]]), pd.concat([frames["base0"], frames["base1"]])
+    )
+    pd.testing.assert_frame_equal(contrasts.reset_index(drop=True), expected.reset_index(drop=True))
+    row = summary[(summary["model"] == "llama32_1b") & (summary["arm"] == "lora_s050")].iloc[0]
+    assert row["overall_success_pct"] == pytest.approx(75.0) and row["setup_gpu_s"] == pytest.approx(20.0)
+
+
+def test_seed_replicate_roots_must_be_distinct_seeds_matching_the_baseline(tmp_path, monkeypatch):
+    frames = _seed_roots(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="also the seed"):
+        frames["side1"]["seed"] = 0
+        side_mod.write_side_test_report([tmp_path / "side0", tmp_path / "side1"], tmp_path / "o1")
+    frames["side1"]["seed"] = 1
+    with pytest.raises(ValueError, match="baseline roots \\[0\\]"):
+        side_mod.write_side_test_report(
+            [tmp_path / "side0", tmp_path / "side1"], tmp_path / "o2", baseline_runs=[tmp_path / "base0"]
+        )
+    rc = side_mod.main(
+        [str(tmp_path / "side0"), str(tmp_path / "side1"), "--out", str(tmp_path / "o3")]
+        + ["--baseline-runs", str(tmp_path / "base0"), "--baseline-runs", str(tmp_path / "base1")]
+    )
+    assert rc == 0 and (tmp_path / "o3" / "v4_side_contrasts.csv").is_file()

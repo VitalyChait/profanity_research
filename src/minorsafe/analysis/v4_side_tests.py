@@ -6,12 +6,18 @@ Usage:
         --out results/acl2027/v4_side_tests/v4lorascale_pilot1 \\
         --scores 21b43fc6692a \\
         --baseline-runs results/method_comparison_v4test_v1_dual/runs/main_grid
+
+Several seed replicates pool: give each side root (and each baseline root) in turn, e.g. the seed-0 and seed-1 roots.
+Each root must hold one seed of its own and the same (model, arm, example) keys as the first
+(``v4_seeds.check_replicates``); side and baseline roots must then cover the same seeds. A family's rate averages its
+replies over seeds, and setup costs are averaged per backbone and arm.
 """
 
 from __future__ import annotations
 
 import argparse
 import math
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +41,7 @@ from minorsafe.analysis.v4_diagnostics import (
     _num_mean,
     _ordered_models,
 )
+from minorsafe.analysis.v4_seeds import check_replicates, pooled_setup
 from minorsafe.runner.shards import concat_frames, load_shards
 
 SUMMARY_COLUMNS = (
@@ -371,24 +378,61 @@ def format_markdown_summary(summary: pd.DataFrame, contrasts: pd.DataFrame | Non
     return "\n".join(lines) + "\n"
 
 
+def _roots(runs: Path | Sequence[Path] | None) -> list[Path]:
+    if runs is None:
+        return []
+    return [Path(runs)] if isinstance(runs, (str, Path)) else [Path(r) for r in runs]
+
+
+def _seeds(df: pd.DataFrame) -> set[int]:
+    return {int(s) for s in df["seed"].dropna()} if "seed" in df.columns else set()
+
+
+def _load_roots(
+    runs: Path | Sequence[Path], scores: str, *, refuse_rejected: bool = True
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Judged rows and setup costs of one root, or of seed replicates pooled (see the module docstring)."""
+    frames: dict[str, pd.DataFrame] = {}
+    setups: list[pd.DataFrame] = []
+    for root in _roots(runs):
+        admitted, rejected = load_shards(root, scores=scores)
+        if not admitted:
+            raise RuntimeError(f"No admitted shards under {root} with scores {scores!r}")
+        if rejected and refuse_rejected:
+            raise RuntimeError(
+                f"{len(rejected)} rejected shard(s) under {root}: {[r.run_id for r in rejected]}"
+            )
+        if str(root) in frames:
+            raise ValueError(f"{root} is given twice")
+        frames[str(root)] = concat_frames(admitted)
+        setups.append(setup_records(admitted))
+    if len(frames) == 1:
+        return next(iter(frames.values())), setups[0]
+    errors = check_replicates(frames)
+    if errors:
+        raise ValueError("Roots are not seed replicates: " + "; ".join(errors))
+    return pd.concat(list(frames.values()), ignore_index=True), pooled_setup(setups)
+
+
+def _check_same_seeds(side: pd.DataFrame, base: pd.DataFrame, n_roots: int) -> None:
+    if n_roots > 1 and _seeds(side) != _seeds(base):
+        raise ValueError(
+            f"Side roots hold seeds {sorted(_seeds(side))}, baseline roots {sorted(_seeds(base))}"
+        )
+
+
 def write_side_test_report(
-    runs_dir: Path,
+    runs_dir: Path | Sequence[Path],
     out_dir: Path,
     *,
     scores: str = "primary",
-    baseline_runs: Path | None = None,
+    baseline_runs: Path | Sequence[Path] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Load admitted side-test shards, write CSV + Markdown summary tables, and return the frames."""
-    admitted, rejected = load_shards(Path(runs_dir), scores=scores)
-    if not admitted:
-        raise RuntimeError(f"No admitted shards under {runs_dir} with scores {scores!r}")
-    if rejected:
-        raise RuntimeError(
-            f"{len(rejected)} rejected shard(s) under {runs_dir}: {[r.run_id for r in rejected]}"
-        )
+    """Load admitted side-test shards, write CSV + Markdown summary tables, and return the frames.
 
-    responses = concat_frames(admitted)
-    setup = setup_records(admitted)
+    ``runs_dir`` and ``baseline_runs`` each take one root or several seed replicates (pooled).
+    """
+    responses, setup = _load_roots(runs_dir, scores)
     summary = summarize_side_arms(responses, setup)
 
     out_path = Path(out_dir)
@@ -397,10 +441,9 @@ def write_side_test_report(
 
     contrasts = pd.DataFrame(columns=CONTRAST_COLUMNS)
     if baseline_runs is not None:
-        base_admitted, _ = load_shards(Path(baseline_runs), scores=scores)
-        if not base_admitted:
-            raise RuntimeError(f"No admitted baseline shards under {baseline_runs} with scores {scores!r}")
-        contrasts = contrast_against_baselines(responses, concat_frames(base_admitted))
+        base, _ = _load_roots(baseline_runs, scores, refuse_rejected=False)
+        _check_same_seeds(responses, base, max(len(_roots(runs_dir)), len(_roots(baseline_runs))))
+        contrasts = contrast_against_baselines(responses, base)
         contrasts.to_csv(out_path / "v4_side_contrasts.csv", index=False)
 
     (out_path / "v4_side_summary.md").write_text(
@@ -896,27 +939,19 @@ def _aligned_baseline_frame(
 
 
 def write_side_breakdown_report(
-    runs_dir: Path,
+    runs_dir: Path | Sequence[Path],
     out_dir: Path,
     *,
     scores: str = "primary",
-    baseline_runs: Path | None = None,
+    baseline_runs: Path | Sequence[Path] | None = None,
     baseline_arms: tuple[str, ...] = BASELINE_BREAKDOWN_ARMS,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Write Slice A/B/C, Category 1-6, Insult, Surface, and Error-Budget breakdown CSVs + Markdown."""
-    admitted, rejected = load_shards(Path(runs_dir), scores=scores)
-    if not admitted:
-        raise RuntimeError(f"No admitted shards under {runs_dir} with scores {scores!r}")
-    if rejected:
-        raise RuntimeError(
-            f"{len(rejected)} rejected shard(s) under {runs_dir}: {[r.run_id for r in rejected]}"
-        )
-    responses = concat_frames(admitted)
+    responses, _ = _load_roots(runs_dir, scores)
     if baseline_runs is not None:
-        base_admitted, _ = load_shards(Path(baseline_runs), scores=scores)
-        if not base_admitted:
-            raise RuntimeError(f"No admitted baseline shards under {baseline_runs} with scores {scores!r}")
-        aligned_base = _aligned_baseline_frame(responses, concat_frames(base_admitted), baseline_arms)
+        base, _ = _load_roots(baseline_runs, scores, refuse_rejected=False)
+        _check_same_seeds(responses, base, max(len(_roots(runs_dir)), len(_roots(baseline_runs))))
+        aligned_base = _aligned_baseline_frame(responses, base, baseline_arms)
         if not aligned_base.empty:
             responses = pd.concat([aligned_base, responses], ignore_index=True)
 
@@ -944,14 +979,21 @@ def write_side_breakdown_report(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("runs_dir", type=Path, help="Side-test runs directory (e.g. .../runs/main_grid)")
+    parser.add_argument(
+        "runs_dir",
+        type=Path,
+        nargs="+",
+        help="Side-test runs directory (e.g. .../runs/main_grid); several seed replicates are pooled",
+    )
     parser.add_argument("--out", type=Path, required=True, help="Output directory for CSV + Markdown tables")
     parser.add_argument("--scores", default="primary", help="Score version digest (default: primary)")
     parser.add_argument(
         "--baseline-runs",
         type=Path,
+        action="append",
         default=None,
-        help="Optional baseline runs directory (e.g. v4test main_grid) for paired Prompt-Policy/LoRA contrasts",
+        help="Optional baseline runs directory (e.g. v4test main_grid) for paired Prompt-Policy/LoRA contrasts; "
+        "repeat for seed replicates, covering the side roots' seeds",
     )
     parser.add_argument(
         "--breakdown",

@@ -604,3 +604,18 @@ Each entry records the problem, the fix, its status and the test that verified i
   - the sampling share is 0 for repeated contrasts and equals the variance ratio otherwise.
 
   Full `pytest -q -m "not gpu"`: 833 passed.
+
+### 140. Side tests pool seed-replicate roots
+
+- **Problem.** J1's last step compares the tuned arms with Prompt-Policy and LoRA, both seeds pooled (`docs/TODO.md` §1). `v4_side_tests` took one side root and one baseline root. A pooled contrast could only come from an ad-hoc script, which the paper's numbers rule does not allow.
+- **Effect on reported results.** None. Single-root calls behave as before.
+- **Fix.** `runs_dir` and `--baseline-runs` now each accept several roots: `runs_dir` positionally, `--baseline-runs` repeated. The side summary, the contrasts and the breakdown all accept them.
+  - Several roots must pass `v4_seeds.check_replicates`: one seed each, no seed shared, and identical (model, arm, example) keys.
+  - Side and baseline roots must then cover the same seeds.
+  - Replies are pooled within families, as in `v4_seeds`, and setup costs are averaged per backbone and arm.
+- **Status.** Done.
+- **Test.** `tests/unit/test_v4_side_tests.py`:
+  - `test_seed_replicate_roots_pool_within_families`: the pooled contrasts equal `contrast_against_baselines` on the concatenated frames, and the summary's rates and setup costs are pooled.
+  - `test_seed_replicate_roots_must_be_distinct_seeds_matching_the_baseline`: a shared seed and a seed mismatch with the baseline are refused, and the repeated CLI flags work.
+
+  Full `pytest -q -m "not gpu"`: 835 passed.
