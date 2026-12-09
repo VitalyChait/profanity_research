@@ -789,7 +789,7 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `_group` also marks a benign row as borderline when its `source` starts with `age15_borderline_` (`age15_borderline_dev` or `_reserve`, as `minorsafe.age15` builds them).
   - `load_rows` raises when any shard's manifest names `age15_dev_bb` or `age15_reserve_bb` but no row is recognised as borderline, so the J3 gate can no longer fall back to §5 silently.
   - The runner is unchanged, because existing roots must read correctly.
-- **Status.** Fixed; the Mistral-Small read is re-run in the next entry.
+- **Status.** Fixed; the Mistral-Small read is re-run in the next entry. Regression check on lab1 (9 Dec, 05:20): the four earlier non-borderline gate reads (`pilot_v2` and `reserve_v2`, each under gpt-oss and Mistral-Small) re-run with the new code give byte-identical `age15_dev_summary.csv`, `age15_dev_gate.json` and `age15_dev_summary.md`.
 - **Test.** `tests/unit/test_age15_dev_analysis.py::test_borderline_rows_are_found_by_source_as_the_runner_writes_them`, with rows shaped as the runner writes them (no `age15_kind`):
   - borderline success, the three gate backbones and the −15 pp borderline contrast are found;
   - a borderline eval set without borderline rows is refused.
