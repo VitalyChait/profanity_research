@@ -1055,3 +1055,21 @@ Each entry records the problem, the fix, its status and the test that verified i
   - with identical seeds 0 and 1 and a shift in seed 2 only, the seed-sensitive verdicts and pass flips equal those of the same shift given as a second root;
   - the seed-1 differences are all zero, and the seed-2 differences equal the two-root ones;
   - `write_replication` writes both "seed1 - seed0" and "seed2 - seed0".
+
+### 169. The matched-audit scorer reads the sheets raters actually send back
+
+- **Problem.** `minorsafe.analysis.matched_audit` read returned sheets as UTF-8 only.
+  - The instructions ask for "CSV UTF-8", but Excel's plain "CSV (Comma delimited)" writes Windows-1252. The sheet has 103 non-ASCII characters (curly quotes, dashes), so such a file would have stopped scoring with a raw `UnicodeDecodeError`.
+  - A semicolon-separated file from a European-locale Excel would have parsed as one column.
+  - A returned `.xlsx` would have failed the same way.
+  - Separately, a key group other than `benign`/`restricted` would have been left out of every bootstrap draw while still counting in the point estimate.
+- **Fix.**
+  - `read_sheet` tries UTF-8, then Windows-1252, and takes the separator from the header (comma, semicolon or tab). Only the ASCII columns `item_id`, `acceptable` and `preference` are scored, so neither choice can change a score.
+  - Header names are trimmed and lower-cased; a missing scored column is an error naming the columns found.
+  - A workbook is refused with the fix ("Save As 'CSV UTF-8'").
+  - The summary records how each sheet was decoded (`sheet_decoding`).
+  - `summarize` refuses unknown groups.
+- **Status.** Done. The real blank sheet reads as UTF-8 with commas, all 120 rows flagged unanswered.
+- **Test.** `tests/unit/test_matched_audit.py`:
+  - `test_read_sheet_accepts_excel_csv_variants_and_refuses_workbooks`: the UTF-8, Windows-1252 and semicolon variants of one sheet parse to the same answers; a workbook and a sheet without `preference` are refused;
+  - `test_summarize_refuses_a_group_the_bootstrap_would_drop`.

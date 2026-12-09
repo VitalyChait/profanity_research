@@ -67,6 +67,37 @@ def parse_sheet(sheet: pd.DataFrame, item_ids: pd.Series) -> pd.DataFrame:
     return out.assign(acceptable=acc, preference=pref.fillna(""), problem=problem)
 
 
+REQUIRED = ("item_id", "acceptable", "preference")
+
+
+def read_sheet(path: Path) -> tuple[pd.DataFrame, str]:
+    """A returned sheet as strings, and how it was decoded. The instructions ask for "CSV UTF-8", but Excel's plain
+    "CSV" is Windows-1252, and some locales separate with semicolons. The scored columns are ASCII, so a Windows-1252
+    fallback and a sniffed separator cannot change a score. A workbook is refused with the fix, not guessed at."""
+    path = Path(path)
+    raw = path.read_bytes()
+    if raw[:4] == b"PK\x03\x04" or path.suffix.lower() in {".xlsx", ".xls", ".xlsm"}:
+        raise ValueError(
+            f"{path} is an Excel workbook: open it in Excel and Save As 'CSV UTF-8 (Comma delimited)'"
+        )
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            text = raw.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:  # pragma: no cover - cp1252 decodes all but five bytes
+        raise ValueError(f"{path}: neither UTF-8 nor Windows-1252")
+    header = text.split("\n", 1)[0]
+    sep = max((",", ";", "\t"), key=header.count)
+    sheet = pd.read_csv(path, encoding=encoding, sep=sep, dtype=str, keep_default_na=False)
+    sheet.columns = [str(c).strip().lower() for c in sheet.columns]
+    missing = [c for c in REQUIRED if c not in sheet.columns]
+    if missing:
+        raise ValueError(f"{path}: no column(s) {missing}; found {list(sheet.columns)}")
+    return sheet, f"{encoding}, separator {sep!r}"
+
+
 def _arms(comparison: str) -> tuple[str, str]:
     a, sep, b = comparison.partition("_vs_")
     if not sep:
@@ -168,6 +199,9 @@ def summarize(
     """``sheets``: rater label -> returned sheet; ``judges``: label -> ``judge_order`` Series. Returns the aggregate
     summary and the private item-level frame."""
     key = key.assign(item_id=key["item_id"].astype(str)).reset_index(drop=True)
+    unknown = sorted(set(key["group"].astype(str)) - set(GROUPS))
+    if unknown:  # the bootstrap resamples within GROUPS only; another label would drop items from every draw
+        raise ValueError(f"key groups {unknown} are not {GROUPS}")
     parsed = {r: parse_sheet(s, key["item_id"]) for r, s in sheets.items()}
     items = key.set_index("item_id")[["comparison", "group", "weight"]].copy()
     for r, p in parsed.items():
@@ -384,15 +418,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--n-boot", type=int, default=N_BOOT)
     args = parser.parse_args(argv)
     key = pd.read_csv(args.key)
-    sheets = {}
+    sheets, decoded = {}, {}
     for spec in args.sheet:
         label, _, path = spec.partition("=")
-        sheets[label] = pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+        sheets[label], decoded[label] = read_sheet(Path(path))
+        print(f"{label}: {path} read as {decoded[label]}")
     judges = {}
     for spec in args.judge:
         label, verdicts = load_verdicts(spec)
         judges[label] = judge_order(key, verdicts)
     summary, items = summarize(key, sheets, judges, n_boot=args.n_boot)
+    summary["sheet_decoding"] = decoded
     write_report(summary, items, args.out)
     print(
         f"Wrote {args.out}/matched_audit_summary.md"

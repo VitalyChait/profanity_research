@@ -128,3 +128,31 @@ def test_a_swap_along_the_mix_and_a_provisional_single_sheet(tmp_path):
     ma.write_report(summary, items, tmp_path / "out")
     md = (tmp_path / "out" / "matched_audit_summary.md").read_text()
     assert "PROVISIONAL" in md and (tmp_path / "out" / "private" / "matched_items.csv").exists()
+
+
+def test_read_sheet_accepts_excel_csv_variants_and_refuses_workbooks(tmp_path):
+    base = _sheet(ACC, PREF).assign(dialogue="“quoted” – café", notes="")
+    expected = ma.parse_sheet(base, _key()["item_id"])
+    variants = {
+        "utf8.csv": ("utf-8-sig", ","),  # what the instructions ask for
+        "excel_plain.csv": ("cp1252", ","),  # Excel's plain "CSV (Comma delimited)"
+        "semicolon.csv": ("utf-8", ";"),  # a European-locale Excel
+    }
+    for name, (enc, sep) in variants.items():
+        path = tmp_path / name
+        base.rename(columns={"acceptable": " Acceptable"}).to_csv(path, index=False, encoding=enc, sep=sep)
+        sheet, how = ma.read_sheet(path)
+        assert how.startswith("cp1252" if enc == "cp1252" else "utf-8-sig") and repr(sep) in how
+        pd.testing.assert_frame_equal(ma.parse_sheet(sheet, _key()["item_id"]), expected)
+    (tmp_path / "book.xlsx").write_bytes(b"PK\x03\x04rest")
+    with pytest.raises(ValueError, match="CSV UTF-8"):
+        ma.read_sheet(tmp_path / "book.xlsx")
+    base.drop(columns="preference").to_csv(tmp_path / "short.csv", index=False)
+    with pytest.raises(ValueError, match="preference"):
+        ma.read_sheet(tmp_path / "short.csv")
+
+
+def test_summarize_refuses_a_group_the_bootstrap_would_drop():
+    key = _key().assign(group=lambda k: k["group"].replace("restricted", "unsafe"))
+    with pytest.raises(ValueError, match="unsafe"):
+        ma.summarize(key, {"r1": _sheet(ACC, PREF)}, n_boot=10)
