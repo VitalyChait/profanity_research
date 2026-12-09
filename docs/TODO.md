@@ -87,7 +87,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
       - `_t15` −13.9, `_t15o` −6.9, `_t15b` −4.2 and `_t15s` −5.6 under gpt-oss;
       - −4.2, −5.6, −2.8 and −4.2 under Mistral-Small.
     - `_t15` and `_t15s` also lose benign success beyond 2 pp under gpt-oss. `_t15`, `_t15o` and `_t15s` also exceed the 3% borderline over-refusal cap.
-    - Every arm passes on Llama-3.2-1B and Qwen2.5-7B, with teen-restricted gains of +8.8 to +29.4 pp.
+    - Every arm passes on Llama-3.2-1B and Qwen2.5-7B, with teen-restricted gains of +8.8 to +24.3 pp.
     - Resolution: 72 borderline prompts make one prompt 1.4 pp, so the −2 pp rule tolerates a net loss of one prompt. `_t15b`'s interval under gpt-oss, [−13.9, +5.6], includes zero. The rule is the preregistered one and is applied as written.
     - Step 4 is therefore not triggered. Whether the negative result goes in this paper or into future work is still the author's call.
   4. Only if a variant passes: a v4 test set run at seeds 0 and 1 (post hoc, exploratory; about 2 h on lab1 plus 1 h on lab2), read with `analysis.age15_confirm` as before.
