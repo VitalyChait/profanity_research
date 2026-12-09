@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 9 December 2026, 03:25 EST)
+## Current status (updated 9 December 2026, 03:50 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -15,8 +15,12 @@ Keep this block current. The dated entries below it record each session, newest 
   - Pooled over both seeds, `prompt_steer_band3` is within −5 of the preregistered LoRA on all four backbones (−1.1 to +1.1 pp), and +5.4 [+2.4, +8.4] over Prompt-Policy on Qwen-1.5B.
   - `lora_dpo_replay` improves on neither baseline.
   - All exploratory.
-- *New review findings 8–20* (`f2345ba`, appended to `docs/RESEARCH_CORRECTNESS_REVIEW_2026-12-08.md`; not yet triaged). Most ask for paper wording, provenance or disclosure changes, which need the author.
-- *Running:* Phi-4 on J2 (lab2 queue 6, engine up 03:20, about 2 h 46 min); then the lab2 code sync and queue 7 for J3's gate run (`v4age15bb_bb1_dual`, generated on lab1 by 02:20). lab1 is idle and synced to `5d49399`.
+- *Review findings 8–20* (`f2345ba`; verification table in `docs/RESEARCH_CORRECTNESS_REVIEW_2026-12-08.md`). Each claim was checked before acting:
+  - Fixed: the Phase 2/3 scorer's judge-order bug (16, IMPROVEMENTS 141). Every stored report is unchanged; with Mistral Large 4 first, the old code would have shown gpt-oss at 74% on Phase 3 instead of 88%.
+  - Fixed: strict-mode provenance checks (15, IMPROVEMENTS 143–144).
+  - Paper corrected: 8, 9, 10 (H3 wording), 11 and 20 (IMPROVEMENTS 142, `a9333b1`, `7a595cb`). The ethics statement now names ToxicChat's real user inputs; the Phi-4 Slice B label gate is disclosed; Prompt-Concise is described correctly; the verdict table covers three complete judges. The main text still ends on page 8 after compressing my own and exploratory text.
+  - For the author (`docs/TODO.md` §2): whether to add the equal-family estimand sentence and a reply-weighted check (10), the encoder's 46.7% benign fallback (19), and relative-scoring wording (12).
+- *Running:* Phi-4 on J2 (lab2 queue 6, engine up 03:20, about 2 h 46 min); then the lab2 code sync and queue 7 for J3's gate run (`v4age15bb_bb1_dual`, generated on lab1 by 02:20). lab1 is idle and synced to `5792c88`.
 
 **8 December, late evening (22:10–23:45; author: "Do what you think I should do. The machine can run"):**
 - *High-effort judge, full grid* (`f800561402bf`, 36 of 36 shards, `results/acl2027/v4_analysis_gptoss_high/`): the same verdicts as the primary judge except H5, which is PARTIAL (2 of 12) against NOT_SUPPORTED. Under a Phase-2 refit of the helpfulness bar, steering is non-inferior to LoRA on all 4 backbones. H1 fails on cost under every judge and rule.
