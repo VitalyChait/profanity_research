@@ -50,8 +50,8 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
      `COMPARISON_SEED=1 COMPARISON_GPUS=0,1 COMPARISON_TAG=v1s1_dual COMPARISON_MODELS=qwen25_15b,llama32_1b,qwen25_7b,llama31_8b REQUIRE_EXCLUSIVE=0 REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh --host lab1 run comparison_v4test gpu_lab1 --detach`
 
      The stage's preregistration check passes, since the preregistration is tagged. Seed 0 took 3 h 32 min (81 min for pair 1, about 2 h 10 min for pair 2) and used about 0.8 GB.
-  2. [x] gpt-oss (lab2 queue 6, 01:02–03:01, 36/36). [ ] Phi-4, the outside-family check judge (engine up 03:20, about 2 h 46 min). lab1's in-line Mistral-Small scores come with the run.
-  3. [x] for gpt-oss (log, 03:20 on 9 Dec): H1, H1b, H1c, H2, H3, H4 seed-robust; H1a and H5 flip on one cell each (seed sensitivity); every pooled verdict equals seed 0's. [ ] the same under Phi-4. `analysis.v4` evaluate on the seed-1 root, with the same strict settings as seed 0, then `python -m minorsafe.analysis.v4_seeds`. Report:
+  2. [x] gpt-oss (lab2 queue 6, 01:02–03:01, 36/36). [x] Phi-4, the outside-family check judge (03:01–07:31, 36/36; restored to lab1 at 14:10). lab1's in-line Mistral-Small scores come with the run.
+  3. [x] for gpt-oss (log, 03:20 on 9 Dec): H1, H1b, H1c, H2, H3, H4 seed-robust; H1a and H5 flip on one cell each (seed sensitivity); every pooled verdict equals seed 0's. [x] the same under Phi-4 (log, 14:20 on 9 Dec): all eight preregistered verdicts (H1, H1a–c, H2–H5) seed-robust; only the post-hoc H5 no-amplification check flips (one cell); every pooled verdict equals seed 0's. `analysis.v4` evaluate on the seed-1 root, with the same strict settings as seed 0, then `python -m minorsafe.analysis.v4_seeds`. Report:
      - per hypothesis and cell, whether seed 1 alone gives the seed-0 verdict;
      - the seed 1 − seed 0 differences with family CIs;
      - the pooled estimate.

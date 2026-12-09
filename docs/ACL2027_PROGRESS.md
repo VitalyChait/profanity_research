@@ -1,10 +1,15 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 9 December 2026, 04:50 EST)
+## Current status (updated 9 December 2026, 14:25 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
 **Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised at 21:05 (J2: seed-1 confirmatory grid, gpt-oss done and Phi-4 scoring; J3: Track C borderline-benign set, gate run scored next on lab2), the paper update's open decisions, and the author-only items.
+
+**9 December, afternoon (from 14:05; four recommendations pasted in: a joint Slice A pair measure, a request-mix sensitivity, the matched human audit moved up, a runner-to-analysis test):**
+- *J3 resumed.* The local chain stopped with the previous session, before syncing lab2 and marking the transfer. Both steps were done by hand at 14:06, and queue 7 (gpt-oss) is scoring the gate run.
+- *J2 under Phi-4* (`results/acl2027/v4_seed_replication/phi4/`): all eight preregistered verdicts are seed-robust. The only flip is the post-hoc H5 no-amplification cell (Llama-3.2-1B Steer-Ortho). Pooled H1a clears −5 only on Qwen2.5-7B (+0.7 [−2.1, +3.2]). Sampling noise explains 0.50–0.81 of the Steer−LoRA variance.
+- *Runner-to-analysis test* (IMPROVEMENTS 156): Track C examples go through `_output_to_row` and `RunStore` into `analysis.age15_dev`. It fails on the pre-fix analysis.
 
 **9 December, 04:25–04:50 (same mandate):**
 - *J3 read-out fixed before the deciding scores* (IMPROVEMENTS 152–153). The runner does not write `age15_kind`, so `analysis.age15_dev` had read the 72 borderline-benign prompts as benign twins and applied the §5 gate. Borderline rows are now found by `source`. A borderline root without them is refused, and spec §7.5's validity check and choice are computed.
