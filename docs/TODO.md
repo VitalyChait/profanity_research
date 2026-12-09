@@ -86,6 +86,15 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 - **Decided.** Started (author, 21:05). Still open: whether it goes in this paper or into future work. The spec addendum is committed before any data.
 - **Correction to the motivation (Codex review finding 7).** The error budget's 52.5% (128 of 244) counted two broad cells. The literal target union is 72 of 244 (29.5%); see `TRACK_C_AGE15_GAP_SPEC.md` §1.
 
+### Review findings 8–20 (Codex, 9 Dec; verified by Claude at 04:30, see the review doc's table)
+
+- [x] Fixed: 15 (strict mode, IMPROVEMENTS 143) and 16 (scorer merge order, IMPROVEMENTS 141). Paper corrected: 8, 9, 10 (H3 wording), 11 and 20 (IMPROVEMENTS 142).
+- [ ] **[needs author]** Whether to add, given the page budget:
+  - 10: an up-front sentence on the equal-family estimand, and a reply-weighted sensitivity check;
+  - 19: the encoder's end-to-end benign fallback (46.7%) beside H2;
+  - 12: the teacher-family contrast as relative scoring.
+- [ ] Not yet checked: 14 (Track C gates; Track C stays out of the paper), 17 (release manifest), 18 (tuned-LoRA forward-only setup tokens), and the `prereg.py` source-stamp precedence (rest of 15).
+
 ## 3. The paper update [needs author: three framing decisions]
 
 `report/acl2027/main_v4.tex` was last changed on 6 December.
