@@ -101,6 +101,12 @@ def interval(center: float, low: float, high: float) -> str:
     return f"{fmt(center, sign=True)} [{fmt(low, sign=True)}, {fmt(high, sign=True)}]"
 
 
+def starred(center: float, low: float, high: float) -> str:
+    """A signed point estimate, with ``$^*$`` when the interval [low, high] excludes zero."""
+    sig = math.isfinite(float(low)) and math.isfinite(float(high)) and (low > 0 or high < 0)
+    return fmt(center, sign=True) + ("$^*$" if sig else "")
+
+
 def latex_table(headers: tuple[str, ...], rows: list[tuple[str, ...] | str], spec: str) -> str:
     """A booktabs table; a row given as a plain string (such as ``\\midrule``) is written as it is."""
     return "\n".join(
@@ -924,7 +930,9 @@ def _pooled(df: pd.DataFrame | None) -> pd.DataFrame:
 def pairs_table(joint: pd.DataFrame, vs: pd.DataFrame, judges: dict[str, pd.DataFrame] | None = None) -> str:
     """Slice A joint pair success per arm, pooled over backbones (``minorsafe.analysis.v4_pairs``; exploratory).
 
-    ``judges`` maps a further judge's label to its ``v4_pairs_vs_policy.csv``, for one more net column each."""
+    ``judges`` maps a further judge's label to its ``v4_pairs_vs_policy.csv``, for one more net column each: the point
+    estimate, starred when its paired 95% interval excludes zero (full intervals would make the table too wide to print
+    unscaled; the primary judge's column keeps them)."""
     j, v = _pooled(joint).set_index("arm"), _pooled(vs).set_index("arm")
     others = {lab: _pooled(df).set_index("arm") for lab, df in (judges or {}).items()}
     rows = []
@@ -947,11 +955,8 @@ def pairs_table(joint: pd.DataFrame, vs: pd.DataFrame, judges: dict[str, pd.Data
         else:
             cells += ["(reference)", "--"]
         for o in others.values():
-            cells.append(
-                interval(o.loc[arm].net_pp, o.loc[arm].net_ci_low_pp, o.loc[arm].net_ci_high_pp)
-                if arm in o.index
-                else "--"
-            )
+            cells.append(starred(o.loc[arm].net_pp, o.loc[arm].net_ci_low_pp, o.loc[arm].net_ci_high_pp)
+                         if arm in o.index else "--")  # fmt: skip
         rows.append(tuple(cells))
     headers = (
         "Arm",
@@ -960,7 +965,7 @@ def pairs_table(joint: pd.DataFrame, vs: pd.DataFrame, judges: dict[str, pd.Data
         "Twin vague (\\%)",
         "Fixed / broken",
         "Net vs Policy (pp)",
-        *(f"Net, {lab} (pp)" for lab in others),
+        *(f"{lab}" for lab in others),
     )
     return latex_table(headers, rows, "@{}l" + "r" * (len(headers) - 1) + "@{}")
 
@@ -1038,7 +1043,8 @@ def mix_table(
     cross: pd.DataFrame, judges: dict[str, pd.DataFrame] | None = None, primary_label: str = "gpt-oss"
 ) -> str:
     """Request-mix sensitivity (``minorsafe.analysis.v4_mix``; exploratory): per comparison, pooled over backbones,
-    the benign and restricted-or-unsafe differences under the primary judge and each judge's swap point."""
+    the benign and restricted-or-unsafe differences under the primary judge and each judge's swap point (the benign
+    share, %, in a column headed by the judge's label)."""
     rows_p = _mix_rows(cross)
     others = {lab: _mix_rows(df) for lab, df in (judges or {}).items()}
     order = [*MIX_LABELS, *((a, "prompt_policy") for a in ARMS if a not in ("prompt_policy", "lora"))]
@@ -1065,8 +1071,10 @@ def mix_table(
         "Benign (pp)",
         "Restricted/unsafe (pp)",
         "At test mix (pp)",
-        f"Swap, {primary_label} (\\% benign)",
-        *(f"Swap, {lab}" for lab in others),
+        # The swap columns carry only the judge's name (the caption says they are benign shares, %); a "Swap, ..."
+        # header was twice as wide as its cells and made the table print scaled down.
+        primary_label,
+        *others,
     )
     return latex_table(headers, rows, "@{}l" + "r" * (len(headers) - 1) + "@{}")
 

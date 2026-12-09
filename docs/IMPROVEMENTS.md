@@ -968,3 +968,18 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `prepare_matched_audit.py` gains `steps_text(rater_dir, n)` and `--rater-dir`, as in `prepare_phase2_sheet.py`. `build` writes the STEPS file. The sheet built on lab1 (9 Dec, 14:44) was copied without `private/` to `profanity_research_acl/results/acl2027/matched_audit/sheet/review/` (SHA-256 checked), and its STEPS file was written for that folder.
 - **Status.** Done. The author rates on 10 December.
 - **Test.** `tests/unit/test_prepare_matched_audit.py::test_sheets_are_blind_balanced_and_match_the_key` reads the STEPS file: row count, `\\wsl.localhost\Ubuntu` paths, the return path, and the four review paths.
+
+### 163. The joint pair and request-mix read-outs are reported under all four judges
+
+- **Problem.** Appendix C's two exploratory read-outs (IMPROVEMENTS 160) showed gpt-oss and Phi-4 only. Phi-4 is the outlier on where Prompt-Policy overtakes LoRA, so two judges overstated the split, and the figure showed the two extremes. The paper's other judge tables carry Mistral-Small‡, and its sensitivity appendix carries the high-effort judge.
+- **Fix.**
+  - `v4_pairs` and `v4_mix` were run on lab1 under Mistral-Small (`primary`, the in-line scores of the seed-0 root) and gpt-oss high (`f800561402bf`, `_hicore` root): `results/acl2027/v4_{pairs,mix}/{msmall,gptoss_high}/`.
+  - Tables 21–22 gain both judges.
+  - Table 21's further-judge columns show the net as a point estimate, starred when its paired 95% interval excludes zero (`starred()`). With four full intervals, `\gentable` had scaled the table to about 70%.
+  - Table 22's swap columns are headed by the judge's name; the caption says they are benign shares.
+  - Figure 1 shows four judges: palette slots 1–4 validated for adjacent pairs, one dash pattern each, direct labels, and a band on the primary judge only. `make_v4_figures.py` refuses more than four.
+  - The appendix text now says that gpt-oss, gpt-oss high and Mistral-Small‡ put the Prompt-Policy/LoRA swap at 54–61% benign and Phi-4 at 30%, so at the test mix three judges have LoRA slightly ahead and Phi-4 has Prompt-Policy ahead. Only the high-effort judge ranks LoRA first on joint pairs, +5.0 [−2.8, +12.8]. LoRA's excess of vague twins shows under three judges (high effort: 25.6% against 6.7–15.8%) but not under Mistral-Small‡ (2.2% against 1.1–3.9%), LoRA's teacher family. Under Mistral-Small‡, Steer-Ortho never overtakes LoRA.
+  - The local matplotlib font cache predated Liberation Serif and silently fell back to DejaVu Serif. The cache was rebuilt, and the figure embeds Liberation Serif again.
+- **Provenance.** `numbers_v4.tex`, with 45 new macros, came from lab1's `make_v4_tables.py` at `d44b6cc` with the two extra `--pairs-judge`/`--mix-judge` flags. Every other generated table was byte-identical. The two tables' new formats were regenerated locally with the committed `pairs_table`/`mix_table` on the same CSVs, after checking that only the further-judge cells and the header changed. The full lab1 regeneration repeats once lab1 can be synced after J4's generation.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py`: `test_starred_marks_an_interval_that_excludes_zero`, `test_the_mix_figure_takes_four_judges_and_refuses_a_fifth`, and the updated pairs/mix assertions (19 passed). Full suite: 870 passed. `build_pdf.sh`: 18 pages, 0 overfull, 0 undefined; the Discussion's last sentence is still on page 8; pages 17–18 were rendered and inspected.

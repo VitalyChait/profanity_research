@@ -4,8 +4,9 @@
         --mix "Phi-4=results/acl2027/v4_mix/phi4" [--out report/acl2027/generated_v4]
 
 ``fig_v4_mix.pdf``: two arm comparisons as the benign share of requests varies (``minorsafe.analysis.v4_mix``, pooled
-over backbones). Each judge's difference is shown as a line with its pointwise 95% band, plus a marker where the two
-arms swap order. The first ``--mix`` is the primary judge. A missing input leaves its figure out; nothing is invented.
+over backbones). Each judge's difference is a line, with a marker where the two arms swap order; the first ``--mix``
+is the primary judge, and only its line carries the pointwise 95% band (four overlapping bands hide the lines; every
+judge's intervals are in ``tab_v4_mix``). Up to four judges. A missing input leaves its figure out; nothing is invented.
 """
 
 from __future__ import annotations
@@ -17,10 +18,10 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 
-# Reference palette, categorical slots 1-2 (validated with the dataviz skill's validate_palette.js, light surface):
-# blue and orange pass the CVD and normal-vision gates; orange is below 3:1 contrast, so lines are direct-labelled
-# and the second judge is also dashed (identity never by colour alone, and legible in greyscale print).
-SERIES = (("#257de0", "-"), ("#f47230", "--"))
+# Reference palette, categorical slots 1-4 in order (validated with the dataviz skill's validate_palette.js, light
+# surface, adjacent pairs: worst CVD Delta E 11.8, normal-vision 23.8). Slots 2-4 sit below 3:1 contrast, so every line
+# is direct-labelled and has its own dash pattern (identity never by colour alone, legible in greyscale print).
+SERIES = (("#257de0", "-"), ("#f47230", "--"), ("#00b894", "-."), ("#f2a600", ":"))
 TEXT, TEXT_2, GRID = "#191919", "#666666", "#e3e3e3"
 # (a, b, flip, title): flip=True plots b - a from the a - b curves the analysis writes.
 PANELS = (
@@ -65,12 +66,13 @@ def mix_figure(curves: dict[str, pd.DataFrame], crossovers: dict[str, pd.DataFra
     observed = None
     for ax, (a, b, flip, title) in zip(axes, PANELS, strict=True):
         ends = []
-        for (label, df), (color, style) in zip(curves.items(), SERIES, strict=False):
+        for k, ((label, df), (color, style)) in enumerate(zip(curves.items(), SERIES, strict=False)):
             c = _curve(df, a, b, flip)
             if c.empty:
                 continue
             x = 100 * c["benign_share"].to_numpy()
-            ax.fill_between(x, c["ci_low_pp"], c["ci_high_pp"], color=color, alpha=0.14, linewidth=0)
+            if k == 0:
+                ax.fill_between(x, c["ci_low_pp"], c["ci_high_pp"], color=color, alpha=0.14, linewidth=0)
             ax.plot(x, c["diff_pp"], color=color, linestyle=style, linewidth=1.5, label=label)
             ends.append((float(c["diff_pp"].iloc[-1]), label))
             cr = crossovers.get(label)
@@ -124,6 +126,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--png", action="store_true", help="also write a PNG next to each PDF, for checking")
     parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
     args = parser.parse_args(argv)
+    if len(args.mix) > len(SERIES):
+        parser.error(f"at most {len(SERIES)} --mix judges")
     if args.mix:
         specs = [s.split("=", 1) for s in args.mix]
         curves = {lab: pd.read_csv(Path(d) / "v4_mix_curves.csv") for lab, d in specs}

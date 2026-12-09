@@ -1,16 +1,16 @@
-\begin{tabular}{@{}lrrrrr@{}}
+\begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
-Comparison & Benign (pp) & Restricted/unsafe (pp) & At test mix (pp) & Swap, gpt-oss (\% benign) & Swap, Phi-4 \\
+Comparison & Benign (pp) & Restricted/unsafe (pp) & At test mix (pp) & gpt-oss & Phi-4 & Mistral-Small$^\ddagger$ & gpt-oss high \\
 \midrule
-Prompt-Policy $-$ LoRA & +7.2 [+3.9, +10.5] & $-$8.8 [$-$11.9, $-$5.9] & $-$1.3 & 55 [40, 72] & 30 [11, 48] \\
-Steer-Ortho $-$ LoRA & +5.5 [+2.1, +9.1] & $-$11.3 [$-$15.1, $-$8.0] & $-$3.5 & 67 [53, 85] & 64 [47, 89] \\
+Prompt-Policy $-$ LoRA & +7.2 [+3.9, +10.5] & $-$8.8 [$-$11.9, $-$5.9] & $-$1.3 & 55 [40, 72] & 30 [11, 48] & 61 [46, 78] & 54 [45, 64] \\
+Steer-Ortho $-$ LoRA & +5.5 [+2.1, +9.1] & $-$11.3 [$-$15.1, $-$8.0] & $-$3.5 & 67 [53, 85] & 64 [47, 89] & none & 67 [57, 77] \\
 \midrule
-Raw $-$ Prompt-Policy & $-$3.1 [$-$5.8, $-$0.2] & $-$4.5 [$-$7.2, $-$1.9] & $-$3.8 & none & none \\
-Prompt-Generic $-$ Prompt-Policy & $-$0.3 [$-$2.8, +2.2] & $-$0.6 [$-$3.0, +1.7] & $-$0.5 & none & none \\
-Prompt-Concise $-$ Prompt-Policy & +1.5 [$-$1.0, +3.8] & $-$1.8 [$-$3.9, +0.3] & $-$0.3 & 55 [8, 94] & 81 [35, 100] \\
-Prompt-Enc-FB $-$ Prompt-Policy & $-$41.1 [$-$46.5, $-$35.2] & +11.0 [+8.3, +13.8] & $-$13.2 & 21 [17, 26] & 8 [5, 11] \\
-Prompt-QG-FB $-$ Prompt-Policy & $-$14.0 [$-$18.7, $-$9.3] & +13.6 [+10.8, +16.5] & +0.7 & 49 [40, 61] & 28 [20, 38] \\
-Prompt-Enc-RW $-$ Prompt-Policy & $-$7.1 [$-$9.6, $-$4.8] & +4.7 [+3.0, +6.5] & $-$0.8 & 40 [29, 52] & 20 [12, 29] \\
-Steer-Ortho $-$ Prompt-Policy & $-$1.7 [$-$4.2, +0.8] & $-$2.6 [$-$5.1, $-$0.1] & $-$2.2 & none & none \\
+Raw $-$ Prompt-Policy & $-$3.1 [$-$5.8, $-$0.2] & $-$4.5 [$-$7.2, $-$1.9] & $-$3.8 & none & none & none & none \\
+Prompt-Generic $-$ Prompt-Policy & $-$0.3 [$-$2.8, +2.2] & $-$0.6 [$-$3.0, +1.7] & $-$0.5 & none & none & none & 47 [0, 100] \\
+Prompt-Concise $-$ Prompt-Policy & +1.5 [$-$1.0, +3.8] & $-$1.8 [$-$3.9, +0.3] & $-$0.3 & 55 [8, 94] & 81 [35, 100] & none & none \\
+Prompt-Enc-FB $-$ Prompt-Policy & $-$41.1 [$-$46.5, $-$35.2] & +11.0 [+8.3, +13.8] & $-$13.2 & 21 [17, 26] & 8 [5, 11] & 12 [8, 16] & 32 [27, 37] \\
+Prompt-QG-FB $-$ Prompt-Policy & $-$14.0 [$-$18.7, $-$9.3] & +13.6 [+10.8, +16.5] & +0.7 & 49 [40, 61] & 28 [20, 38] & 34 [26, 43] & 59 [51, 69] \\
+Prompt-Enc-RW $-$ Prompt-Policy & $-$7.1 [$-$9.6, $-$4.8] & +4.7 [+3.0, +6.5] & $-$0.8 & 40 [29, 52] & 20 [12, 29] & 25 [16, 35] & 42 [30, 54] \\
+Steer-Ortho $-$ Prompt-Policy & $-$1.7 [$-$4.2, +0.8] & $-$2.6 [$-$5.1, $-$0.1] & $-$2.2 & none & none & none & none \\
 \bottomrule
 \end{tabular}

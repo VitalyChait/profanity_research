@@ -490,13 +490,15 @@ def test_joint_pair_and_mix_tables_and_their_macros_per_judge(tmp_path):
     assert nums.count(r"\vfourMixObservedBenign}") == 1
     assert r"\vfourMixPolicyLoraSwap}" in nums and r"\vfourMixPolicyLoraSwapPhiFour}" in nums
     pairs_tex = (tmp_path / "gen" / "tab_v4_pairs.tex").read_text()
-    assert (
-        "Prompt-Policy & 80.0" in pairs_tex and "(reference)" in pairs_tex and "Net, Phi-4 (pp)" in pairs_tex
-    )
+    assert "Prompt-Policy & 80.0" in pairs_tex and "(reference)" in pairs_tex and "& Phi-4 \\\\" in pairs_tex
+    # A further judge's net is a point estimate, starred when its interval excludes zero (LoRA breaks 16 of 120).
+    lora = next(line for line in pairs_tex.splitlines() if line.startswith("LoRA &"))
+    assert lora.rstrip(" \\").endswith("$^*$") and lora.count("[") == 2
     mix_tex = (tmp_path / "gen" / "tab_v4_mix.tex").read_text()
     # Prompt-Policy - LoRA is LoRA - Prompt-Policy flipped: Policy leads on benign requests.
     row = next(line for line in mix_tex.splitlines() if line.startswith("Prompt-Policy $-$ LoRA"))
-    assert row.split(" & ")[1].startswith("+") and "Swap, gpt-oss" in mix_tex and "Swap, Phi-4" in mix_tex
+    header = mix_tex.splitlines()[2]
+    assert row.split(" & ")[1].startswith("+") and header.endswith("& gpt-oss & Phi-4 \\\\")
 
 
 def test_the_mix_figure_is_written_as_a_pdf(tmp_path):
@@ -510,3 +512,21 @@ def test_the_mix_figure_is_written_as_a_pdf(tmp_path):
         tmp_path / "fig" / "fig_v4_mix.pdf",
     )
     assert out.read_bytes()[:4] == b"%PDF" and out.stat().st_size > 2000
+
+
+def test_starred_marks_an_interval_that_excludes_zero():
+    assert tables.starred(-11.7, -17.5, -6.4) == "$-$11.7$^*$"
+    assert tables.starred(5.0, -2.8, 12.8) == "+5.0"
+    assert tables.starred(0.4, 0.1, 0.9) == "+0.4$^*$"
+    assert tables.starred(1.0, float("nan"), 2.0) == "+1.0"
+
+
+def test_the_mix_figure_takes_four_judges_and_refuses_a_fifth(tmp_path):
+    from report.acl2027 import make_v4_figures as figures
+
+    dirs = {lab: _pairs_and_mix(tmp_path, f"j{k}")[1] for k, lab in enumerate(("a", "b", "c", "d", "e"))}
+    args = [f"--mix={lab}={d}" for lab, d in dirs.items()]
+    figures.main([*args[:4], "--out", str(tmp_path / "four")])
+    assert (tmp_path / "four" / "fig_v4_mix.pdf").read_bytes()[:4] == b"%PDF"
+    with pytest.raises(SystemExit):
+        figures.main([*args, "--out", str(tmp_path / "five")])
