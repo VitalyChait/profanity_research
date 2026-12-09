@@ -75,5 +75,15 @@ Every result is exploratory and is labelled so in the paper. It never changes a 
    - presentation as in §3: rater instructions `report/acl2027/review/matched_rater.md`, codebook `teen_codebook.md`;
    - a private key with the A/B assignment, the judge's verdicts and the sampling weights.
 2. The author confirms rating time, then the sheets go out.
-3. Scorer with tests, reading the returned sheets as in §6; it reports aggregates only until both sheets are in.
+3. Scorer with tests (`minorsafe.analysis.matched_audit`, `tests/unit/test_matched_audit.py`; done 9 December). It reads the returned sheets as in §6, writes only aggregates to its summary, keeps item-level orderings in `OUT/private/`, and marks the summary provisional while one sheet is missing:
+
+   ```
+   PYTHONPATH=src python -m minorsafe.analysis.matched_audit --key results/acl2027/matched_audit/sheet/private/matched_key.csv \
+     --sheet rater_1=<returns>/rater_1.csv --sheet rater_2=<returns>/rater_2.csv \
+     --judge "gpt-oss=21b43fc6692a@results/method_comparison_v4test_v1_dual/runs/main_grid" \
+     --judge "gpt-oss high=f800561402bf@results/method_comparison_v4test_v1_dual_hicore/runs/main_grid" \
+     --judge "Phi-4=fe3f6fda8ee7@results/method_comparison_v4test_v1_dual/runs/main_grid" \
+     --judge "Mistral-Small=primary@results/method_comparison_v4test_v1_dual/runs/main_grid" \
+     --out results/acl2027/matched_audit/scores
+   ```
 4. Paper: an appendix paragraph and table, and a main-text sentence if the author wants one.

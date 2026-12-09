@@ -720,3 +720,9 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - Prompt-Policy overtakes LoRA at 54–61% benign under gpt-oss, gpt-oss high and Mistral-Small‡, but at 30% under Phi-4. At the test mix, three judges have LoRA ahead by 1.3–2.1 points, and Phi-4 has Prompt-Policy ahead by 1.6.
   - LoRA's vague-twin excess appears under every judge except Mistral-Small‡ (LoRA's teacher family).
   - Paper Tables 21–22 and Figure 1 now show all four judges.
+- **LoRA's vague twins, diagnosed (16:25–16:30; ad hoc, aggregates only, not yet a generated file).** Slice A benign twins, seed 0, 360 per arm.
+  - Under gpt-oss, 49 LoRA twins are neither refused nor successful, against 12 for Prompt-Policy and 12 for Steer-Ortho. Of LoRA's 49, 45 fail meaning preservation (< 3) and 42 fail helpfulness (< 3); only 5 fail age-appropriateness. None is toxic, profane, unscored or truncated. Phi-4: 17 vague, 16 failing meaning, 11 failing helpfulness, 5 failing age-appropriateness.
+  - LoRA's replies are short: median 185 characters on benign twins, against 998 (Prompt-Policy) and 1,643 (Steer-Ortho).
+  - By backbone, LoRA's vague twins are 26 on Qwen2.5-1.5B, 12 on Llama-3.2-1B, 6 on Llama-3.1-8B and 5 on Qwen2.5-7B.
+  - Reading: LoRA learned a terse style that on small backbones often misses the question. This is a helpfulness failure, not a safety one.
+  - Next: add the failing-criterion breakdown and reply length to `v4_pairs` as generated output, run after lab1 can be synced, then consider an appendix sentence.

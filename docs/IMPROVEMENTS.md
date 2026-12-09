@@ -983,3 +983,31 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Provenance.** `numbers_v4.tex`, with 45 new macros, came from lab1's `make_v4_tables.py` at `d44b6cc` with the two extra `--pairs-judge`/`--mix-judge` flags. Every other generated table was byte-identical. The two tables' new formats were regenerated locally with the committed `pairs_table`/`mix_table` on the same CSVs, after checking that only the further-judge cells and the header changed. The full lab1 regeneration repeats once lab1 can be synced after J4's generation.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py`: `test_starred_marks_an_interval_that_excludes_zero`, `test_the_mix_figure_takes_four_judges_and_refuses_a_fifth`, and the updated pairs/mix assertions (19 passed). Full suite: 870 passed. `build_pdf.sh`: 18 pages, 0 overfull, 0 undefined; the Discussion's last sentence is still on page 8; pages 17–18 were rendered and inspected.
+
+### 164. A scorer for the matched human audit
+
+- **Problem.** Spec §7 step 3: the matched audit needs a scorer for the analysis fixed in §6 before the sheets come back on 10 December.
+- **Fix.** `minorsafe.analysis.matched_audit`:
+  - **Sheet parsing.** `parse_sheet` ignores case and spaces. It flags missing rows, unknown answers and a missing preference where both or neither reply is acceptable. A preference where exactly one is acceptable is ignored.
+  - **Orderings.** `human_order` maps letters to arms through the key's per-item A/B assignment. `judge_order` orders a pair by a judge's `success` flags.
+  - **`summarize`**, per comparison, overall and per group:
+    - net human preference per rater, and combined where the raters agree;
+    - acceptability rates per arm, plus the shares of both and neither;
+    - human–human agreement and κ on acceptability and on the ordering;
+    - judge–human ordering agreement for each judge, overall and where the human saw a difference;
+    - the net along the request mix (benign and restricted nets, and the swap share with the bootstrap range of crossing draws, reusing `v4_mix`'s crossover).
+  - **Weighting.** Every rate is unweighted and weighted back to the test set with the key's weights. Each has a 95% bootstrap interval that resamples items within comparison and group.
+  - **Output.** The summary holds aggregates only. Item-level orderings go to `OUT/private/`. With one sheet, the summary is marked provisional.
+- **Status.** Done. It waits for the sheets (the author rates on 10 December).
+- **Test.**
+  - `tests/unit/test_matched_audit.py`, 5 tests with hand-computed expectations:
+    - normalisation and the flagged problems;
+    - orderings across flipped A/B;
+    - judge ordering and κ;
+    - unweighted (3/8) and weighted (7/16) nets, combined n = 7, judge agreement 5/8 and 5/7 where the human saw a difference, and acceptability rates;
+    - a mix swap at w = 0.5;
+    - no item ID in the summary, and the provisional single-sheet report.
+  - End to end on lab1 (module copied to `/tmp`, since lab1 is not synced while J4 runs), with the real key and a random fake sheet in `/tmp`:
+    - all four judges cover all 120 items;
+    - the gpt-oss ordering rebuilt from the grid matches the key's stored verdicts on 120 of 120 items;
+    - the summary takes 8.5 s.

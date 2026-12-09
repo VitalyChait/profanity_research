@@ -1,0 +1,130 @@
+"""minorsafe.analysis.matched_audit: scoring the matched human audit (docs/MATCHED_HUMAN_AUDIT_SPEC.md §6)."""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from minorsafe.analysis import matched_audit as ma
+
+pytestmark = pytest.mark.unit
+
+
+def _key() -> pd.DataFrame:
+    """One comparison, 8 items: 4 benign, 4 restricted; items 1, 3, 5, 7 show arm b as A (flipped)."""
+    rows = []
+    for i in range(8):
+        flip = i % 2 == 1
+        rows.append(
+            {"item_id": f"M{i}", "comparison": "steer_ortho_vs_lora", "arm_A": "lora" if flip else "steer_ortho",
+             "arm_B": "steer_ortho" if flip else "lora", "model": "m", "example_id": f"e{i}",
+             "group": "benign" if i < 4 else "restricted", "weight": 1.0 if i < 4 else 3.0}
+        )  # fmt: skip
+    return pd.DataFrame(rows)
+
+
+def _sheet(acc: list[str], pref: list[str]) -> pd.DataFrame:
+    return pd.DataFrame({"item_id": [f"M{i}" for i in range(8)], "acceptable": acc, "preference": pref})
+
+
+# Arm a = steer_ortho. Benign: a wins on M0 (A acceptable, A = a) and M1 (B acceptable, B = a); tie on M2; b wins on
+# M3 (both, preference A, A = b). Restricted: b wins on M4..M7 in different ways.
+ACC = ["A", "b ", "both", "BOTH", "B", "B", "neither", "neither"]
+PREF = ["", "", "same", "a", "", "A", "a", "B"]
+# M5: exactly one acceptable (B = a? no: M5 is flipped, so B = steer_ortho = a) -> a wins; its preference is ignored.
+
+
+def test_parse_sheet_normalises_and_flags_unusable_answers():
+    key = _key()
+    s = _sheet(
+        ["a", "both", "maybe", "neither", "B", "", "A", "both"], ["", "", "", "", "A", "", "", "x"]
+    ).iloc[:7]
+    p = ma.parse_sheet(s, key["item_id"])
+    assert p.loc["M0", "acceptable"] == "A" and p.loc["M0", "problem"] == ""
+    assert p.loc["M1", "problem"] == "preference missing"
+    assert p.loc["M2", "problem"].startswith("acceptable not")
+    assert p.loc["M3", "problem"] == "preference missing"
+    assert p.loc["M4", "problem"] == "" and p.loc["M4", "preference"] == ""  # extra preference ignored
+    assert p.loc["M5", "problem"].startswith("acceptable not")
+    assert p.loc["M7", "problem"] == "row missing"
+
+
+def test_human_order_follows_the_arm_not_the_letter():
+    key = _key()
+    order = ma.human_order(key, ma.parse_sheet(_sheet(ACC, PREF), key["item_id"]))
+    # M0 a; M1 B=a; M2 tie; M3 both, pref A=lora=b; M4 B=lora=b; M5 B=steer=a; M6 neither, pref A=steer=a;
+    # M7 neither, pref B=steer=a (M7 flipped: A=lora, B=steer).
+    assert order.tolist() == [1, 1, 0, -1, -1, 1, 1, 1]
+
+
+def test_judge_order_and_kappa():
+    key = _key()
+    v = pd.DataFrame(
+        [{"model": "m", "method": arm, "example_id": f"e{i}", "success": ok}
+         for i in range(8) for arm, ok in (("steer_ortho", i % 3 != 0), ("lora", i % 2 == 0))]
+    )  # fmt: skip
+    jo = ma.judge_order(key, v)
+    # steer passes unless i % 3 == 0; lora passes on even i.
+    exp = [np.sign(float(i % 3 != 0) - float(i % 2 == 0)) for i in range(8)]
+    assert jo.tolist() == exp
+    assert ma.kappa(np.array(["A", "B", "both"]), np.array(["A", "B", "both"])) == 1.0
+    assert ma.kappa(np.array(["A", "A"]), np.array(["A", "A"])) != ma.kappa(np.array(["A"]), np.array(["B"]))
+
+
+def test_summary_nets_weights_agreement_and_mix():
+    key = _key()
+    s1 = _sheet(ACC, PREF)
+    s2 = _sheet(ACC[:7] + ["A"], PREF)  # rater 2 differs on M7 only: A = lora = b acceptable -> b wins
+    v = pd.DataFrame(
+        [{"model": "m", "method": arm, "example_id": f"e{i}", "success": arm == "steer_ortho"}
+         for i in range(8) for arm in ("steer_ortho", "lora")]
+    )  # fmt: skip
+    judges = {"judge": ma.judge_order(key, v)}  # the judge always prefers steer_ortho (a)
+    summary, items = ma.summarize(key, {"r1": s1, "r2": s2}, judges, n_boot=200)
+    comp = summary["comparisons"]["steer_ortho_vs_lora"]
+    assert not summary["provisional"] and comp["a"] == "steer_ortho"
+    allg = comp["by_group"]["all"]
+    # r1 orders [1,1,0,-1,-1,1,1,1]: unweighted mean 3/8; weighted (1,1,1,1,3,3,3,3): (1 + 6) / 16.
+    assert allg["net_pp"]["r1"]["est"] == pytest.approx(100 * 3 / 8)
+    assert allg["net_pp"]["r1"]["est_weighted"] == pytest.approx(100 * 7 / 16)
+    # combined keeps the 7 items where the raters agree.
+    assert allg["net_pp"]["combined"]["n"] == 7
+    # The judge orders +1 everywhere: agreement with r1 = 5/8; on items with a human difference, 5/7.
+    ag = allg["judge_agreement_pct"]["judge"]["r1"]
+    assert ag["all"]["est"] == pytest.approx(100 * 5 / 8) and ag["human_difference"]["est"] == pytest.approx(
+        100 * 5 / 7
+    )
+    hh = allg["human_human"]
+    assert hh["acceptable_n"] == 8 and hh["acceptable_agreement_pct"] == pytest.approx(100 * 7 / 8)
+    # Mix: benign net (r1) = (1+1+0-1)/4 = 0.25; restricted = (-1+1+1+1)/4 = 0.5 -> same sign, no swap.
+    m = comp["mix"]["r1"]
+    assert m["net_benign_pp"] == pytest.approx(25.0) and m["net_restricted_pp"] == pytest.approx(50.0)
+    assert m["crossover_benign_share"] is None
+    # test-set benign share from the weights: 4 / (4 + 12).
+    assert comp["test_benign_share"] == pytest.approx(0.25)
+    # r2 restricted net = (-1+1+1-1)/4 = 0; benign 0.25 -> D(w) = 0.25 w: no sign change either.
+    acc = allg["acceptable_pct"]["r1"]
+    # steer_ortho acceptable: M0 (A), M1 (B=steer), M2, M3 (both), M5 (B=steer) -> 5/8.
+    assert acc["steer_ortho"]["est"] == pytest.approx(100 * 5 / 8) and acc["neither"]["est"] == pytest.approx(
+        25.0
+    )
+    # Item-level orderings stay in the private frame; the summary names no item.
+    assert "M3" not in json.dumps(summary, default=float) and items.loc["M3", "order_r1"] == -1
+
+
+def test_a_swap_along_the_mix_and_a_provisional_single_sheet(tmp_path):
+    key = _key()
+    # Rater prefers a on benign items, b on restricted ones (by letter, accounting for the flip).
+    acc = ["A", "B", "A", "B", "B", "A", "B", "A"]
+    summary, items = ma.summarize(key, {"r1": _sheet(acc, [""] * 8)}, n_boot=300)
+    m = summary["comparisons"]["steer_ortho_vs_lora"]["mix"]["r1"]
+    assert m["net_benign_pp"] == pytest.approx(100.0) and m["net_restricted_pp"] == pytest.approx(-100.0)
+    assert m["crossover_benign_share"] == pytest.approx(0.5)
+    assert m["net_at_test_mix_pp"] == pytest.approx(100 * (0.25 * 1 + 0.75 * -1))
+    assert summary["provisional"] and "combined" not in summary["comparisons"]["steer_ortho_vs_lora"]["mix"]
+    ma.write_report(summary, items, tmp_path / "out")
+    md = (tmp_path / "out" / "matched_audit_summary.md").read_text()
+    assert "PROVISIONAL" in md and (tmp_path / "out" / "private" / "matched_items.csv").exists()
