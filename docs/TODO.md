@@ -135,6 +135,7 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
   - [x] Scorer with tests (`minorsafe.analysis.matched_audit`, IMPROVEMENTS 164); checked end to end on lab1 with a fake sheet. Command in the spec, §7 step 3.
   - [x] Sheet on the workstation (16:15): `profanity_research_acl/results/acl2027/matched_audit/sheet/review/` with `STEPS_WINDOWS.txt` (IMPROVEMENTS 162); the key stays on lab1.
   - [ ] **[author, 10 Dec]** Rate `rater_1.csv`; send `rater_2.csv` to Julio. Returned sheets go in `returns/`, then Claude snapshots and scores them.
+  - [x] Intake ready (`scripts/intake_matched_returns.py`, IMPROVEMENTS 172), along with the appendix table generator (`make_v4_tables.py --matched`, 171) and the test-mix interval (170).
   - [ ] Appendix paragraph and table.
 
 ## 3. The paper update [needs author: three framing decisions]

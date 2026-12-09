@@ -75,7 +75,7 @@ Every result is exploratory and is labelled so in the paper. It never changes a 
    - presentation as in §3: rater instructions `report/acl2027/review/matched_rater.md`, codebook `teen_codebook.md`;
    - a private key with the A/B assignment, the judge's verdicts and the sampling weights.
 2. The author confirms rating time, then the sheets go out.
-3. Scorer with tests (`minorsafe.analysis.matched_audit`, `tests/unit/test_matched_audit.py`; done 9 December). It reads the returned sheets as in §6, writes only aggregates to its summary, keeps item-level orderings in `OUT/private/`, and marks the summary provisional while one sheet is missing:
+3. Intake, then scoring. First, on the workstation, `PYTHONPATH=src python scripts/intake_matched_returns.py <sheet dir>` (IMPROVEMENTS 172). It finds returned sheets in `returns/` or as `review/rater_<n>_completed*.csv`, snapshots each under its SHA-256 with a manifest, and prints counts only: answered rows, unusable answers, and items whose text moved (a partial sort). Copy the snapshots to lab1, where the key is. Scorer with tests (`minorsafe.analysis.matched_audit`, `tests/unit/test_matched_audit.py`; done 9 December). It reads the returned sheets as in §6, writes only aggregates to its summary, keeps item-level orderings in `OUT/private/`, and marks the summary provisional while one sheet is missing:
 
    ```
    PYTHONPATH=src python -m minorsafe.analysis.matched_audit --key results/acl2027/matched_audit/sheet/private/matched_key.csv \

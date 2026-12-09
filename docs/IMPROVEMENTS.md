@@ -1097,3 +1097,24 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Test.** `tests/unit/test_make_v4_tables.py`, both on a summary from the real scorer, round-tripped through JSON:
   - `test_matched_audit_table_and_macros_use_the_raters_joint_ordering`: header, rows, net and κ cells, macros, and the `build` wiring;
   - `test_a_one_sheet_matched_summary_is_marked_provisional_and_never_joint`.
+
+### 172. One command snapshots and checks returned audit sheets
+
+- **Problem.** Returned sheets were snapshotted by hand, and earlier sheets came back as `review/*_completed.csv` rather than where the steps file asked.
+  - The scorer joins answers to items by `item_id`, so it cannot see one kind of damage. If a rater sorts some columns in Excel but not others, the answers move onto other items' replies while every answer still parses.
+- **Fix.** `scripts/intake_matched_returns.py <sheet dir>`:
+  - finds `returns/rater_<n>[_revised].csv` and `review/rater_<n>_completed*.csv`, plus workbooks with those names;
+  - copies each into `snapshots/` under its SHA-256 (mode 600), with a manifest recording source, size, modification and first-seen times, and copies nothing twice;
+  - checks each against its blank sheet: rows, answered rows, unusable answers by kind, extra item IDs, and the items whose dialogue or replies no longer match. Text is compared on letters and digits only, so Excel's encodings and line endings are not changes;
+  - prints counts only (blind-rater rule).
+- **Bug found while testing.** The text check first compared only the dialogue and reference: `read_sheet` lower-cases headers, so `reply_A`/`reply_B` never matched the blank's. Both sides are now lower-cased, and the test asserts that all four text columns are compared.
+- **Status.** Done.
+  - On the real sheet folder it reports no returned sheet and creates nothing.
+  - The real blank sheet, re-saved as Windows-1252 with CRLF line endings (Excel's plain CSV), reads with 0 items flagged.
+- **Test.** `tests/unit/test_intake_matched_returns.py`:
+  - both places are found, and unrelated files are ignored;
+  - a Windows-1252 sheet is checked, with 4 of 6 answered, one problem of each kind and no text changes;
+  - reply columns sorted alone flag all 6 items;
+  - a workbook gets the save-as fix;
+  - snapshots are mode 600, a re-run copies nothing and keeps first sightings, and a revision adds a snapshot;
+  - the command prints no sheet text.
