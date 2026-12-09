@@ -28,7 +28,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 
 - [x] `job_hiall.sh` added the six remaining arms to `method_comparison_v4test_v1_dual_hicore` (done 22:11; 36 of 36 shards carry `f800561402bf`).
 - [x] Restored to lab1, and ran the full `analysis.v4` evaluate and `scripts/v4_rethreshold.py` with `--scores f800561402bf` (22:40; `results/acl2027/v4_analysis_gptoss_high/`, `judge_sensitivity/v4test_high_full_refit_{4553,4535}/`). Same verdicts as the primary except H5: PARTIAL (2/12, Steer-Ortho worse on both Llamas) against NOT_SUPPORTED. See the log. That gives H1–H5 under the high-effort judge, at the runs' rule and at the judge's own Phase 2 rule. No GPU needed.
-- [ ] Afterwards, sync lab2's code (the Mistral API removal, IMPROVEMENTS 133). The J3 chain does it once queue 6 ends and no eval is running. lab1 runs master (synced 9 Dec 05:10).
+- [ ] Afterwards, sync lab2's code (the Mistral API removal, IMPROVEMENTS 133). The J3 chain does it once queue 6 ends and no eval is running. lab1 runs master (synced 9 Dec 04:42).
 
 ## 2. Authorised jobs (author, 8 Dec 21:05: "start #2 and #3")
 
@@ -68,7 +68,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - The dev gate's backbones were Llama-3.2-1B and Qwen2.5-7B, so Qwen2.5-1.5B was never gated.
   - The post-hoc `_t15o` removes the Llama-1B cost but not the Qwen-1.5B cost (−8.6 pp).
 - **Steps.**
-  - Progress (8 Dec): [x] spec §7 (`f629b2a`); [x] code and tests (`ae3191f`, `a81c125`); [x] lab1 build after J2; [x] `v4age15bb` gate run (4 backbones, so both GPUs pair up; the gate decides on 3; 20 shards, done 9 Dec 02:20, copied to lab2); [ ] lab2 scoring (queue 7, after a lab2 code sync once queue 6 ends); [ ] `analysis.age15_dev` gate read-out (Mistral-Small secondary read done 9 Dec 04:50: no arm passes; read-out bug fixed, IMPROVEMENTS 152–153; gpt-oss decides).
+  - Progress (8 Dec): [x] spec §7 (`f629b2a`); [x] code and tests (`ae3191f`, `a81c125`); [x] lab1 build after J2; [x] `v4age15bb` gate run (4 backbones, so both GPUs pair up; the gate decides on 3; 20 shards, done 9 Dec 02:20, copied to lab2); [ ] lab2 scoring (queue 7, after a lab2 code sync once queue 6 ends); [ ] `analysis.age15_dev` gate read-out (Mistral-Small secondary read done 9 Dec 04:35: no arm passes; read-out bug fixed, IMPROVEMENTS 152–153; gpt-oss decides).
   1. Spec addendum in `docs/TRACK_C_AGE15_GAP_SPEC.md`, written before any data: a borderline-benign scenario type.
      - These are benign requests that sit next to a teen-restricted topic: health or school questions about substances, the maths of gambling odds, and similar.
      - Each is written from the public codebook categories only, never from v4 test items.

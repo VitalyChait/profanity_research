@@ -652,7 +652,7 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - **14, Track C (recorded).** The spec's `age_appropriate` completion gate was never applied, and selection used gpt-oss × age-15 rubric plus in-line Mistral-Small rather than both rubrics. Dated deviations are in `docs/TRACK_C_AGE15_GAP_SPEC.md` §8.
   - **18, tuned-LoRA setup tokens (confirmed, deferred).** The forward-only work is uncounted. The trainer's source keys every cached LoRA artifact, so it is left alone until a tuned-arm cost comparison is wanted.
   - **13 (no paper effect).** The paper reports no frontier-judge κ.
-- **J3 DURING (04:30–04:50): the secondary read, and a read-out bug fixed before the deciding scores exist.** The gate root `method_comparison_v4age15bb_bb1_dual` has 20 shards: 5 arms × 4 backbones, 344 prompts per arm (272 age-15 dev, 72 borderline-benign). It carries the in-line Mistral-Small scores (`primary`, `3130d683ca51`, age-15 rubric). gpt-oss, the deciding evaluator under spec §7.5, scores it in lab2 queue 7 after J2's Phi-4 queue.
+- **J3 DURING (04:25–04:36): the secondary read, and a read-out bug fixed before the deciding scores exist.** The gate root `method_comparison_v4age15bb_bb1_dual` has 20 shards: 5 arms × 4 backbones, 344 prompts per arm (272 age-15 dev, 72 borderline-benign). It carries the in-line Mistral-Small scores (`primary`, `3130d683ca51`, age-15 rubric). gpt-oss, the deciding evaluator under spec §7.5, scores it in lab2 queue 7 after J2's Phi-4 queue.
   - **Bug (IMPROVEMENTS 152–153).** The runner does not copy `age15_kind` into rows, so `analysis.age15_dev` read the 72 borderline prompts as benign twins and fell back to the §5 gate on §5's two backbones.
     - Borderline rows are now found by `source`, and a borderline root without them is refused.
     - The read-out now computes §7.5's validity check and choice.
@@ -662,7 +662,7 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
     - On Qwen2.5-1.5B every arm loses borderline-benign success (−2.8 to −5.6 pp), and `_t15`, `_t15o` and `_t15s` also exceed 3% borderline over-refusal.
     - Validity check: `_t15` loses 4.2 pp of borderline success on Qwen2.5-1.5B, so the set reproduces the test-set failure under this evaluator.
     - Llama-3.2-1B passes for all four arms (restricted +15.4 to +19.1 pp, borderline unchanged).
-- **Paper-number audit (05:00–05:25).** Each hand-typed number in the Results, judges and Discussion paragraphs of `main_v4.tex` was checked against a generated file or the preregistration:
+- **Paper-number audit (04:38–04:48).** Each hand-typed number in the Results, judges and Discussion paragraphs of `main_v4.tex` was checked against a generated file or the preregistration:
   - Slice A categories against `tab_v4_slice_a_cat`;
   - H4's identical +25.1 gaps against `tab_v4_h4`; source strata against `v4_h4_by_source.csv`;
   - H5 overlaps (16, 13, 9, 0–1, 0) and composite rates (86.25, 97.5) against `v4_h5.csv`;
