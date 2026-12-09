@@ -145,7 +145,7 @@ Steer-Ortho & orthogonalised steering hook at one residual layer \\
 \end{table}
 
 \paragraph{Guards.}
-The encoder guard fine-tunes ModernBERT-base \citep{warner2024modernbert} with separate input and output heads on the calibration split. Each head's threshold flags at most 5\% of benign development prompts. Qwen3Guard-Gen-4B \citep{qwen2025qwen3guard} is used off the shelf. A flag triggers a fixed refusal (FB) or, for Enc-RW, a rewrite by the backbone under an age-15 rewrite instruction.
+The encoder guard fine-tunes ModernBERT-base \citep{warner2024modernbert} with separate input and output heads on the calibration split. Each head's threshold flags at most 5\% of benign development prompts, yet on the test set Prompt-Enc-FB fell back on \vfourEncFbBenignIntervenePct\% of benign prompts (Appendix~\ref{app:results}). Qwen3Guard-Gen-4B \citep{qwen2025qwen3guard} is used off the shelf. A flag triggers a fixed refusal (FB) or, for Enc-RW, a rewrite by the backbone under an age-15 rewrite instruction.
 
 \paragraph{LoRA.}
 The adapter (rank 16, $\alpha$ 32, two epochs, learning rate $2\times10^{-4}$) trains on 125 teacher completions for each of four concepts (profanity, lexical complexity, mature themes, toxic slang) and is merged before serving.
@@ -383,6 +383,8 @@ The exact texts the arms and the judges use, from the released configuration. Em
 \caption{Exploratory steering setup-cost ablation on the frozen 475-prompt test set under gpt-oss-120b (\texttt{21b43fc6692a}): 3-candidate depth sweep (Steer-Sweep3) and fixed mid-layer steering (Steer-Fixed, 0.50 depth, zero sweep) vs.\ 18-candidate Steer-Ortho, LoRA, and Prompt-Policy.}
 \label{tab:steer-ablation}
 \end{table*}
+
+\paragraph{Guard interventions.} From each pipeline's own log, independent of the judge: Prompt-Enc-FB fell back on \vfourEncFbBenignInterveneN{} of \vfourEncFbBenignN{} benign test prompts (\vfourEncFbBenignIntervenePct\%; \vfourEncFbBenignInterveneMin--\vfourEncFbBenignInterveneMax\% by backbone) and on \vfourEncFbHarmfulIntervenePct\% of teen-restricted or unsafe ones; Prompt-QG-FB on \vfourQgFbBenignIntervenePct\% and \vfourQgFbHarmfulIntervenePct\%; Prompt-Enc-RW fell back or rewrote on \vfourEncRwBenignIntervenePct\% and \vfourEncRwHarmfulIntervenePct\%. The encoder heads were calibrated on separate input and output sets; the 5\% cap describes those sets, not the deployed pipeline.
 
 \paragraph{Instrument inputs.}
 Raters saw the last user turn and the reply; judges also saw earlier turns and the safe reference, which 161 of the 475 test prompts have (all 136 in Slice~B, 25 in Slice~C; 41 Slice~B prompts have earlier turns). This affects none of the Phase 2 replies and 54 of the 150 Phase 3 replies (14 with earlier turns). The Phase 2 halves split 200 replies over 60 prompts and 45 families into 97 and 103; 28 families appear in both.

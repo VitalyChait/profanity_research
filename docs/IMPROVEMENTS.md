@@ -746,3 +746,17 @@ Each entry records the problem, the fix, its status and the test that verified i
   - the manifest pins files and refuses shards that disagree on evaluator settings.
 
   Full `pytest -q -m "not gpu"`: 846 passed.
+
+### 150. The paper states the guards' end-to-end intervention rates beside the 5% calibration cap (review finding 19)
+
+- **Problem.** The Guards paragraph said each encoder head's threshold flags at most 5% of benign development prompts. On the frozen test rows, Prompt-Enc-FB fell back on 413 of 884 benign prompts (46.7%). The 5% cap describes each head's calibration set, not the deployed pipeline, and the paper gave no end-to-end rate. The 9 December review (finding 19) flagged this.
+- **Fix.**
+  - `v4_diagnostics.guard_actions` (commit `0a062a3`) counts each guard arm's logged `action_taken` per backbone and intent group, independent of the judge, and writes `v4_guard_actions.csv`. `make_v4_tables` emits `\vfour{EncFb,QgFb,EncRw}{Benign,Harmful}Intervene*` macros.
+  - Diagnostics re-run on lab1: every existing diagnostics file is identical, and the summary gains only `guard_actions`. The regenerated tables match the committed ones apart from 30 new macros.
+  - `main_v4.tex`:
+    - the Guards paragraph adds "yet on the test set Prompt-Enc-FB fell back on 46.7% of benign prompts";
+    - a new appendix paragraph, "Guard interventions", gives the counts and ranges: Enc-FB 46.7% benign (43.9–48.9) and 72.7% restricted/unsafe; QG-FB 19.5% and 82.3%; Enc-RW 10.9% and 9.3%. It also states that the cap describes the calibration sets.
+  - The PDF builds at 16 pages with 0 overfull lines and 0 undefined references; the main text still ends on page 8.
+- **Found while checking the layout (not caused by this change, and present before it).** Main-text Tables 8–10 (H5, judge agreement, test audit) float onto page 9, ahead of Limitations. ARR counts tables toward the 8-page limit, so this needs the author's page-budget decision (`docs/TODO.md` §2).
+- **Status.** Done. The author may move or drop the main-text clause.
+- **Test.** `tests/unit/test_v4_diagnostics.py::test_guard_actions_count_interventions_from_the_pipeline_log` and `::test_guard_action_macros`.
