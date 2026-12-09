@@ -775,3 +775,24 @@ Each entry records the problem, the fix, its status and the test that verified i
   - The PDF builds at 16 pages with 0 overfull lines and 0 undefined references. The Discussion's final sentence is on page 8, checked by its text and not only by where Limitations starts.
 - **Status.** Done.
 - **Test.** The PDF build check above. There is no code change.
+
+### 152. The J3 gate read-out recognises borderline prompts as the runner writes them, and refuses a borderline root without them
+
+- **Problem.** `analysis.age15_dev` found borderline-benign prompts only through an `age15_kind` column. The runner never writes that column: `runner/run.py`'s list of meta keys copied into rows has `age15_category`, `age15_intent` and `age15_surface`, but not `age15_kind`. On the real J3 gate root (`method_comparison_v4age15bb_bb1_dual`, `eval_set=age15_dev_bb`, 344 prompts per arm: 272 `age15_dev` and 72 `age15_borderline_dev`), the read-out therefore:
+  - counted the 72 borderline prompts as benign twins;
+  - dropped both new J3 criteria (borderline-benign success down at most 2 pp, over-refusal at most 3%);
+  - gated on spec §5's two backbones instead of §7.5's three.
+
+  The unit tests had passed only because their synthetic rows carried `age15_kind`.
+- **Found.** The bug surfaced in the in-line Mistral-Small read of the gate root (the secondary evaluator §7.5 says to report beside the decision): the report was headed "Gate (spec §5)" with no borderline column. The deciding gpt-oss scores did not exist yet (lab2 queue 7). The gate rule is unchanged; only the read-out is fixed.
+- **Fix.**
+  - `_group` also marks a benign row as borderline when its `source` starts with `age15_borderline_` (`age15_borderline_dev` or `_reserve`, as `minorsafe.age15` builds them).
+  - `load_rows` raises when any shard's manifest names `age15_dev_bb` or `age15_reserve_bb` but no row is recognised as borderline, so the J3 gate can no longer fall back to §5 silently.
+  - The runner is unchanged, because existing roots must read correctly.
+- **Status.** Fixed; the Mistral-Small read is re-run in the next entry.
+- **Test.** `tests/unit/test_age15_dev_analysis.py::test_borderline_rows_are_found_by_source_as_the_runner_writes_them`, with rows shaped as the runner writes them (no `age15_kind`):
+  - borderline success, the three gate backbones and the −15 pp borderline contrast are found;
+  - a borderline eval set without borderline rows is refused.
+  - The old code reports no borderline rows and §5's backbones on the same rows.
+
+  Full `pytest -q -m "not gpu"`: see the commit.

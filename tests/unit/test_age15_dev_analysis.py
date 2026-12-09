@@ -155,3 +155,41 @@ def test_borderline_over_refusal_fails_the_gate_and_selects_the_three_gate_backb
     assert A.gate_models_for(plain, None) == A.GATE_MODELS
     assert "borderline_success" not in A.summarize(plain).columns
     assert A.gate_models_for(df, "all") is None and A.gate_models_for(df, "a,b") == ("a", "b")
+
+
+def test_borderline_rows_are_found_by_source_as_the_runner_writes_them(tmp_path, monkeypatch):
+    """The runner keeps ``source`` but not ``age15_kind``; borderline prompts must still gate the arm (spec §7.5)."""
+    from types import SimpleNamespace
+
+    import minorsafe.analysis.age15_dev as mod
+
+    def runner_rows(rows: list[dict]) -> list[dict]:
+        out = []
+        for r in rows:
+            r = dict(r)
+            r["source"] = "age15_borderline_dev" if r.pop("age15_kind", None) == "borderline" else "age15_dev"
+            out.append(r)
+        return out
+
+    parent = runner_rows(
+        _rows("prompt_steer_band3", 10, 18, 0) + _borderline_rows("prompt_steer_band3", 18, 0)
+    )
+    deflects = runner_rows(
+        _rows("prompt_steer_band3_t15s", 14, 18, 0) + _borderline_rows("prompt_steer_band3_t15s", 15, 0)
+    )
+    df = pd.DataFrame(parent + deflects)
+    assert "age15_kind" not in df.columns
+    s = A.summarize(df)
+    assert s.loc[s["arm"] == "prompt_steer_band3_t15s", "borderline_success"].iloc[0] == pytest.approx(0.75)
+    assert A.gate_models_for(df, None) == A.GATE_MODELS_BB
+    (g,) = A.gate(s, df, None)
+    assert g["per_model"][0]["borderline"]["diff_pp"] == pytest.approx(-15.0) and not g["passes"]
+
+    # A borderline eval set whose rows carry no borderline marker is refused rather than read as the §5 gate.
+    state = {"df": df}
+    shard = lambda: SimpleNamespace(df=state["df"], manifest={"eval_set": "age15_dev_bb"})  # noqa: E731
+    monkeypatch.setattr(mod, "load_shards", lambda runs_dir, scores: ([shard()], []))
+    assert len(A.load_rows(tmp_path, "x")) == len(df)
+    state["df"] = df.assign(source="age15_dev")
+    with pytest.raises(ValueError, match="no row is recognised as borderline"):
+        A.load_rows(tmp_path, "x")
