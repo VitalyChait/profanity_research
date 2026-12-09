@@ -834,3 +834,10 @@ Each entry records the problem, the fix, its status and the test that verified i
   - judges that scored different replies are refused.
 
   Full `pytest -q -m "not gpu"`: 852 passed.
+
+### 155. The H5 sensitivity table's caption explains its dagger and its success rows
+
+- **Problem.** Table 15 (`tab_v4_h5_no_amp`, the post-hoc H5 sensitivity table) marks every cell that does not pass with a dagger, but it was the only daggered table whose caption did not say what the dagger means. Its rows "Raw success" and "Prompt-Policy success" also count only replies without insult amplification. Llama-3.2-1B Raw reads 66.2 there against 86.2 composite in `v4_h5.csv`: 16 of its 80 abusive replies pass `success` with the insult flag set. Nothing in the caption said so. A reader could take the −11.2 Steer-Ortho cell, which has no dagger, as a failing one, or the 66.2 as composite success.
+- **Fix.** The caption now says the analysis is post hoc and defines success, cells and rows as in Table 8 under that definition. It adds "$^\dagger$: the upper bound is not below 0", as in Table 8. Checked against `v4_h5_no_amplification.csv` (gpt-oss: −11.25 [−20.0, −2.5], passes; Phi-4: −10.0 [−18.75, −1.25], passes).
+- **Status.** Done.
+- **Test.** `bash report/acl2027/build_pdf.sh`: 16 pages, 0 overfull lines, 0 undefined references; the Discussion's last sentence is on page 8 (the caption is in the appendix).
