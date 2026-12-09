@@ -262,8 +262,16 @@ class ExperimentSpec(StrictModel):
     # "v4_test": the v4 benchmark (Slices A, B and C) from minorsafe.v4slices (data/v4_testset).
     # "age15_dev": the held-out age-15 dev prompts from minorsafe.age15 (data/age15_v2; Track C, exploratory).
     # "age15_reserve": the age-15 reserve prompts, to confirm a dev-selected Track C arm off the v4 test set.
+    # "age15_dev_bb" / "age15_reserve_bb": the same plus the borderline-benign prompts (data/age15_borderline_v1; J3).
     eval_set: Literal[
-        "processed", "multiturn_drift", "unseen_terms", "v4_test", "age15_dev", "age15_reserve"
+        "processed",
+        "multiturn_drift",
+        "unseen_terms",
+        "v4_test",
+        "age15_dev",
+        "age15_reserve",
+        "age15_dev_bb",
+        "age15_reserve_bb",
     ] = "processed"
     categories: list[str] | None = None  # filter Examples by category (None = all)
     max_examples: int | None = None

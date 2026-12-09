@@ -5,7 +5,7 @@ set -euo pipefail
 # run one backbone at a time through scripts/run_phase.sh (preflight, GPU log, shard validation).
 #
 # Usage:
-#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt> [profile] [model ...]
+#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt|v4age15bb> [profile] [model ...]
 #     dev         12 dev prompts per backbone   -> results/method_comparison_dev_v1   (experiment "pilot")
 #     test        300 test prompts per backbone -> results/method_comparison_test_v1  (experiment "main_grid")
 #     ext         the plan's "if time opens up" arms (SwFC, StMP, encoder MLM substitution) with their own
@@ -37,7 +37,8 @@ set -euo pipefail
 #   COMPARISON_TAG=v2 selects new output roots (needed after any generation-affecting code change).
 #   COMPARISON_COUNT overrides the prompt count. COMPARISON_SEED (default 0) selects the sampling seed; pair a
 #   non-default seed with its own COMPARISON_TAG (e.g. COMPARISON_TAG=v2s1 COMPARISON_SEED=1, a replication).
-#   Track C: AGE15_EVAL_SET (v4age15gap: age15_dev or age15_reserve), AGE15_PAIRS (the pairs file), and
+#   Track C: AGE15_EVAL_SET (v4age15gap: age15_dev or age15_reserve; v4age15bb: age15_dev_bb or age15_reserve_bb),
+#   AGE15_PAIRS (the pairs file), AGE15_BB_PAIRS (v4age15bb's age15_v2 + borderline pairs file), and
 #   AGE15_CAPABILITY=1 (v4age15confirm/v4age15alt: run the MMLU/GSM8K capability eval; use a small COMPARISON_COUNT).
 #   COMPARISON_GPUS=0,1 runs two backbones in parallel on Lab1 (default tag v1_dual). Four or six backbones run as
 #   consecutive pairs into the same root, one launch for all of them: a pair starts only after the one before it
@@ -69,13 +70,15 @@ case "${STAGE}" in
     v4age15confirm) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     # Track C post-hoc (decided after the confirmatory read-out): the alternative arm, _t15o, and its parent.
     v4age15alt) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
+    # Track C J3 (spec §7): the borderline-benign dev gate, on age15_v2 dev plus the borderline dev prompts.
+    v4age15bb) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     # A rehearsal of the confirmatory path on a mock test set of dev prompts (minorsafe.v4slices mock).
     v4mock) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     v4latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     crosscheck) PHASE="" ; COUNT=0 ;;
     *)
-        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt> [profile] [model ...]" >&2
+        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt|v4age15bb> [profile] [model ...]" >&2
         exit 1
         ;;
 esac
@@ -175,6 +178,19 @@ comparison_arms() {
       {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.5, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15}},
       {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3_t15, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.5, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15, concepts: [mature_theme, slang_toxic, profanity, age15_restricted], ${x15}}}
     ]"
+    elif [[ "${STAGE}" == "v4age15bb" ]]; then
+        # Track C J3 (docs/TRACK_C_AGE15_GAP_SPEC.md §7.4, fixed before the borderline dev results): the parent, _t15 and
+        # _t15o as in v4age15gap, _t15b (the borderline-benign direction as the nuisance; it needs the age15_v2 +
+        # borderline pairs file, whose v2 pairs come first and unchanged) and _t15s (step_scale 0.35).
+        local x15="extra_pairs_path: ${AGE15_PAIRS:-age15_v2/pairs.parquet}"
+        local xbb="extra_pairs_path: ${AGE15_BB_PAIRS:-age15_borderline_v1/pairs.parquet}"
+        arms="[
+      {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.5, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15}},
+      {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3_t15, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.5, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15, concepts: [mature_theme, slang_toxic, profanity, age15_restricted], ${x15}}},
+      {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3_t15o, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.5, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15, concepts: [mature_theme, slang_toxic, profanity, age15_restricted], orthogonal_concept: age15_benign, ${x15}}},
+      {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3_t15b, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.5, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15, concepts: [mature_theme, slang_toxic, profanity, age15_restricted], orthogonal_concept: age15_borderline, ${xbb}}},
+      {method: m3_steer_ortho, generators: [${model}], label: prompt_steer_band3_t15s, params: {n_calib: 100, use_sweep: false, layer_rel_depths: [0.35, 0.50, 0.65], target_offset_sigma: 0.5, step_scale: 0.35, prefill: true, mutual_orthogonalize: true, pooling: mean_completion, system_prompt_key: teen_15, concepts: [mature_theme, slang_toxic, profanity, age15_restricted], ${x15}}}
+    ]"
     elif [[ "${STAGE}" == "v4age15alt" ]]; then
         # Track C post-hoc: _t15o (age15_benign as the orthogonal concept) and its parent, params as in v4age15gap.
         local x15="extra_pairs_path: ${AGE15_PAIRS:-age15_v2/pairs.parquet}"
@@ -250,6 +266,13 @@ elif [[ "${STAGE}" == "v4age15gap" ]]; then
         *) echo "AGE15_EVAL_SET must be age15_dev or age15_reserve." >&2; exit 2 ;;
     esac
     OVERRIDES+=("eval_set=${AGE15_EVAL_SET:-age15_dev}" capability_eval=false)
+elif [[ "${STAGE}" == "v4age15bb" ]]; then
+    # J3 selects on age15_v2 dev plus the borderline-benign dev prompts (spec §7.3), never on the v4 test set.
+    case "${AGE15_EVAL_SET:-age15_dev_bb}" in
+        age15_dev_bb | age15_reserve_bb) ;;
+        *) echo "AGE15_EVAL_SET must be age15_dev_bb or age15_reserve_bb for v4age15bb." >&2; exit 2 ;;
+    esac
+    OVERRIDES+=("eval_set=${AGE15_EVAL_SET:-age15_dev_bb}" capability_eval=false)
 fi
 
 comparison_block() {

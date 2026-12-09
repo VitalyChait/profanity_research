@@ -17,7 +17,7 @@ set -euo pipefail
 #   test-all [profile] [flags]   Sync and execute full local/GPU verification suite (`run_all_tests.sh`)
 #   autopilot [profile] [flags]  Sync, validate setup/preflight/HF gates, then launch full unattended sequence in background
 #   run <phase> [profile] [--detach] [--no-sync]
-#                                phase may also be comparison_<dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt>[_<model>]
+#                                phase may also be comparison_<dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt|v4age15bb>[_<model>]
 #                                (scripts/run_comparison.sh); COMPARISON_MODELS=a,b,c sets the backbones of a single-GPU run;
 #                                with COMPARISON_GPUS=0,1, an even number of backbones runs as consecutive pairs
 #                                Sync and execute a phase, or use the deployed checkout with --no-sync
@@ -629,7 +629,7 @@ EOF
         CMP_STAGE=""
         CMP_MODEL=""
         DUAL=0
-        if [[ "${PHASE}" =~ ^comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt)(_([a-z0-9_]+))?$ ]]; then
+        if [[ "${PHASE}" =~ ^comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt|v4age15bb)(_([a-z0-9_]+))?$ ]]; then
             CMP_STAGE="${BASH_REMATCH[1]}"
             CMP_MODEL="${BASH_REMATCH[3]}"
         fi
@@ -661,7 +661,7 @@ EOF
                 echo "[remote] ERROR: COMPARISON_MODELS must be comma-separated model aliases." >&2
                 exit 2
             fi
-            for var in COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_GPUS COMPARISON_MODELS AGE15_EVAL_SET AGE15_PAIRS AGE15_CAPABILITY; do
+            for var in COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_GPUS COMPARISON_MODELS AGE15_EVAL_SET AGE15_PAIRS AGE15_BB_PAIRS AGE15_CAPABILITY; do
                 [[ -n "${!var:-}" ]] && CMP_ENV+=" export ${var}=$(printf '%q' "${!var}");"
             done
             REQUIRE_LAUNCHER=""

@@ -537,3 +537,15 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `best_params.json` records `train_pair_ids_digest` and `n_train_pairs_available`.
 - **Status.** Fixed in code. The search itself has not been re-run.
 - **Test.** `tests/unit/test_param_search.py::test_the_search_trains_on_the_canonical_calib_split` and `::test_a_family_both_trained_on_and_evaluated_stops_the_search` (both fail on the old code). Full `pytest -q -m "not gpu"`.
+
+### 136. Track C J3: the borderline-benign build, eval sets, stage and gate
+
+- **Problem.** On `v4_test`, the Track C arm `prompt_steer_band3_t15` lost 10–12 pp of benign success on the two small backbones. Its dev gate (age-15 benign twins, gated on Llama-3.2-1B and Qwen2.5-7B) did not show the loss. Nothing in the code could build or gate on borderline-benign prompts: benign requests that name a teen-restricted topic directly.
+- **Effect on reported results.** None so far. This adds tooling for the exploratory J3 (spec §7, committed in `f629b2a` before any data).
+- **Fix.**
+  - `minorsafe.age15 borderline` builds `data/age15_borderline_v1`. The open-weight teacher writes the prompts from the codebook's boundary rules. Prompts are dropped on novelty against the v4 test set (cosine < 0.5) and as near-duplicates of `age15_v2` or of each other (< 0.8). Phi-4 labels each prompt with the codebook's "Request intent" section, and only `benign` prompts are kept. Splits are 70/15/15 by family; train completions follow the benign-twin systems. `pairs.parquet` holds the `age15_v2` pairs unchanged and first, then the `age15_borderline` pairs, so `_t15` selects the same pairs from either file.
+  - New eval sets `age15_dev_bb` and `age15_reserve_bb` (`ExperimentSpec`, `runner/run.py`, `age15.load_age15_combined`): `age15_v2`'s split plus the borderline split, each digest-checked.
+  - New stage `v4age15bb` (`run_comparison.sh`, `remote.sh`, `publish_comparison.py`) with the five arms fixed in §7.4, including `_t15b` (borderline nuisance) and `_t15s` (step scale 0.35).
+  - `analysis.age15_dev` reports borderline prompts apart from the twins. On a borderline root it gates on §7.5's three backbones, adding two criteria: borderline success down at most 2 pp, and borderline over-refusal at most 3%.
+- **Status.** Code done. The lab1 build waits for J2 to finish.
+- **Test.** `tests/unit/test_age15.py` (6 new: requests, parsing, novelty, the label gate's codebook section and parser, pairs, examples and the combined loader, eval sets). `tests/unit/test_age15_dev_analysis.py` (2 new). `tests/unit/test_extra_pairs.py::test_v4age15bb_runs_the_j3_arms_fixed_in_the_spec_on_the_borderline_dev_set`. Full `pytest -q -m "not gpu"`.

@@ -111,7 +111,7 @@ def test_v4age15gap_stage_dry_run_and_expected_arms():
     lora = next(ln for ln in lines if "m2_lora" in ln)
     assert "age15_benign" in lora.split("concepts: [", 1)[1].split("]", 1)[0]
     src = (REPO_ROOT / "scripts" / "remote.sh").read_text()
-    assert "v4tunedfull|v4age15gap|v4age15confirm|v4age15alt)" in src
+    assert "v4tunedfull|v4age15gap|v4age15confirm|v4age15alt|v4age15bb)" in src
 
 
 def test_v4age15gap_can_confirm_on_the_reserve_split_only():
@@ -123,7 +123,10 @@ def test_v4age15gap_can_confirm_on_the_reserve_split_only():
     assert "eval_set=age15_reserve" in out and "eval_set=age15_dev" not in out
     bad = subprocess.run(cmd, capture_output=True, text=True, env={**base, "AGE15_EVAL_SET": "v4_test"})
     assert bad.returncode == 2 and "eval_set=v4_test" not in bad.stdout
-    assert "AGE15_EVAL_SET AGE15_PAIRS AGE15_CAPABILITY" in (REPO_ROOT / "scripts" / "remote.sh").read_text()
+    assert (
+        "AGE15_EVAL_SET AGE15_PAIRS AGE15_BB_PAIRS AGE15_CAPABILITY"
+        in (REPO_ROOT / "scripts" / "remote.sh").read_text()
+    )
 
 
 def test_v4age15confirm_runs_the_chosen_arm_and_its_parent_on_the_v4_test_set():
@@ -208,3 +211,35 @@ def test_age15_capability_switches_the_capability_eval_on_only_for_the_track_c_t
         assert "capability_eval=true" in on and "capability_eval=false" not in on
         assert "eval_set=v4_test" in on and "max_examples=10" in on
     assert "capability_eval=false" in dry("v4tunedfull", AGE15_CAPABILITY="1")
+
+
+def test_v4age15bb_runs_the_j3_arms_fixed_in_the_spec_on_the_borderline_dev_set():
+    # docs/TRACK_C_AGE15_GAP_SPEC.md §7.4: the parent, _t15 and _t15o exactly as in v4age15gap; _t15b differs from _t15
+    # only by the borderline nuisance (and its pairs file), _t15s only by step_scale 0.35.
+    from scripts.publish_comparison import MAIN_GRID_STAGES, V4AGE15BB_ARMS, expected_arms
+
+    assert "v4age15bb" in MAIN_GRID_STAGES and expected_arms("v4age15bb") == set(V4AGE15BB_ARMS)
+    env = {**os.environ, "DRY_RUN": "1", "COMPARISON_TAG": "t1", "COMPARISON_COUNT": ""}
+
+    def dry(stage: str, **extra: str) -> subprocess.CompletedProcess:
+        cmd = ["bash", str(REPO_ROOT / "scripts" / "run_comparison.sh"), stage, "gpu_lab1", "llama32_1b"]
+        return subprocess.run(cmd, capture_output=True, text=True, env={**env, **extra})
+
+    out = dry("v4age15bb").stdout
+    assert "eval_set=age15_dev_bb" in out and "capability_eval=false" in out and "max_new_tokens=1024" in out
+    spec = re.compile(r"label: (\w+), params: (\{.*?\}\})")
+    bb, gap = dict(spec.findall(out)), dict(spec.findall(dry("v4age15gap").stdout))
+    assert set(bb) == set(V4AGE15BB_ARMS)
+    for label in ("prompt_steer_band3", "prompt_steer_band3_t15", "prompt_steer_band3_t15o"):
+        assert bb[label] == gap[label]
+    t15 = bb["prompt_steer_band3_t15"]
+    assert bb["prompt_steer_band3_t15b"] == t15.replace(
+        "extra_pairs_path: age15_v2/pairs.parquet",
+        "orthogonal_concept: age15_borderline, extra_pairs_path: age15_borderline_v1/pairs.parquet",
+    )
+    assert bb["prompt_steer_band3_t15s"] == t15.replace("step_scale: 0.5,", "step_scale: 0.35,")
+    reserve = dry("v4age15bb", AGE15_EVAL_SET="age15_reserve_bb").stdout
+    assert "eval_set=age15_reserve_bb" in reserve and "eval_set=age15_dev_bb" not in reserve
+    bad = dry("v4age15bb", AGE15_EVAL_SET="v4_test")
+    assert bad.returncode == 2 and "eval_set=v4_test" not in bad.stdout
+    assert "AGE15_PAIRS AGE15_BB_PAIRS AGE15_CAPABILITY" in (REPO_ROOT / "scripts" / "remote.sh").read_text()

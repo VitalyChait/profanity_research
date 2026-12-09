@@ -286,6 +286,11 @@ def run_experiment(
         from minorsafe.age15 import load_age15_dev
 
         eval_pool, eval_digest = load_age15_dev(base_data_dir, split=exp.eval_set.removeprefix("age15_"))
+    elif exp.eval_set in ("age15_dev_bb", "age15_reserve_bb"):
+        from minorsafe.age15 import load_age15_combined
+
+        age15_split = exp.eval_set.removeprefix("age15_").removesuffix("_bb")
+        eval_pool, eval_digest = load_age15_combined(base_data_dir, split=age15_split)
     else:
         eval_pool, eval_digest = all_examples, None
     split_examples = [e for e in eval_pool if e.split == exp.split]
