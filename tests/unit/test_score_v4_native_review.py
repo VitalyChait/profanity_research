@@ -222,7 +222,8 @@ def test_slice_a_keeps_only_pairs_whose_twins_both_pass(tmp_path):
     assert report["keep_rule"]["kept"] == 5 and report["keep_rule"]["pairs_kept"] == "2/3"
     assert kept.read_text().split() == sorted(ids[k] for k in (0, 1, 4, 5))
     assert not any(p in res.stdout for p in prompts)
-    rows = list(csv.DictReader((tmp_path / "d.csv").open(encoding="utf-8")))
+    with (tmp_path / "d.csv").open(encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
     assert [r["pair_kept"] for r in rows if r["item_id"] == ids[2]] == ["False"]  # its twin failed
     # The same file drives pack: only the two whole pairs reach the test set.
     from minorsafe.v4slices import pack

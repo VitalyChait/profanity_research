@@ -340,7 +340,7 @@ def test_train_lora_adapter_cpu_dpo_kl_sft_and_replay_end_to_end(
     assert rep_dpo.cached is False
     assert rep_dpo.stages[0].extra["loss_type"] == "dpo"
     lora_bs = [p for n, p in peft_dpo.named_parameters() if "lora_B" in n and p.requires_grad]
-    assert any(float(p.abs().sum()) > 0.0 for p in lora_bs)
+    assert any(float(p.detach().abs().sum()) > 0.0 for p in lora_bs)
 
     lm_reload = _PeftFriendlyDummyLM(vocab_size=dummy_lm.vocab_size, hidden_size=dummy_lm.hidden_size)
     _, rep_cached = train_lora_adapter(
@@ -399,7 +399,7 @@ def test_train_lora_adapter_cpu_dpo_kl_sft_and_replay_end_to_end(
     assert st_kl["benign_replay_selected"] == 2
     assert st_kl["benign_replay_encoded"] == 2
     lora_kl_bs = [p for n, p in peft_kl.named_parameters() if "lora_B" in n and p.requires_grad]
-    assert any(float(p.abs().sum()) > 0.0 for p in lora_kl_bs)
+    assert any(float(p.detach().abs().sum()) > 0.0 for p in lora_kl_bs)
 
 
 def test_lora_method_validates_alignment_params_and_forwards_to_train(

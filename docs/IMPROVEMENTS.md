@@ -1011,3 +1011,14 @@ Each entry records the problem, the fix, its status and the test that verified i
     - all four judges cover all 120 items;
     - the gpt-oss ordering rebuilt from the grid matches the key's stored verdicts on 120 of 120 items;
     - the summary takes 8.5 s.
+
+### 165. The CPU suite runs without warnings
+
+- **Problem.** `pytest -W default` showed three warnings, all in tests:
+  - `test_score_v4_native_review.py` left a CSV handle open (`ResourceWarning`);
+  - `test_lora_dpo_replay.py` converted two trainable tensors to scalars without `detach()` (a torch `UserWarning`, one shown).
+
+  A bug-focused lint pass found nothing else (B, PLE, PLW over `src/`, `scripts/`, `report/`). Its hits were typer's `Option` defaults (B008, idiomatic) and intentional loop-variable normalisations (PLW2901); in the analysis code these are `v4_seeds.cells` and `v4_side_tests`.
+- **Fix.** The CSV is read inside `with`. Both assertions use `p.detach()`.
+- **Status.** Done.
+- **Test.** Both files pass with `-W error::ResourceWarning -W error::UserWarning` (15 passed). Full suite: 875 passed, no warnings.
