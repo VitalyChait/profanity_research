@@ -34,3 +34,17 @@ PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4 <test root>/runs/main_g
 ```bash
 bash report/acl2027/build_pdf.sh
 ```
+
+## Release of the v4 test set (review finding 17)
+
+On lab1, where the frozen corpus v3 and `data/v4_testset` live:
+
+```bash
+PYTHONPATH=src .venv/bin/python -m minorsafe.testset_release export --data-dir data --out results/acl2027/release_v4_testset
+# Round trip: the release plus a corpus v3 build give the frozen test set (digest e27e55ec7b45f859) or fail.
+PYTHONPATH=src .venv/bin/python -m minorsafe.testset_release rebuild results/acl2027/release_v4_testset --corpus data/processed/examples.parquet --data-dir /tmp/fresh
+PYTHONPATH=src .venv/bin/python -m minorsafe.testset_release manifest --out results/acl2027/release_v4_testset/MANIFEST.json --file <each table, analysis output and release file> --runs <test root>/runs/main_grid --scores <digest>
+PYTHONPATH=src .venv/bin/python -m minorsafe.testset_release verify results/acl2027/release_v4_testset/MANIFEST.json
+```
+
+`native.jsonl` carries the 375 native prompts under CC BY 4.0. `public.jsonl` carries the 100 public Slice C rows without upstream text, each field's SHA-256 and the upstream licence. What may be redistributed is the author's decision.

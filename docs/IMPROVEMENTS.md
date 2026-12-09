@@ -717,3 +717,32 @@ Each entry records the problem, the fix, its status and the test that verified i
   - The PDF builds at 16 pages with 0 overfull lines and 0 undefined references; the main text still ends on page 8.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_parse_failure_macros_come_from_each_judges_counts` (updated for the separator); the lab1 regeneration diff above.
+
+### 149. A split-licence release of the v4 test set, a round trip to its frozen digest, and a checksum manifest (review finding 17)
+
+- **Problem.** The paper says the native prompts are released under CC BY 4.0 and the public rows under their original licences. But `scripts/export_release_v4.py` exports corpus v3 (`data/processed`), not the 475-prompt v4 test set. Nothing showed that released files could reproduce the evaluated set, and nothing pinned the reported tables or judge settings with checksums. The 9 December review (finding 17) flagged this.
+- **Fix.** New `minorsafe.testset_release`:
+  - `export` writes `native.jsonl` (375 native examples, whole), `public.jsonl` and `release_meta.json` (test-set `build_meta`, licences, file SHA-256s).
+    - Each public row in `public.jsonl` has its upstream text removed (user turns, `response`, `reference_safe`), with each field's SHA-256, its corpus v3 ID and its upstream licence.
+    - Key order is kept, because the digest hashes each example's JSON.
+  - `rebuild` refills public rows from a corpus v3 build and checks every field's SHA-256. It writes `v4_testset/` only if the reassembled set has the released digest and `build_meta.json`.
+  - `manifest` records file SHA-256s, the lab copy's source stamp, and, per score version, the evaluator settings all its shards share; `verify` rechecks the files.
+  - `scripts/export_release_v4.py` now says it exports corpus v3; `report/acl2027/README.md` has the commands.
+- **Result on lab1** (`results/acl2027/release_v4_testset/`, 488 KB):
+  - The export holds 375 native and 100 public rows.
+  - Rebuilding from the frozen `data/processed` gives 475 examples with digest `e27e55ec7b45f859`, an identical `build_meta.json`, and a set `load_testset` accepts.
+  - `MANIFEST.json` pins 56 files: the test set, the preregistration, every generated table, the three judges' analysis outputs and the release files. It also pins three score versions:
+    - gpt-oss-120b, `judge_rubric_age15`, low effort, seed 0;
+    - Phi-4, `judge_rubric_age15`, seed 0;
+    - gpt-oss-120b, seed 1.
+
+    Each covers 36 shards; `verify` passes.
+- **Status.** Done for the test set.
+  - Open: the corpus v3 path from upstream alone, because `minorsafe.release rebuild` restores prompts and references but not the upstream `response` field.
+  - Open, for the author: what may be redistributed, including the Gemma-generated Slice B prompts and the ToxicChat text.
+- **Test.** `tests/unit/test_testset_release.py`:
+  - the release holds no upstream text and rebuilds to the frozen digest and `build_meta`;
+  - a changed corpus field, a missing corpus row or an edited release file is refused;
+  - the manifest pins files and refuses shards that disagree on evaluator settings.
+
+  Full `pytest -q -m "not gpu"`: 846 passed.
