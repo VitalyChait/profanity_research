@@ -132,7 +132,9 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
   - [x] `scripts/prepare_matched_audit.py` with tests (IMPROVEMENTS 161).
   - [x] Sheet built on lab1 from the seed-0 test grid under gpt-oss (9 Dec, 14:44): `results/acl2027/matched_audit/sheet/`, 120 items. Prompts already in the Phase 2 and Phase 3 sheets are excluded, and no arm, backbone or label appears in the rater files. It stays on lab1 until the author confirms rating time.
   - [x] **[author]** Rating time: the author rates on 10 December (said 9 Dec, 16:00). The sheet goes to the workstation before then.
-  - [ ] Scorer with tests; aggregates only until both sheets are in.
+  - [x] Scorer with tests (`minorsafe.analysis.matched_audit`, IMPROVEMENTS 164); checked end to end on lab1 with a fake sheet. Command in the spec, §7 step 3.
+  - [x] Sheet on the workstation (16:15): `profanity_research_acl/results/acl2027/matched_audit/sheet/review/` with `STEPS_WINDOWS.txt` (IMPROVEMENTS 162); the key stays on lab1.
+  - [ ] **[author, 10 Dec]** Rate `rater_1.csv`; send `rater_2.csv` to Julio. Returned sheets go in `returns/`, then Claude snapshots and scores them.
   - [ ] Appendix paragraph and table.
 
 ## 3. The paper update [needs author: three framing decisions]
