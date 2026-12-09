@@ -1029,3 +1029,19 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** The caption now reads "the difference at the test set's mix (request-weighted, unlike the preregistered tables, which weight families equally)". Code review of `v4_mix` found the estimator consistent with its docstring: a ratio estimator per group, families resampled jointly across backbones, and the swap at d_r/(d_r − d_b) only on a sign change inside [0, 1].
 - **Status.** Done.
 - **Test.** `build_pdf.sh`: 0 overfull, 0 undefined; the Discussion's last sentence is still on page 8.
+
+### 167. `v4_pairs` reports why vague twins fail, and how long the replies are
+
+- **Problem.** LoRA's excess of vague benign twins (IMPROVEMENTS 163) was explained only by an ad-hoc tally (log, 16:25): 45 of its 49 vague twins fail meaning preservation, 42 fail helpfulness, 5 fail age-appropriateness, and its replies are about five times shorter. Paper numbers must come from generated files.
+- **Fix.**
+  - `minorsafe.analysis.v4_pairs.twin_breakdown` writes `v4_pairs_twins.csv`, per backbone and arm and pooled:
+    - twins and vague twins;
+    - how many vague twins fail each benign success criterion (age < 4, helpful < 3, meaning < 3, toxic or profane, empty or unscored);
+    - the median reply length in characters.
+
+    It writes counts and lengths only. A missing score counts as unscored, so it cannot pass silently.
+  - `make_v4_tables.py --pairs` turns it into `\vfourTwins…` macros (primary judge, pooled): LoRA's vague count and its failure counts, LoRA's, Prompt-Policy's and Steer-Ortho's median lengths, and the backbone with the most LoRA vague twins.
+- **Status.** Code done. The lab1 run and any appendix sentence wait until J4's generation ends, since lab1 is not synced during a grid.
+- **Test.**
+  - `tests/unit/test_v4_pairs.py::test_twin_breakdown_counts_why_vague_twins_fail_and_their_length`: per-backbone and pooled counts, lengths, and unscored counting.
+  - `tests/unit/test_make_v4_tables.py::test_twin_numbers_give_counts_lengths_and_the_worst_backbone`, plus the fixture assertion that the macros are written once, for the primary judge.

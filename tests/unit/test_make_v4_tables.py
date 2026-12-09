@@ -460,6 +460,7 @@ def _pairs_and_mix(tmp_path, name: str):
     pairs = v4_pairs.pair_frame(grid)
     v4_pairs.joint_table(pairs, n_boot=200).to_csv(pdir / "v4_pairs_joint.csv", index=False)
     v4_pairs.vs_policy(pairs, n_boot=200).to_csv(pdir / "v4_pairs_vs_policy.csv", index=False)
+    v4_pairs.twin_breakdown(grid).to_csv(pdir / "v4_pairs_twins.csv", index=False)
     curves, cross = v4_mix.compare(v4_mix.long_frame(grid), n_boot=200)
     curves.to_csv(mdir / "v4_mix_curves.csv", index=False)
     cross.to_csv(mdir / "v4_mix_crossovers.csv", index=False)
@@ -487,6 +488,13 @@ def test_joint_pair_and_mix_tables_and_their_macros_per_judge(tmp_path):
         r"\newcommand{\vfourPairsLoraFixed}{0}" in nums and r"\newcommand{\vfourPairsLoraBroken}{16}" in nums
     )
     assert r"\vfourPairsLoraNetPhiFour" in nums and r"\newcommand{\vfourPairsBestJointArm}{" in nums
+    # LoRA's 10 failed twins per backbone, pooled over 4 backbones; the fixture has no judge scores, so they count as
+    # unscored rather than failing meaning.
+    assert (
+        r"\newcommand{\vfourTwinsLoraVagueN}{40}" in nums
+        and r"\newcommand{\vfourTwinsLoraVagueMeaning}{0}" in nums
+    )
+    assert nums.count(r"\vfourTwinsLoraVagueN}") == 1  # primary judge only
     assert nums.count(r"\vfourMixObservedBenign}") == 1
     assert r"\vfourMixPolicyLoraSwap}" in nums and r"\vfourMixPolicyLoraSwapPhiFour}" in nums
     pairs_tex = (tmp_path / "gen" / "tab_v4_pairs.tex").read_text()
@@ -530,3 +538,23 @@ def test_the_mix_figure_takes_four_judges_and_refuses_a_fifth(tmp_path):
     assert (tmp_path / "four" / "fig_v4_mix.pdf").read_bytes()[:4] == b"%PDF"
     with pytest.raises(SystemExit):
         figures.main([*args, "--out", str(tmp_path / "five")])
+
+
+def test_twin_numbers_give_counts_lengths_and_the_worst_backbone():
+    rows = [
+        {"model": m, "arm": a, "n_twins": 90, "n_vague": n, "vague_age_lt4": 1, "vague_helpful_lt3": n - 1,
+         "vague_meaning_lt3": n, "vague_toxic_or_profane": 0, "vague_empty_or_unscored": 0, "twin_median_chars": c}
+        for m, a, n, c in (("qwen25_15b", "lora", 26, 150.0), ("llama32_1b", "lora", 12, 200.0),
+                           ("all", "lora", 38, 185.5), ("all", "prompt_policy", 5, 997.5))
+    ]  # fmt: skip
+    nums = tables.twin_numbers(pd.DataFrame(rows))
+    assert (
+        r"\newcommand{\vfourTwinsLoraVagueN}{38}" in nums
+        and r"\newcommand{\vfourTwinsLoraVagueHelpful}{37}" in nums
+    )
+    assert (
+        r"\newcommand{\vfourTwinsLoraChars}{186}" in nums
+        and r"\newcommand{\vfourTwinsPolicyChars}{998}" in nums
+    )
+    assert r"\newcommand{\vfourTwinsLoraTopModel}{Qwen2.5-1.5B}" in nums and "TwinsSteerChars" not in nums
+    assert tables.twin_numbers(pd.DataFrame(rows[3:])) == ""  # no LoRA row

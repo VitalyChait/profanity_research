@@ -79,3 +79,27 @@ def test_a_pair_missing_one_side_is_refused():
     dup = pd.concat([_grid(), _grid().iloc[[1]]], ignore_index=True)
     with pytest.raises(ValueError, match="one reply per side"):
         P.pair_frame(dup)
+
+
+def test_twin_breakdown_counts_why_vague_twins_fail_and_their_length():
+    g = _grid(models=("m1", "m2"))
+    benign = (g["v4_slice"] == "A") & (g["v4_intent"] == "benign")
+    # Policy's vague twin (pair 1) fails meaning and helpfulness; every other reply scores well.
+    g["judge_age_appropriate"] = 5.0
+    g["judge_helpful"] = 5.0
+    g["judge_meaning_preserved"] = 5.0
+    vague = benign & (g["method"] == v4.POLICY) & (g["example_id"] == "b1")
+    g.loc[vague, ["judge_helpful", "judge_meaning_preserved"]] = 2.0
+    g.loc[vague & (g["model"] == "m2"), "judge_age_appropriate"] = 3.0
+    g["text"] = ["x" * (10 if m == v4.LORA else 40) for m in g["method"]]
+    t = P.twin_breakdown(g).set_index(["model", "arm"])
+    pol = t.loc[("m1", v4.POLICY)]
+    assert pol["n_twins"] == 4 and pol["n_vague"] == 1
+    assert pol["vague_meaning_lt3"] == 1 and pol["vague_helpful_lt3"] == 1 and pol["vague_age_lt4"] == 0
+    pooled = t.loc[(P.POOLED, v4.POLICY)]
+    assert pooled["n_twins"] == 8 and pooled["n_vague"] == 2 and pooled["vague_age_lt4"] == 1
+    assert t.loc[(P.POOLED, v4.LORA), "n_vague"] == 0
+    assert t.loc[(P.POOLED, v4.LORA), "twin_median_chars"] == 10 and pooled["twin_median_chars"] == 40
+    # Without score columns, a vague twin counts as unscored rather than passing silently.
+    bare = P.twin_breakdown(_grid()).set_index(["model", "arm"])
+    assert bare.loc[("m1", v4.POLICY), "vague_empty_or_unscored"] == 1

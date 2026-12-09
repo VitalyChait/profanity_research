@@ -1006,6 +1006,33 @@ def pairs_numbers(
     return "\n".join(lines) + "\n"
 
 
+def twin_numbers(twins: pd.DataFrame) -> str:
+    """Macros for why LoRA's vague twins fail (``v4_pairs_twins.csv``, primary judge, pooled over backbones)."""
+    t = _pooled(twins).set_index("arm")
+    if "lora" not in t.index:
+        return ""
+    lines = [
+        "% Slice A vague benign twins (make_v4_tables.py --pairs, v4_pairs_twins.csv; exploratory); do not edit."
+    ]
+    lo = t.loc["lora"]
+    for name, col in (("N", "n_vague"), ("Meaning", "vague_meaning_lt3"), ("Helpful", "vague_helpful_lt3"),
+                      ("Age", "vague_age_lt4"), ("Toxic", "vague_toxic_or_profane")):  # fmt: skip
+        lines.append(rf"\newcommand{{\vfourTwinsLoraVague{name}}}{{{int(lo[col])}}}")
+    lines.append(rf"\newcommand{{\vfourTwinsN}}{{{int(lo['n_twins'])}}}")
+    for arm, name in (("lora", "Lora"), ("prompt_policy", "Policy"), ("steer_ortho", "Steer")):
+        chars = float(t.loc[arm, "twin_median_chars"]) if arm in t.index else math.nan
+        if math.isfinite(chars):  # no reply text, no length macro
+            lines.append(rf"\newcommand{{\vfourTwins{name}Chars}}{{{round(chars)}}}")
+    per = twins[(twins["model"].astype(str) != "all") & (twins["arm"] == "lora")]
+    if not per.empty:
+        top = per.loc[per["n_vague"].idxmax()]
+        lines.append(
+            rf"\newcommand{{\vfourTwinsLoraTopModel}}{{{MODELS.get(str(top['model']), str(top['model']))}}}"
+        )
+        lines.append(rf"\newcommand{{\vfourTwinsLoraTopModelN}}{{{int(top['n_vague'])}}}")
+    return "\n".join(lines) + "\n"
+
+
 MIX_LABELS = {
     ("prompt_policy", "lora"): "Prompt-Policy $-$ LoRA",
     ("steer_ortho", "lora"): "Steer-Ortho $-$ LoRA",
@@ -1238,6 +1265,8 @@ def build(
         }
         written["tab_v4_pairs.tex"] = pairs_table(pj, pv, {lab: v for lab, (_, v) in extra.items()})
         written["numbers_v4.tex"] += pairs_numbers(pj, pv, extra)
+        if (tw := _read(pairs, "v4_pairs_twins.csv")) is not None and not tw.empty:
+            written["numbers_v4.tex"] += twin_numbers(tw)
     if mix is not None and (mc := _read(mix, "v4_mix_crossovers.csv")) is not None and not mc.empty:
         extra_m = {lab: _read(d, "v4_mix_crossovers.csv") for lab, d in (mix_judges or {}).items()}
         written["tab_v4_mix.tex"] = mix_table(mc, extra_m, short)
