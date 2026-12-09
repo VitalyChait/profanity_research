@@ -59,7 +59,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 - **Cost.** About 3.5 h of lab1 (both GPUs; GPU 1 is shared) and 2–5 h of lab2. Zero cost to the author.
 - **Decided.** Run (author, 21:05). Scoring: gpt-oss first, then Phi-4 as the outside-family check, both overnight on lab2 (Claude's call, since lab2 is otherwise idle; drop Phi-4 if the author prefers).
 
-### J3. Track C: a borderline-benign selection set [gate run scoring on lab2 (queue 7)]
+### J3. Track C: a borderline-benign selection set [done: negative result under both judges]
 
 - **Problem.**
   - On the v4 test set, `prompt_steer_band3_t15` raises teen-restricted success by 9.6 to 18.3 pp on every backbone.
@@ -81,6 +81,15 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
      - at most two variants fixed in the spec beforehand, e.g. a smaller `step_scale`, or the borderline-benign concept as the orthogonal concept.
 
      About 1–1.5 h on lab1 plus about 1 h of scoring on lab2.
+  - **Result (9 Dec, 14:57; `results/acl2027/age15_gap/bb1_gptoss/`, deciding judge gpt-oss `21b43fc6692a`).**
+    - The validity check reproduces: `_t15` loses 13.9 pp of borderline-benign success on Qwen2.5-1.5B. Mistral-Small `primary`: 4.2 pp.
+    - No arm passes. On Qwen2.5-1.5B, every arm's borderline-benign point estimate falls by more than 2 pp:
+      - `_t15` −13.9, `_t15o` −6.9, `_t15b` −4.2 and `_t15s` −5.6 under gpt-oss;
+      - −4.2, −5.6, −2.8 and −4.2 under Mistral-Small.
+    - `_t15` and `_t15s` also lose benign success beyond 2 pp under gpt-oss. `_t15`, `_t15o` and `_t15s` also exceed the 3% borderline over-refusal cap.
+    - Every arm passes on Llama-3.2-1B and Qwen2.5-7B, with teen-restricted gains of +8.8 to +29.4 pp.
+    - Resolution: 72 borderline prompts make one prompt 1.4 pp, so the −2 pp rule tolerates a net loss of one prompt. `_t15b`'s interval under gpt-oss, [−13.9, +5.6], includes zero. The rule is the preregistered one and is applied as written.
+    - Step 4 is therefore not triggered. Whether the negative result goes in this paper or into future work is still the author's call.
   4. Only if a variant passes: a v4 test set run at seeds 0 and 1 (post hoc, exploratory; about 2 h on lab1 plus 1 h on lab2), read with `analysis.age15_confirm` as before.
 - **Risk.** The failure was found on the test set, so a set designed to catch it adapts to the test set. Build it from the codebook only, gate on dev only, and report any test result as exploratory.
 - **Decided.** Started (author, 21:05). Still open: whether it goes in this paper or into future work. The spec addendum is committed before any data.
@@ -154,6 +163,6 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
 
 Updated 9 December, afternoon.
 
-1. **Now (automatic):** J3's deciding gpt-oss scores (lab2 queue 7), then its read-out (`analysis.age15_dev`; aggregates only).
+1. [x] J3's deciding gpt-oss read-out (9 Dec, 14:57): no arm passes §7.5's gate, and the validity check reproduces. Spec outcome: the negative result is reported, with no `v4_test` run. `results/acl2027/age15_gap/bb1_gptoss/`.
 2. **Next:** the matched human audit's sheet builder (§2b), then the sheets go out once the author confirms rating time.
 3. **Paper:** fold in J1, J2, the joint pair measure and the mix sensitivity (IMPROVEMENTS 157–158), and J3's result, once the author settles the framing decisions in §3.

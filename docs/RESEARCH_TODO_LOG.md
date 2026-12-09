@@ -697,3 +697,12 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - Sheet built on lab1 from `method_comparison_v4test_v1_dual` under `21b43fc6692a`, excluding every prompt in the Phase 2, Phase 2 supplement and Phase 3 keys.
   - 120 items, 120 unique IDs, no empty reply. The only "lora" substrings in a rater file are inside ordinary words, and no other arm, backbone or label name appears. Composition stays in `private/matched_meta.json`.
   - Waiting for the author: confirm rating time (about 1.5–2 h each for the author and Julio). Then copy `review/` to the workstation and send it out.
+- **J3 POST (14:56–14:58).**
+  - Queue 7 ended rc=0 at 14:56; 20 of 20 shards scored. Scores were restored to lab1 and checksum-verified.
+  - `analysis.age15_dev` → `results/acl2027/age15_gap/bb1_gptoss/`.
+  - Deciding judge gpt-oss: no arm passes §7.5. Every arm fails Qwen2.5-1.5B's borderline-benign criterion: `_t15` −13.9, `_t15o` −6.9, `_t15b` −4.2, `_t15s` −5.6 pp. Some arms also fail the benign and over-refusal criteria.
+  - Every arm passes the other two gate backbones.
+  - The validity check reproduces (−13.9 pp).
+  - The secondary judge, Mistral-Small, gives the same verdict.
+  - Outcome per spec: a negative result with no `v4_test` run. The borderline prompts give the gate a 1.4 pp resolution, which is noted in TODO J3.
+  - Open for the author: this paper or future work.

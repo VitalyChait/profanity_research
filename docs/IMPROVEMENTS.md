@@ -810,6 +810,7 @@ Each entry records the problem, the fix, its status and the test that verified i
   - the report carries the §7.5 heading.
 
   Full `pytest -q -m "not gpu"`: 850 passed.
+- **On real data (9 Dec, 14:57).** The read-out on `method_comparison_v4age15bb_bb1_dual` under gpt-oss names §7.5 and its three backbones, and reports "Validity … −13.9 pp … reproduced" and "Passing arms: none; chosen: none (negative result)". This matches the Mistral-Small read (TODO J3, Result).
 
 ### 154. The Discussion's judge-family numbers now come from a generated file
 

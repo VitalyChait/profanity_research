@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 9 December 2026, 14:47 EST)
+## Current status (updated 9 December 2026, 14:58 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -14,7 +14,12 @@ Keep this block current. The dated entries below it record each session, newest 
 - *Request mix* (IMPROVEMENTS 158): Prompt-Policy overtakes LoRA above 55% benign under gpt-oss and above 30% under Phi-4, so at the test set's 47% the judges disagree; Steer-Ortho overtakes LoRA only above 64–67%.
 - *Paper* (IMPROVEMENTS 159–160): both read-outs are in Appendix C as exploratory (Tables 21–22, Figure 1). 17 pages; the main text still ends on page 8.
 - *Matched human audit* moved up to TODO §2b with a fixed spec (`docs/MATCHED_HUMAN_AUDIT_SPEC.md`). Its sheet builder is committed (IMPROVEMENTS 161), and the 120-item blind sheet is built on lab1 (`results/acl2027/matched_audit/sheet/`). Sending it out waits for the author to confirm rating time.
-- *Running:* J3's gpt-oss scoring (lab2 queue 7, from 14:07).
+- *J3 (done 14:57):*
+  - Under the deciding judge gpt-oss, no Track C arm passes spec §7.5's gate, so the outcome is a negative result with no test-set run.
+  - Every arm fails Qwen2.5-1.5B's borderline-benign criterion (a drop of at most 2 pp): −4.2 to −13.9 pp. Mistral-Small agrees (−2.8 to −5.6 pp).
+  - The validity check reproduces the test-set failure (−13.9 pp).
+  - Whether it enters the paper is the author's call.
+  - lab1 and lab2 are idle.
 
 **9 December, 04:25–04:50 (same mandate):**
 - *J3 read-out fixed before the deciding scores* (IMPROVEMENTS 152–153). The runner does not write `age15_kind`, so `analysis.age15_dev` had read the 72 borderline-benign prompts as benign twins and applied the §5 gate. Borderline rows are now found by `source`. A borderline root without them is refused, and spec §7.5's validity check and choice are computed.
