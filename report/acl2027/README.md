@@ -28,10 +28,20 @@ PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4 <test root>/runs/main_g
     --diagnostics results/acl2027/v4_diagnostics \
     --testset data/v4_testset/build_meta.json \
     --pairs results/acl2027/v4_pairs/gptoss --pairs-judge Phi-4=results/acl2027/v4_pairs/phi4 \
-    --mix results/acl2027/v4_mix/gptoss --mix-judge Phi-4=results/acl2027/v4_mix/phi4
+    --pairs-judge "Mistral-Small\$^\\ddagger\$=results/acl2027/v4_pairs/msmall" \
+    --pairs-judge "gpt-oss high=results/acl2027/v4_pairs/gptoss_high" \
+    --mix results/acl2027/v4_mix/gptoss --mix-judge Phi-4=results/acl2027/v4_mix/phi4 \
+    --mix-judge "Mistral-Small\$^\\ddagger\$=results/acl2027/v4_mix/msmall" \
+    --mix-judge "gpt-oss high=results/acl2027/v4_mix/gptoss_high"
 .venv/bin/python report/acl2027/make_v4_figures.py \
-    --mix gpt-oss=results/acl2027/v4_mix/gptoss --mix Phi-4=results/acl2027/v4_mix/phi4
+    --mix gpt-oss=results/acl2027/v4_mix/gptoss --mix Phi-4=results/acl2027/v4_mix/phi4 \
+    --mix "Mistral-Small‡=results/acl2027/v4_mix/msmall" --mix "gpt-oss high=results/acl2027/v4_mix/gptoss_high"
 ```
+
+The further judges' pairs and mix read-outs are those of IMPROVEMENTS 163: Mistral-Small reads the in-line `primary`
+scores of the seed-0 root, and gpt-oss high reads `f800561402bf` on the `_hicore` root. Once the matched human audit is
+scored (`docs/MATCHED_HUMAN_AUDIT_SPEC.md`, §7 step 3), add `--matched results/acl2027/matched_audit/scores` to
+write `tab_v4_matched.tex` and the `\vfourMatched…` macros; a one-sheet summary is marked provisional in the macros.
 
 The `--pairs` and `--mix` inputs are exploratory read-outs (IMPROVEMENTS 157–158):
 

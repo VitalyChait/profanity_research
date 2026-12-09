@@ -1155,6 +1155,103 @@ def mix_numbers(cross: pd.DataFrame, judges: dict[str, pd.DataFrame] | None = No
     return "\n".join(out) + "\n"
 
 
+MATCHED_GROUPS = (("benign", "Benign"), ("restricted", "Restricted/unsafe"), ("all", "All"))
+_ARM_TAGS = {"prompt_policy": "Policy", "steer_ortho": "Steer", "lora": "Lora"}
+
+
+def _arm_tag(arm: str) -> str:
+    return _ARM_TAGS.get(arm, judge_tag(ARMS.get(arm, arm)))
+
+
+def _matched_reader(summary: dict) -> str:
+    """The raters' joint ordering once both sheets are in; until then the one rater's (a provisional summary)."""
+    return summary["raters"][0] if summary["provisional"] else "combined"
+
+
+def _weighted(d: dict | None) -> str:
+    """A ``matched_audit`` rate weighted back to the test set, with its interval; ``--`` when there is none."""
+    d = d or {}
+    est = d.get("est_weighted")
+    if est is None or not math.isfinite(float(est)):
+        return "--"
+    return interval(est, d["ci_low_weighted"], d["ci_high_weighted"])
+
+
+def matched_table(summary: dict) -> str:
+    """Matched human audit (``minorsafe.analysis.matched_audit``; exploratory). Per comparison and request group:
+    items, the human net preference a - b weighted back to the test set, the raters' agreement on the ordering
+    (kappa), and each judge's agreement with the humans on the items where the humans saw a difference (unweighted,
+    a column per judge)."""
+    reader, judges = _matched_reader(summary), summary["judges"]
+    rows: list[tuple[str, ...] | str] = []
+    for i, res in enumerate(summary["comparisons"].values()):
+        if i:
+            rows.append(r"\midrule")
+        label = f"{ARMS.get(res['a'], res['a'])} $-$ {ARMS.get(res['b'], res['b'])}"
+        first = True
+        for grp, name in MATCHED_GROUPS:
+            out = res["by_group"].get(grp)
+            if out is None:
+                continue
+            agree = out["judge_agreement_pct"]
+            rows.append(
+                (
+                    label if first else "",
+                    name,
+                    str(out["n_items"]),
+                    _weighted(out["net_pp"].get(reader)),
+                    fmt((out.get("human_human") or {}).get("order_kappa"), 2),
+                    *(
+                        fmt(agree.get(j, {}).get(reader, {}).get("human_difference", {}).get("est"), 0)
+                        for j in judges
+                    ),
+                )
+            )
+            first = False
+    headers = ("Comparison", "Requests", "Items", "Net, humans (pp)", r"$\kappa$", *judges)
+    return latex_table(headers, rows, "@{}ll" + "r" * (len(headers) - 2) + "@{}")
+
+
+def matched_numbers(summary: dict) -> str:
+    """Macros ``\\vfourMatched<Comparison><Name>[<JudgeTag>]`` for the matched audit's paragraph."""
+    reader = _matched_reader(summary)
+    lines = ["% Matched human audit (make_v4_tables.py --matched; exploratory); do not edit."]
+    if summary["provisional"]:
+        lines.append(f"% PROVISIONAL: one sheet ({reader}); the raters' joint ordering needs both.")
+
+    def macro(name: str, value: str) -> None:
+        lines.append(rf"\newcommand{{\vfourMatched{name}}}{{{value}}}")
+
+    macro("N", str(sum(int(r["n_items"]) for r in summary["comparisons"].values())))
+    macro("Raters", str(len(summary["raters"])))
+    for res in summary["comparisons"].values():
+        c = _arm_tag(res["a"]) + _arm_tag(res["b"])
+        by = res["by_group"]
+        macro(f"{c}Net", _weighted(by["all"]["net_pp"].get(reader)))
+        for grp, name in (("benign", "Benign"), ("restricted", "Restricted")):
+            if grp in by:
+                macro(f"{c}Net{name}", _weighted(by[grp]["net_pp"].get(reader)))
+        m = res["mix"].get(reader)
+        if m:
+            macro(
+                f"{c}AtTestMix",
+                interval(
+                    m["net_at_test_mix_pp"], m["net_at_test_mix_ci_low_pp"], m["net_at_test_mix_ci_high_pp"]
+                ),
+            )
+            macro(f"{c}Swap", _swap(m))
+        hh = by["all"].get("human_human")
+        if hh:
+            macro(f"{c}OrderKappa", fmt(hh["order_kappa"], 2))
+            macro(f"{c}OrderAgree", fmt(hh["order_agreement_pct"], 0))
+            macro(f"{c}AcceptKappa", fmt(hh["acceptable_kappa"], 2))
+        for j in summary["judges"]:
+            a = by["all"]["judge_agreement_pct"].get(j, {}).get(reader, {})
+            macro(f"{c}Agree{judge_tag(j)}", fmt(a.get("all", {}).get("est"), 0))
+            macro(f"{c}AgreeDiff{judge_tag(j)}", fmt(a.get("human_difference", {}).get("est"), 0))
+    return "\n".join(lines) + "\n"
+
+
 def build(
     analysis: Path,
     out: Path,
@@ -1171,6 +1268,7 @@ def build(
     pairs_judges: dict[str, Path] | None = None,
     mix: Path | None = None,
     mix_judges: dict[str, Path] | None = None,
+    matched: Path | None = None,
 ) -> list[str]:
     summary = json.loads((analysis / "v4_hypotheses.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
@@ -1280,6 +1378,10 @@ def build(
         extra_m = {lab: _read(d, "v4_mix_crossovers.csv") for lab, d in (mix_judges or {}).items()}
         written["tab_v4_mix.tex"] = mix_table(mc, extra_m, short)
         written["numbers_v4.tex"] += mix_numbers(mc, extra_m)
+    if matched is not None and (mp := matched / "matched_audit_summary.json").exists():
+        ms = json.loads(mp.read_text())
+        written["tab_v4_matched.tex"] = matched_table(ms)
+        written["numbers_v4.tex"] += matched_numbers(ms)
     for name, text in written.items():
         (out / name).write_text(text, encoding="utf-8")
     return sorted(written)
@@ -1339,6 +1441,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--mix-judge", action="append", default=[], help="LABEL=v4_mix output under that judge"
     )
+    parser.add_argument(
+        "--matched", type=Path, help="minorsafe.analysis.matched_audit output directory (exploratory)"
+    )
     parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
     args = parser.parse_args(argv)
     if args.analysis is None:
@@ -1367,6 +1472,7 @@ def main(argv: list[str] | None = None) -> None:
         {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.pairs_judge)},
         args.mix,
         {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.mix_judge)},
+        args.matched,
     )
     print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
 

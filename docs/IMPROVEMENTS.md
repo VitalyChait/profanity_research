@@ -1084,3 +1084,16 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Test.** `tests/unit/test_matched_audit.py`:
   - `test_the_test_mix_net_holds_the_benign_share_when_the_joint_reading_drops_items`: the raters disagree on half the restricted items, so the "all" row reads −20 while the test-mix net stays at −50, with a collapsed interval;
   - the single-sheet swap test checks the collapsed interval too.
+
+### 171. The matched audit's appendix table and macros are generated
+
+- **Problem.** The matched human audit (spec §7 step 4) needs an appendix table and paragraph numbers once the sheets are scored, and paper numbers must come from generated files. `make_v4_tables.py` had no input for the scorer's summary. Separately, the README's regeneration command still listed two judges for the pairs and mix read-outs and the figure, though the committed files show four (IMPROVEMENTS 163).
+- **Fix.**
+  - `make_v4_tables.py --matched DIR` reads `matched_audit_summary.json`. It writes `tab_v4_matched.tex` with one block per comparison and rows for benign, restricted/unsafe and all. The columns are: items; the human net preference a − b weighted back to the test set, with its interval; the raters' ordering κ; and each judge's agreement with the humans on the items where they saw a difference.
+  - It adds `\vfourMatched…` macros to `numbers_v4.tex`: item and rater counts, the net overall and per group, the net at the test mix with its interval (IMPROVEMENTS 170), the swap point, the raters' κs and agreement, and each judge's agreement.
+  - The numbers use the raters' joint ordering. With one sheet back they use that rater's, and the macro file says PROVISIONAL, so a single rater is never presented as the pair.
+  - The README now gives the four-judge `--pairs-judge`/`--mix-judge` and figure flags that produced the committed files, plus `--matched`. The spec's step 4 points to it.
+- **Status.** Done; it runs when the sheets are scored (10 December or later).
+- **Test.** `tests/unit/test_make_v4_tables.py`, both on a summary from the real scorer, round-tripped through JSON:
+  - `test_matched_audit_table_and_macros_use_the_raters_joint_ordering`: header, rows, net and κ cells, macros, and the `build` wiring;
+  - `test_a_one_sheet_matched_summary_is_marked_provisional_and_never_joint`.

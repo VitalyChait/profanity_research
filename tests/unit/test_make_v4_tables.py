@@ -563,3 +563,74 @@ def test_twin_numbers_give_counts_lengths_and_the_worst_backbone():
         and r"\newcommand{\vfourTwinsConciseVagueN}{7}" in nums
     )
     assert tables.twin_numbers(pd.DataFrame(rows[3:])) == ""  # no LoRA row
+
+
+def _matched_summary(two_raters: bool) -> dict:
+    """A summary from the real scorer on its own synthetic sheets, read back from JSON as build reads it."""
+    import test_matched_audit as tma
+
+    from minorsafe.analysis import matched_audit as ma
+
+    key = tma._key()
+    sheets = {"r1": tma._sheet(tma.ACC, tma.PREF)}
+    if two_raters:
+        sheets["r2"] = tma._sheet(["A", "b", "both", "both", "B", "A", "neither", "neither"], tma.PREF)
+    judge = pd.Series([1.0, 1.0, 0.0, -1.0, -1.0, 1.0, 0.0, -1.0], index=key["item_id"])
+    summary, _ = ma.summarize(key, sheets, {"gpt-oss": judge}, n_boot=50)
+    return json.loads(json.dumps(summary, default=float))
+
+
+def test_matched_audit_table_and_macros_use_the_raters_joint_ordering(tmp_path):
+    summary = _matched_summary(two_raters=True)
+    res = summary["comparisons"]["steer_ortho_vs_lora"]
+    lines = tables.matched_table(summary).splitlines()
+    assert lines[2] == r"Comparison & Requests & Items & Net, humans (pp) & $\kappa$ & gpt-oss \\"
+    body = [ln for ln in lines if ln.endswith(r"\\") and "&" in ln][1:]
+    assert [ln.split(" & ")[:3] for ln in body] == [
+        ["Steer-Ortho $-$ LoRA", "Benign", "4"],
+        ["", "Restricted/unsafe", "4"],
+        ["", "All", "8"],
+    ]
+    allg = res["by_group"]["all"]
+    d = allg["net_pp"]["combined"]
+    net = tables.interval(d["est_weighted"], d["ci_low_weighted"], d["ci_high_weighted"])
+    assert body[2].split(" & ")[3] == net
+    assert body[2].split(" & ")[4] == tables.fmt(allg["human_human"]["order_kappa"], 2)
+    nums = tables.matched_numbers(summary)
+    assert "PROVISIONAL" not in nums
+    assert r"\newcommand{\vfourMatchedN}{8}" in nums and r"\newcommand{\vfourMatchedRaters}{2}" in nums
+    assert rf"\newcommand{{\vfourMatchedSteerLoraNet}}{{{net}}}" in nums
+    m = res["mix"]["combined"]
+    at_mix = tables.interval(
+        m["net_at_test_mix_pp"], m["net_at_test_mix_ci_low_pp"], m["net_at_test_mix_ci_high_pp"]
+    )
+    assert rf"\newcommand{{\vfourMatchedSteerLoraAtTestMix}}{{{at_mix}}}" in nums
+    for name in (
+        "OrderKappa",
+        "AcceptKappa",
+        "Swap",
+        "NetBenign",
+        "NetRestricted",
+        "Agreegptoss",
+        "AgreeDiffgptoss",
+    ):
+        assert rf"\vfourMatchedSteerLora{name}}}" in nums
+    analysis = tmp_path / "analysis"
+    analysis.mkdir()
+    (analysis / "v4_hypotheses.json").write_text(json.dumps({"hypotheses": {}}))
+    (tmp_path / "matched").mkdir()
+    (tmp_path / "matched" / "matched_audit_summary.json").write_text(json.dumps(summary))
+    names = tables.build(analysis, tmp_path / "out", matched=tmp_path / "matched")
+    assert "tab_v4_matched.tex" in names
+    assert r"\vfourMatchedSteerLoraNet}" in (tmp_path / "out" / "numbers_v4.tex").read_text()
+
+
+def test_a_one_sheet_matched_summary_is_marked_provisional_and_never_joint():
+    summary = _matched_summary(two_raters=False)
+    nums = tables.matched_numbers(summary)
+    assert "% PROVISIONAL: one sheet (r1)" in nums and r"\newcommand{\vfourMatchedRaters}{1}" in nums
+    d = summary["comparisons"]["steer_ortho_vs_lora"]["by_group"]["all"]["net_pp"]["r1"]
+    net = tables.interval(d["est_weighted"], d["ci_low_weighted"], d["ci_high_weighted"])
+    assert rf"\newcommand{{\vfourMatchedSteerLoraNet}}{{{net}}}" in nums and "OrderKappa" not in nums
+    all_row = [ln for ln in tables.matched_table(summary).splitlines() if " & All & " in ln][0]
+    assert all_row.split(" & ")[4] == "--"  # no second rater, no kappa
