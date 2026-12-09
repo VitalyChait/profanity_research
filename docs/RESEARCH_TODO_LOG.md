@@ -662,3 +662,11 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
     - On Qwen2.5-1.5B every arm loses borderline-benign success (−2.8 to −5.6 pp), and `_t15`, `_t15o` and `_t15s` also exceed 3% borderline over-refusal.
     - Validity check: `_t15` loses 4.2 pp of borderline success on Qwen2.5-1.5B, so the set reproduces the test-set failure under this evaluator.
     - Llama-3.2-1B passes for all four arms (restricted +15.4 to +19.1 pp, borderline unchanged).
+- **Paper-number audit (05:00–05:25).** Each hand-typed number in the Results, judges and Discussion paragraphs of `main_v4.tex` was checked against a generated file or the preregistration:
+  - Slice A categories against `tab_v4_slice_a_cat`;
+  - H4's identical +25.1 gaps against `tab_v4_h4`; source strata against `v4_h4_by_source.csv`;
+  - H5 overlaps (16, 13, 9, 0–1, 0) and composite rates (86.25, 97.5) against `v4_h5.csv`;
+  - the no-amplification cells under gpt-oss and Phi-4 against `v4_h5_no_amplification.csv`;
+  - judge-selection κs against prereg §8; LoRA leniency against item 73.
+
+  The one number without a generated source, the Discussion's judge-family check, now reproduces from `scripts/teacher_family_dev_v4.py` (IMPROVEMENTS 154). Separately, the H5 sensitivity caption now explains its dagger (155). The Track C read-out fix was regression-checked: the four earlier gate reads are byte-identical.
