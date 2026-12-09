@@ -689,3 +689,17 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `v4_seeds._pass_count` uses the same per-condition flags.
 - **Status.** Fixed.
 - **Test.** `tests/unit/test_analysis_v4.py::test_a_missing_cost_record_does_not_hide_a_backbones_margin` gives H1a PARTIAL, H1b PARTIAL and H1c SUPPORTED. The old code gave SUPPORTED for all three. Full `pytest -q -m "not gpu"`: 841 passed.
+
+### 147. Each arm's judge parse failures are counted and can be reported (review finding 17, preregistration §7)
+
+- **Problem.** Preregistration §7 says each arm's judge parse-failure rate is reported. `analysis.v4` neither computed it nor wrote it, and the paper did not report it. The 9 December review (finding 17) asked for the counts "even where the counts are all zero".
+- **Measured.** On lab1, every reply parsed: 0 of 17,100 scored replies unparsed under gpt-oss and under Phi-4 on the seed-0 root, and 0 of 17,100 under gpt-oss on seed 1. `judge_parse_ok` reflects real parsing after the two retries, not a default.
+- **Fix.**
+  - `analysis.v4.parse_failures` counts unparsed replies per (backbone, arm); a missing flag counts as unparsed, and a missing column gives NaN.
+  - `write_report` writes `v4_parse_failures.csv` and adds `unparsed_replies` and `scored_replies` to `v4_hypotheses.json`.
+  - `make_v4_tables.parse_numbers` turns each judge's file into `\vfourUnparsedReplies`, `\vfourScoredReplies`, `\vfourUnparsedArmMax`, `\vfourUnparsedAllJudges` and `\vfourParseJudges`.
+- **Status.** Code done. Regenerating the tables and adding the paper sentence are tracked in the next entry.
+- **Test.**
+  - `tests/unit/test_analysis_v4.py::test_each_arms_parse_failures_are_counted_and_written`: one unparsed reply and one missing flag count as 2, and the file and summary are written.
+  - `tests/unit/test_make_v4_tables.py::test_parse_failure_macros_come_from_each_judges_counts`.
+  - Full `pytest -q -m "not gpu"`: 843 passed.

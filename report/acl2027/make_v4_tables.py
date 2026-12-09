@@ -870,6 +870,26 @@ def diagnostics_numbers(diag_dir: Path) -> str:
     return "\n".join(lines) + ("\n" if len(lines) > 1 else "")
 
 
+def parse_numbers(analyses: dict[str, Path]) -> str:
+    """Judge parse failures (preregistration §7) from each analysis's ``v4_parse_failures.csv``: the primary judge's
+    unparsed and scored replies, the largest per-arm count, and the total over every judge given."""
+    lines: list[str] = []
+    frames = {label: _read(path, "v4_parse_failures.csv") for label, path in analyses.items()}
+    frames = {
+        k: v for k, v in frames.items() if v is not None and not v.empty and v["n_unparsed"].notna().all()
+    }
+    if not frames:
+        return ""
+    primary = next(iter(frames.values()))
+    lines.append(rf"\newcommand{{\vfourUnparsedReplies}}{{{int(primary['n_unparsed'].sum())}}}")
+    lines.append(rf"\newcommand{{\vfourScoredReplies}}{{{int(primary['n_replies'].sum())}}}")
+    lines.append(rf"\newcommand{{\vfourUnparsedArmMax}}{{{int(primary['n_unparsed'].max())}}}")
+    total = int(sum(f["n_unparsed"].sum() for f in frames.values()))
+    lines.append(rf"\newcommand{{\vfourUnparsedAllJudges}}{{{total}}}")
+    lines.append(rf"\newcommand{{\vfourParseJudges}}{{{len(frames)}}}")
+    return "\n".join(lines) + "\n"
+
+
 def build(
     analysis: Path,
     out: Path,
@@ -951,6 +971,7 @@ def build(
         table, macros = audit_table(json.loads(phase3.read_text()), audit_primary)
         written["tab_v4_audit.tex"] = table
         written["numbers_v4.tex"] += macros
+    written["numbers_v4.tex"] += parse_numbers({primary_label: analysis} | dict(judges or {}))
     written["prompts_v4.tex"] = prompts_appendix(load_prompts_yaml())
     if testset is not None and testset.exists():
         written["numbers_v4.tex"] += testset_numbers(json.loads(testset.read_text()))

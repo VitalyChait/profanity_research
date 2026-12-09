@@ -617,3 +617,32 @@ def test_a_missing_cost_record_does_not_hide_a_backbones_margin():
     # unevaluated backbone now caps H1a at PARTIAL instead of reading SUPPORTED on m1 alone.
     legacy = table.drop(columns=list(v4.H1_EVALUABLE.values()))
     assert v4.h1_parts(legacy)["H1a"] == "PARTIAL"
+
+
+def test_each_arms_parse_failures_are_counted_and_written(tmp_path, monkeypatch):
+    """Preregistration §7 promises each arm's judge parse-failure rate, even when every count is zero."""
+    from types import SimpleNamespace
+
+    import minorsafe.analysis.comparison as comparison
+    import minorsafe.runner.shards as shards
+
+    grid = _grid({})
+    cell = [i for i, hit in enumerate((grid["model"] == "m1") & (grid["method"] == v4.LORA)) if hit]
+    flags: list[object] = [True] * len(grid)
+    flags[cell[0]], flags[cell[1]] = False, None  # one unparsed reply, one missing flag
+    grid = grid.assign(judge_parse_ok=pd.Series(flags, index=grid.index, dtype=object))
+    table = v4.parse_failures(grid).set_index(["model", "arm"])
+    assert table.loc[("m1", v4.LORA), "n_unparsed"] == 2 and table["n_unparsed"].sum() == 2
+    assert table.loc[("m2", v4.LORA), "unparsed_pct"] == 0
+    assert v4.parse_failures(grid.drop(columns="judge_parse_ok"))["n_unparsed"].isna().all()
+
+    monkeypatch.setattr(
+        shards,
+        "load_shards",
+        lambda runs_dir, scores: ([SimpleNamespace(evaluator_digest="d", run_id="r", df=grid)], []),
+    )
+    monkeypatch.setattr(shards, "concat_frames", lambda adm: adm[0].df)
+    monkeypatch.setattr(comparison, "setup_records", lambda adm: _setup())
+    summary = v4.write_report(tmp_path / "runs", tmp_path / "out", scores="d")
+    assert summary["unparsed_replies"] == 2 and summary["scored_replies"] == len(grid)
+    assert len(pd.read_csv(tmp_path / "out" / "v4_parse_failures.csv")) == len(table)

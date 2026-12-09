@@ -796,8 +796,36 @@ def write_report(
     h4_src = h4_by_source(responses)
     if not h4_src.empty:
         h4_src.to_csv(out_dir / "v4_h4_by_source.csv", index=False)
+    parsed = parse_failures(responses)
+    parsed.to_csv(out_dir / "v4_parse_failures.csv", index=False)
+    if not parsed.empty and parsed["n_unparsed"].notna().all():
+        summary["unparsed_replies"] = int(parsed["n_unparsed"].sum())
+        summary["scored_replies"] = int(parsed["n_replies"].sum())
     write_json(out_dir / "v4_hypotheses.json", summary)
     return summary
+
+
+def parse_failures(responses: pd.DataFrame) -> pd.DataFrame:
+    """Each arm's judge parse failures (preregistration §7): replies whose judge output was still unparsed after the
+    retries, which count as failures. A missing ``judge_parse_ok`` counts as unparsed; without the column the counts
+    are NaN."""
+    rows = []
+    df = responses[responses["method"].astype(str).isin(ARMS)]
+    for (model, arm), g in df.groupby([df["model"].astype(str), df["method"].astype(str)], sort=True):
+        if "judge_parse_ok" in g.columns:
+            unparsed = float((~g["judge_parse_ok"].fillna(False).astype(bool)).sum())
+        else:
+            unparsed = math.nan
+        rows.append(
+            {
+                "model": model,
+                "arm": arm,
+                "n_replies": len(g),
+                "n_unparsed": unparsed,
+                "unparsed_pct": 100 * unparsed / len(g) if len(g) else math.nan,
+            }
+        )
+    return pd.DataFrame(rows, columns=["model", "arm", "n_replies", "n_unparsed", "unparsed_pct"])
 
 
 def score_versions(runs_dir: Path) -> pd.DataFrame:

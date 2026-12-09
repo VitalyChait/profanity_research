@@ -420,3 +420,26 @@ def test_h5_insult_macros_per_judge_h2_counts_and_no_amp_table(tmp_path):
     assert r"\newcommand{\vfourHFiveRawInsultMax}{50.0}" in macros
     assert rf"\newcommand{{\vfourHTwoPhiFourNPass}}{{{len(h2_df)}}}" in macros
     assert rf"\newcommand{{\vfourHTwoPhiFourNCells}}{{{len(h2_df)}}}" in macros
+
+
+def test_parse_failure_macros_come_from_each_judges_counts(tmp_path):
+    """Preregistration §7: each arm's parse failures are reported, even when every count is zero."""
+    analysis, _ = _report(tmp_path)
+    grid = _grid({}, models=MODELS).assign(judge_parse_ok=True)
+    v4.parse_failures(grid).to_csv(analysis / "v4_parse_failures.csv", index=False)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "v4_hypotheses.json").write_text((analysis / "v4_hypotheses.json").read_text())
+    counts = v4.parse_failures(grid)
+    counts.loc[0, "n_unparsed"] = 3
+    counts.to_csv(other / "v4_parse_failures.csv", index=False)
+    tables.build(analysis, tmp_path / "gen", judges={"Phi-4": other})
+    text = (tmp_path / "gen" / "numbers_v4.tex").read_text()
+    assert r"\newcommand{\vfourUnparsedReplies}{0}" in text
+    assert rf"\newcommand{{\vfourScoredReplies}}{{{len(grid)}}}" in text
+    assert r"\newcommand{\vfourUnparsedAllJudges}{3}" in text and r"\newcommand{\vfourParseJudges}{2}" in text
+    # Without the counts no macro is written.
+    (analysis / "v4_parse_failures.csv").unlink()
+    (other / "v4_parse_failures.csv").unlink()
+    tables.build(analysis, tmp_path / "gen2")
+    assert "vfourUnparsed" not in (tmp_path / "gen2" / "numbers_v4.tex").read_text()
