@@ -579,3 +579,28 @@ Each entry records the problem, the fix, its status and the test that verified i
   - per-subset agreement through `score_phase2`.
 
   Full `pytest -q -m "not gpu"`: 824 passed.
+
+### 139. A seed-replication analysis for the v4 grid (J2), with seed and roster checks
+
+- **Problem.** J2's plan (`docs/TODO.md` §2, step 3) promises three things: per-hypothesis verdicts under seed 1 alone, seed 1 − seed 0 differences with family intervals, and a pooled estimate. Nothing in the repository produced them for the v4 hypotheses. `comparison-seeds` covers the v3 StTP − LoRA comparison only. Comparing two `analysis.v4` outputs by hand gives no interval for the difference, and it would not catch two roots with the same seed or different rosters. The 9 December review (finding 15) notes that `validate_completeness` checks neither.
+- **Effect on reported results.** None. The seed-0 confirmatory verdicts are unchanged; the new outputs are exploratory.
+- **Fix.** New `minorsafe.analysis.v4_seeds` (`python -m minorsafe.analysis.v4_seeds --runs R0 --runs R1 --scores <digest> --out D`):
+  - It loads each root with `load_shards`, refuses rejected shards or an incomplete grid, and refuses roots scored by different evaluators.
+  - `check_replicates` requires one seed per root, no seed shared between roots, and the same (model, arm, example) keys as the first root.
+  - Each root is analysed alone with `analysis.v4.evaluate` (plus `h5_no_amplification`), and so is the pooled frame. A family's mean in the pooled frame averages its replies over seeds, and its setup costs are averaged per backbone and arm.
+  - For every cell, `seed_difference` estimates the later seed minus the first on the same families:
+    - paired cells (H1a, H2, H3, H5) use a family bootstrap of the per-family contrast's change;
+    - H4's marked and plain groups are resampled separately, as `analysis.v4` does.
+  - Paired cells also get `sampling_share`: half the variance of the per-family seed differences, over the mean per-seed across-family variance.
+  - Outputs: `v4_seed_verdicts.csv` (verdict and pass count per seed and pooled, `seed_robust`), `v4_seed_cells.csv` and `v4_seed_replication.{json,md}`.
+- **Status.** Done. On lab1 it reproduces both seeds' `analysis.v4` verdicts and pass counts under gpt-oss (`results/acl2027/v4_seed_replication/gptoss/`).
+- **Test.** `tests/unit/test_v4_seeds.py`, 9 tests:
+  - identical seeds are robust, with zero differences;
+  - a seed shift is measured on the same families, flips H1a, and pools to the mean;
+  - the H4 seed difference is the change in the marked − plain gap;
+  - roots that share a seed, mix seeds or differ in keys are refused;
+  - pooled setup costs;
+  - the written files, and refusal of mixed evaluators;
+  - the sampling share is 0 for repeated contrasts and equals the variance ratio otherwise.
+
+  Full `pytest -q -m "not gpu"`: 833 passed.
