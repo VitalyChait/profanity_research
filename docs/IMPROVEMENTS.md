@@ -524,7 +524,7 @@ Each entry records the problem, the fix, its status and the test that verified i
 
   That makes 5 of 64 cells, all Prompt-QG-FB. ASSET shows +49.3 [+16.0, +82.6] pp on every backbone (one shared guard), and XSTest +80.0 [+40.0, +100.0] pp on Qwen2.5-7B. These are small, unmatched groups with nominal intervals.
 - **Fix.** `h4_by_source` maps `source` through `base_source` before grouping.
-- **Status.** Fixed in code. The lab1 report directories and the paper sentence are regenerated after the next lab1 sync.
+- **Status.** Done. On 8 December at 21:39, the four lab1 report directories (`results/acl2027/v4_analysis{,_gptoss,_phi4,_mistral_small}`) were regenerated with lab1's code at `4f22d5c`. In each, only `v4_h4_by_source.csv` changed; every other output is byte-identical, and the old tables are kept in `results/acl2027/_regen_h4_2139/`. Phi-4 also gives 5 of 64 (XSTest +63.3 [+10.0, +100.0] pp), Mistral-Small 4 of 64 (ASSET only). The paper's H3–H5 sentence is corrected.
 - **Test.** `tests/unit/test_analysis_v4.py::test_h4_by_source_groups_obfuscated_variants_with_their_upstream_corpus` (fails on the old code). Full `pytest -q -m "not gpu"`.
 
 ### 135. The dev parameter search trains on the canonical calib split
