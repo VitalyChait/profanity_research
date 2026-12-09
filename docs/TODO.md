@@ -93,7 +93,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - 10: an up-front sentence on the equal-family estimand, and one on the reply-weighted check (run 9 Dec, IMPROVEMENTS 145: no H1a or H2 cell changes);
   - 19: the encoder's end-to-end benign fallback (46.7%) beside H2;
   - 12: the teacher-family contrast as relative scoring.
-- [ ] Open: 14 (Track C gates; Track C stays out of the paper); 17's v4 release manifest and fresh-checkout round trip (parse counts done, IMPROVEMENTS 148); 18 (tuned-LoRA forward-only setup tokens: confirmed, deferred until a tuned-arm cost comparison). The `prereg.py` stamp precedence is fixed (IMPROVEMENTS 144).
+- [ ] Open (14 recorded as deviations in the Track C spec §8): 17's v4 release manifest and fresh-checkout round trip (parse counts done, IMPROVEMENTS 148); 18 (tuned-LoRA forward-only setup tokens: confirmed, deferred until a tuned-arm cost comparison). The `prereg.py` stamp precedence is fixed (IMPROVEMENTS 144).
 
 ## 3. The paper update [needs author: three framing decisions]
 

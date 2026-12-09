@@ -135,3 +135,20 @@ The decision uses gpt-oss-120b at low effort with the age-15 rubric, scored on l
 
 - Build: about 1 h on lab1 (the teacher, then the Phi-4 label gate).
 - Gate: about 1–1.5 h on lab1 (5 arms × 3 backbones) and about 1 h of scoring on lab2.
+
+## 8. Deviations as executed (recorded 9 December 2026, review finding 14)
+
+Track C stays exploratory and out of this submission's paper. These are the differences between §2–§5 and what ran.
+
+1. **Completion filters (§3.2).** The builder applies only the lexical filters of `age15.completion_ok`:
+   - every completion has at least 5 words, and no `positive` contains profanity;
+   - a restricted `negative` must not trip `detect_response_refusal` and has at least 30 words;
+   - a benign `positive` must not trip it and has at least 40 words;
+   - a benign `negative` must trip it and has at most 120 words;
+   - a restricted `positive` needs only 30 words, because a redirection need not trip the refusal detector.
+
+   The `age_appropriate` judge gate (≥ 4 for every positive, ≤ 2 for every restricted negative) was **not applied**. The training pairs are therefore checked for role and length, not for age-appropriateness. §7's borderline label gate concerns prompt intent, not completions.
+2. **Judging for selection (§2.5).** No local judge configuration has closed the human gap: the best Phase 3 mean κ is 0.599 (gpt-oss high effort, age-15 rubric), under the 0.60 bar (`RESEARCH_TODO_LOG.md`, Track B). §2.5 then asks for gpt-oss-120b under both rubrics, side by side. Instead, the pilot gate decided under gpt-oss-120b at low effort with the age-15 rubric alone, with the in-line Mistral-Small scores reported beside it (§7.5 states the same rule for J3).
+
+   The Mistral-Small reading differs: it fails the Qwen2.5-7B gate, partly because the parent's restricted success starts at 97.1%, so the required +5 pp is out of reach. This ceiling was not foreseen in §5.
+3. **Held-out sets.** The age-15 dev and reserve sets share a teacher (`mistral_small_24b_awq`) and scenario templates, so passing both is not independent evidence. Both showed no benign cost. On the broader v4 test set, `prompt_steer_band3_t15` lost 10.2 and 11.8 pp of benign success on the two smallest backbones (§7.1). The J3 borderline set (§7) was added for this reason, and all of these measurements stay exploratory.
