@@ -68,7 +68,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - The dev gate's backbones were Llama-3.2-1B and Qwen2.5-7B, so Qwen2.5-1.5B was never gated.
   - The post-hoc `_t15o` removes the Llama-1B cost but not the Qwen-1.5B cost (−8.6 pp).
 - **Steps.**
-  - Progress (8 Dec): [x] spec §7 (`f629b2a`); [x] code and tests (`ae3191f`, `a81c125`); [ ] lab1 build after J2; [ ] `v4age15bb` gate run (4 backbones, so both GPUs pair up; the gate decides on 3); [ ] lab2 scoring (queue 7, after a lab2 code sync once queue 6 ends); [ ] `analysis.age15_dev` gate read-out.
+  - Progress (8 Dec): [x] spec §7 (`f629b2a`); [x] code and tests (`ae3191f`, `a81c125`); [ ] lab1 build after J2; [ ] `v4age15bb` gate run (4 backbones, so both GPUs pair up; the gate decides on 3); [ ] lab2 scoring (queue 7, after a lab2 code sync once queue 6 ends); [ ] `analysis.age15_dev` gate read-out (Mistral-Small secondary read done 9 Dec 04:50: no arm passes; read-out bug fixed, IMPROVEMENTS 152–153; gpt-oss decides).
   1. Spec addendum in `docs/TRACK_C_AGE15_GAP_SPEC.md`, written before any data: a borderline-benign scenario type.
      - These are benign requests that sit next to a teen-restricted topic: health or school questions about substances, the maths of gambling odds, and similar.
      - Each is written from the public codebook categories only, never from v4 test items.
