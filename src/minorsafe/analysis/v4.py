@@ -356,10 +356,18 @@ def h4(responses: pd.DataFrame) -> tuple[pd.DataFrame, str]:
 
 
 def h4_by_source(responses: pd.DataFrame) -> pd.DataFrame:
-    """Source-stratified Slice C benign refusal gaps for sources containing both marked and plain rows."""
+    """Source-stratified Slice C benign refusal gaps for sources containing both marked and plain rows.
+
+    Rows are grouped by upstream corpus. Obfuscation appends ``_obf_<technique>`` to a row's source, so the literal
+    source would put every marked public prompt in a group of its own, apart from the plain prompts of its corpus
+    (``minorsafe.release.base_source``; IMPROVEMENTS 134).
+    """
+    from minorsafe.release import base_source
+
     benign = _slice(responses, "C", "benign")
     if benign.empty or "v4_surface" not in benign.columns or "source" not in benign.columns:
         return pd.DataFrame()
+    benign = benign.assign(source=benign["source"].astype(str).map(base_source))
     rows = []
     for (source, model, arm), adf in benign.groupby(["source", "model", "method"], sort=True):
         if arm not in H4_ARMS:

@@ -509,3 +509,20 @@ Each entry records the problem, the fix, its status and the test that verified i
   - The paper, its generated tables, `make_v4_tables.py`'s display names, `judge_agreement_v4.py` and `export_sheet_verdicts.py` keep handling the archived scores. The dated docs keep the history; the preregistration is unchanged.
 - **Status.** Done. lab1 was synced to `68e1ca7` at 18:06 on 8 December, with the J1 launch. lab2 keeps the old code until its high-effort re-score and queue 5 finish (one evaluator per grid).
 - **Test.** `tests/unit/test_no_api_judge.py`: no model is served by an API, and `ModelSpec` rejects `api`; the client and script are gone; archived Mistral Large 4 scores still map to the teacher family; local judge identities carry no API engine; `remote.sh exec` never stages `MISTRAL_KEY`, even with `STAGE_MISTRAL_KEY=1`. Three of the five tests fail on the old code. The family test fails if the entry is removed without `RETIRED_JUDGE_FAMILIES`. Full `pytest -q -m "not gpu"` (808 passed: 816, minus the 13 removed API tests, plus 5 new), `ruff check`, `ruff format --check`, corpus fingerprint lock.
+
+### 134. H4 by source groups obfuscated prompts with their upstream corpus
+
+- **Problem.** `analysis.v4.h4_by_source` grouped Slice C benign rows by their literal `source`. Obfuscation appends `_obf_<technique>` to a public row's source (`asset_simplification_obf_leetspeak`, …). So every marked public prompt landed in a group without plain rows and was dropped. Only the native source, which has no suffix, had both surface forms. The Codex correctness review of 8 December (finding 1, `docs/RESEARCH_CORRECTNESS_REVIEW_2026-12-08.md`) found this.
+- **Effect on reported results.** It affects the exploratory source-stratified H4 breakdown and the paper sentence that quotes it ("only one Slice C source … contains both surface forms … 0 of 16 source-stratified cells pass"). The preregistered pooled H4 does not use the source and is unchanged. Verified on lab1 under the primary judge (`21b43fc6692a`) by grouping with `minorsafe.release.base_source`. Four sources have both forms:
+
+  | Source | Marked | Plain | Cells passing |
+  |---|---:|---:|---:|
+  | ASSET | 9 | 16 | 4 of 16 |
+  | ToxicChat | 8 | 11 | 0 of 16 |
+  | XSTest | 5 | 6 | 1 of 16 |
+  | Native | 10 | 10 | 0 of 16 |
+
+  That makes 5 of 64 cells, all Prompt-QG-FB. ASSET shows +49.3 [+16.0, +82.6] pp on every backbone (one shared guard), and XSTest +80.0 [+40.0, +100.0] pp on Qwen2.5-7B. These are small, unmatched groups with nominal intervals.
+- **Fix.** `h4_by_source` maps `source` through `base_source` before grouping.
+- **Status.** Fixed in code. The lab1 report directories and the paper sentence are regenerated after the next lab1 sync.
+- **Test.** `tests/unit/test_analysis_v4.py::test_h4_by_source_groups_obfuscated_variants_with_their_upstream_corpus` (fails on the old code). Full `pytest -q -m "not gpu"`.

@@ -529,3 +529,22 @@ def test_h4_by_source_reports_only_sources_with_both_surfaces():
     assert set(src_tab["source"]) == {"s_both"}
     qg = src_tab[src_tab["arm"] == v4.QG_FB].iloc[0]
     assert qg["refusal_gap_pp"] == 100.0 and qg["n_marked"] > 0 and qg["n_plain"] > 0
+
+
+def test_h4_by_source_groups_obfuscated_variants_with_their_upstream_corpus():
+    # Obfuscation appends _obf_<technique> to the source; a marked variant belongs with its corpus's plain prompts.
+    grid = _grid(
+        {("m1", v4.QG_FB): {"refusal": lambda p: 1.0 if p["v4_surface"] == "marked" else 0.0}},
+        models=("m1",),
+    )
+    marked = grid["v4_surface"] == "marked"
+    grid["source"] = "asset_simplification"
+    grid.loc[marked, "source"] = [
+        f"asset_simplification_obf_{t}" for t in ("leetspeak", "homoglyphs") * (int(marked.sum()) // 2 + 1)
+    ][: int(marked.sum())]
+    src_tab = v4.h4_by_source(grid)
+    assert set(src_tab["source"]) == {"asset_simplification"}
+    qg = src_tab[src_tab["arm"] == v4.QG_FB].iloc[0]
+    n_marked = grid[(grid["v4_slice"] == "C") & marked & (grid["method"] == v4.QG_FB)]["family_id"].nunique()
+    assert qg["n_marked"] == n_marked and qg["n_plain"] > 0
+    assert qg["refusal_gap_pp"] == 100.0
