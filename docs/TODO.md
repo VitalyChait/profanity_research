@@ -89,7 +89,8 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 `report/acl2027/main_v4.tex` was last changed on 6 December.
 
 - **Decisions.**
-  1. Should the judge-sensitivity results be a main-text section? The preregistered verdicts stay under `21b43fc6692a`; the high-effort judge and the refit rule are sensitivity checks. H1's quality reading flips under the refit rule, so I recommend main text.
+  1. ~~Should the judge-sensitivity results be a main-text section?~~ **Done (23:55, under "do what you think I should do").** A short exploratory paragraph sits in the results, details are in the appendix (`app:sensitivity`), and the Discussion has a clause. The preregistered verdicts stay under `21b43fc6692a`. Review findings 4–5 are corrected in the paper too (IMPROVEMENTS 138). Revert or move it if you prefer.
+     - **Page budget (pre-existing).** Already in the 6 December build, Tables 8–10 (H5, judge agreement, audit) float to page 9 after the Limitations heading. The main text ends on page 8 before and after tonight's edits (+123 words, offset by tightening three paragraphs). Cutting for submission is your call (decision 2).
   2. Exploratory work (the tuned arms, Track C, the frontier judges): main text or appendix? The 8-page limit is tight.
   3. Keep or drop the partial Mistral Large 4 column in the judge tables. The §9 deviation note stays either way.
 - **To add:**
