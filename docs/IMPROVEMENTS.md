@@ -1118,3 +1118,17 @@ Each entry records the problem, the fix, its status and the test that verified i
   - a workbook gets the save-as fix;
   - snapshots are mode 600, a re-run copies nothing and keeps first sightings, and a revision adds a snapshot;
   - the command prints no sheet text.
+
+### 173. A zero difference is not a swap in the request-mix read-out
+
+- **Problem.** `v4_mix._crossover` counted a swap whenever `sign(d_benign) != sign(d_restricted)`. `sign(0)` differs from both +1 and −1, so a group difference of exactly zero produced a "swap" at w = 1 (benign tied) or w = −0 (restricted tied). There the arms only tie at the end of the mix, and the order never changes.
+  - Group differences are multiples of 1/n, so exact zeros are common in bootstrap draws.
+  - In the local outputs, 18–28 of 45 rows per judge have a quantile of exactly 0 or 1 (one is −0.0), including 3–4 pooled rows per judge. These inflate the share of draws that cross and pin a quantile to the boundary.
+  - `matched_audit` imports the same function. With about 30 items per group and ties scored 0, a zero net is likely there too.
+- **Effect on reported results.**
+  - In Table 22, two swap cells carry the artefact: gpt-oss high's Prompt-Generic − Prompt-Policy ("47 [0, 100]") and Phi-4's Prompt-Concise − Prompt-Policy ("81 [35, 100]").
+  - Point swaps are unchanged, since no pooled point difference is exactly zero. The rows quoted in the text and their macros (Prompt-Policy − LoRA and Steer-Ortho − LoRA, all four judges) and Figure 1 have no edge quantile, so they should be unchanged.
+  - The mix outputs are rerun on lab1 when it is reachable again, then Table 22 is regenerated and the diff recorded here.
+- **Fix.** A swap requires strictly opposite signs, `sign(d_benign) * sign(d_restricted) < 0`, which also puts w* strictly inside (0, 1).
+- **Status.** Code fixed. Regeneration waits for lab1 (VPN down since 18:00).
+- **Test.** `tests/unit/test_v4_mix.py::test_a_zero_difference_is_a_tie_at_the_edge_not_a_swap`: zero on either side, both zero, NaN and same sign give no swap, and −0.1/+0.3 gives 0.75. The old expression returns 1.0 and −0.0 for the two zero cases.

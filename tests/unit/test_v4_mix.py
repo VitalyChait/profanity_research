@@ -86,3 +86,14 @@ def test_arms_that_answered_different_items_are_refused():
     t = t[~((t["arm"] == v4.LORA) & (t["item"] == "b0"))]
     with pytest.raises(ValueError, match="different items"):
         M.compare(t, [(v4.POLICY, v4.LORA)], n_boot=10)
+
+
+def test_a_zero_difference_is_a_tie_at_the_edge_not_a_swap():
+    import numpy as np
+
+    db = np.array([0.0, 0.2, -0.1, 0.0, np.nan, -0.3])
+    dr = np.array([0.1, 0.0, 0.3, 0.0, 0.2, -0.1])
+    w = M._crossover(db, dr)
+    # Only the third pair changes sign: D(w) = -0.1 w + 0.3 (1 - w) is zero at w = 0.75.
+    assert np.isnan(w[[0, 1, 3, 4, 5]]).all() and w[2] == pytest.approx(0.75)
+    assert M.crossover_from_rates(0.8, 0.5, 0.8, 0.4) is None  # benign tied: b never overtakes a

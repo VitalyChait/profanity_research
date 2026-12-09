@@ -93,9 +93,12 @@ def _unit_sums(p: pd.DataFrame, units: list[str]) -> np.ndarray:
 
 
 def _crossover(db: np.ndarray, dr: np.ndarray) -> np.ndarray:
+    """``w*`` where ``D(w)`` changes sign, else NaN. The signs must be strictly opposite: a zero difference means the
+    arms tie at that end of the mix (w = 0 or 1) without changing order, which is no swap. Strictly opposite signs
+    put ``w*`` strictly inside (0, 1)."""
     with np.errstate(divide="ignore", invalid="ignore"):
         w = dr / (dr - db)
-    return np.where((np.sign(db) != np.sign(dr)) & (db != dr) & (w >= 0) & (w <= 1), w, np.nan)
+    return np.where(np.sign(db) * np.sign(dr) < 0, w, np.nan)
 
 
 def compare(
