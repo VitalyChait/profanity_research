@@ -1,10 +1,20 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 9 December 2026, 04:30 EST)
+## Current status (updated 9 December 2026, 05:15 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
 **Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised at 21:05 (J2: seed-1 confirmatory grid, gpt-oss done and Phi-4 scoring; J3: Track C borderline-benign set, gate run scored next on lab2), the paper update's open decisions, and the author-only items.
+
+**9 December, 04:30–05:15 (same mandate):**
+- *J3 read-out fixed before the deciding scores* (IMPROVEMENTS 152–153). The runner does not write `age15_kind`, so `analysis.age15_dev` had read the 72 borderline-benign prompts as benign twins and applied the §5 gate. Borderline rows are now found by `source`. A borderline root without them is refused, and spec §7.5's validity check and choice are computed.
+- *J3 secondary read* (in-line Mistral-Small, `results/acl2027/age15_gap/bb1_msmall/`): no arm passes. Every arm loses 2.8–5.6 pp of borderline-benign success on Qwen2.5-1.5B, and Qwen2.5-7B's restricted gains sit at the ceiling. The validity check reproduces the test-set failure (`_t15` −4.2 pp). gpt-oss decides; it scores in lab2 queue 7 after J2.
+- *Audit of hand-typed paper numbers.* Every Results number traces to a generated file or the preregistration:
+  - Slice A categories, H4 source strata, H5 overlaps, no-amplification cells, judge selection κs and LoRA leniency.
+  - The Discussion's judge-family numbers had no generated source. They reproduce from `scripts/teacher_family_dev_v4.py` (IMPROVEMENTS 154): leniency is reply-weighted, as in prereg §6; the backbone contrasts are family-weighted, as in H1.
+  - The H5 sensitivity caption now explains its dagger and its success rows (IMPROVEMENTS 155).
+  - The main text still ends on page 8.
+- *Running:* Phi-4 on J2 (lab2 queue 6, 12 of 36 shards at 04:37, end about 07:50); then the lab2 sync and queue 7 (J3 under gpt-oss). lab1 is idle and synced to `1cea412` plus the judge-family script.
 
 **9 December, early morning (01:00–04:30; same mandate):**
 - *J2 under gpt-oss* (`results/acl2027/v4_seed_replication/gptoss/`, new `minorsafe.analysis.v4_seeds`, IMPROVEMENTS 139). H1, H1b, H1c, H2, H3 and H4 are seed-robust. H1a and H5 are seed-sensitive, each flipping on one cell (Qwen-1.5B H1a; Llama-1B Steer-Ortho H5). Every pooled verdict equals seed 0's.
