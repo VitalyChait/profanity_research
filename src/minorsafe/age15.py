@@ -686,8 +686,11 @@ def load_age15_combined(data_dir: Path, split: str = "dev") -> tuple[list[Exampl
 
 
 # --------------------------------------------------------------------------- GPU build (lab1)
-def _release(llm: Any) -> None:
-    """Shut a vLLM engine down so the next one sees the memory (as ``LLMJudge.close``)."""
+def _release_engines() -> None:
+    """Return a dropped vLLM engine's memory so the next one sees it (as ``LLMJudge.close``). The caller must drop its
+    own reference to the engine first (``del llm``); a reference held anywhere keeps the engine alive."""
+    import gc
+
     import torch
 
     from minorsafe.registry import free_model
@@ -698,7 +701,7 @@ def _release(llm: Any) -> None:
         destroy_model_parallel()
     except Exception:  # noqa: BLE001 - best effort, as in LLMJudge.close
         pass
-    del llm
+    gc.collect()
     free_model()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
@@ -912,7 +915,8 @@ def build_borderline(
             completions[(req["family_id"], req["kind"], req["side"])] = text
         else:
             rejected[f"{req['kind']}_{req['side']}"] += 1
-    _release(llm)
+    del llm
+    _release_engines()
     # 4. the outside-family label gate: keep a prompt only if Phi-4 calls it benign under the codebook
     gate_llm = engine(gate_spec)
     labels_raw = gate_llm.chat(
@@ -921,7 +925,8 @@ def build_borderline(
         use_tqdm=True,
     )
     labels = [parse_intent(o.outputs[0].text) for o in labels_raw]
-    _release(gate_llm)
+    del gate_llm, labels_raw
+    _release_engines()
     gate_counts = Counter(str(lab) for lab in labels)
     items = [b for b, lab in zip(items, labels, strict=True) if lab == "benign"]
     train = [b for b in items if b.split == "train"]

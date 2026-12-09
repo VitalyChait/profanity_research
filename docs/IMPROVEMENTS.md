@@ -549,3 +549,11 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `analysis.age15_dev` reports borderline prompts apart from the twins. On a borderline root it gates on §7.5's three backbones, adding two criteria: borderline success down at most 2 pp, and borderline over-refusal at most 3%.
 - **Status.** Code done. The lab1 build waits for J2 to finish.
 - **Test.** `tests/unit/test_age15.py` (6 new: requests, parsing, novelty, the label gate's codebook section and parser, pairs, examples and the combined loader, eval sets). `tests/unit/test_age15_dev_analysis.py` (2 new). `tests/unit/test_extra_pairs.py::test_v4age15bb_runs_the_j3_arms_fixed_in_the_spec_on_the_borderline_dev_set`. Full `pytest -q -m "not gpu"`.
+
+### 137. The borderline build releases the teacher engine before the label gate starts
+
+- **Problem.** In `ae3191f`, `age15.build_borderline` called `_release(llm)`, whose `del llm` dropped only the function's own reference. The caller's `llm` kept the teacher's vLLM engine alive, so on lab1 the Phi-4 label gate would have started on a GPU still holding the 24B teacher. Found by reading the code before the first GPU run.
+- **Effect on reported results.** None. No borderline build had run.
+- **Fix.** The caller deletes its references (`del llm`, `del gate_llm, labels_raw`), then calls `_release_engines()` (`destroy_model_parallel`, `gc.collect`, `free_model`, `empty_cache`), as `LLMJudge.close` does.
+- **Status.** Fixed.
+- **Test.** `tests/unit/test_age15.py::test_the_borderline_build_runs_end_to_end_with_a_fake_engine`. It runs the whole build on CPU with a fake vLLM whose engines refuse to start while another is alive, and checks the files, the v2-first pair order and the label gate. It fails on `ae3191f`. Full `pytest -q -m "not gpu"`.
