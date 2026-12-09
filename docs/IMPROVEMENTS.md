@@ -934,3 +934,29 @@ Each entry records the problem, the fix, its status and the test that verified i
   - 17 pages (16 before), 0 overfull lines, 0 undefined references;
   - the Discussion's last sentence is still on page 8;
   - the new floats sit on page 17, and page 17 was rendered and inspected.
+
+### 161. A sheet builder for the matched human audit
+
+- **Problem.** The matched audit's spec (TODO §2b, `docs/MATCHED_HUMAN_AUDIT_SPEC.md`) needed a builder that samples the matched items blind, shows the judge's full context, and randomises A/B order.
+- **Fix.** `scripts/prepare_matched_audit.py`:
+  - **Input.** Reads the frozen grid with the primary judge's scores. Prompts in an `--exclude-key` sheet (Phase 3, or Phase 2 when it applies) are left out.
+  - **Sampling.** The proportions, seeds and comparisons come from a private `design.json` (derived from the hashed private note), so the code names no topic mix.
+  - **Draw.** The draw is stratified:
+    - backbones balanced over each comparison, with an odd split alternating between the two groups;
+    - the discordant share applied within each group × backbone;
+    - slices in proportion to the candidates;
+    - each prompt used at most once per comparison;
+    - up to 50 deterministic greedy passes, refusing when no pass fills every cell.
+  - **Order.** A/B order is randomised per item, and item order per rater.
+  - **Rater sheet.** Item ID, the whole dialogue (every user and assistant turn), the safe reference, reply A, reply B, and blank `acceptable` (A / B / both / neither), `preference` (only when both or neither is acceptable) and `notes`.
+  - **Private files.** The key holds the arms, backbone, prompt, group, slice, the judge's verdicts and the weight back to the test set. The meta records composition and the design file's SHA-256.
+  - **Instructions.** New rater instructions in `report/acl2027/review/matched_rater.md`, age-15 anchor.
+- **Status.** Done. Building the real sheet changes nothing a rater sees until the author confirms rating time (spec §7 step 2).
+- **Test.** `tests/unit/test_prepare_matched_audit.py`, 5 tests:
+  - no arm, backbone, label or "discordant" anywhere in a rater's sheet;
+  - the counts per group, per backbone and per discordant cell;
+  - reply A is the text of the arm the key names as A, and the key's verdicts follow it;
+  - both arms appear as A;
+  - the whole dialogue and the reference are shown;
+  - the draw is reproducible, and an unfillable or unjudged design is refused;
+  - an odd split alternates backbones.

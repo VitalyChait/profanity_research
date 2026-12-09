@@ -70,10 +70,10 @@ Every result is exploratory and is labelled so in the paper. It never changes a 
 
 ## 7. Steps
 
-1. Sheet builder (`scripts/prepare_matched_audit.py`) with tests:
-   - sampling as in §2;
-   - presentation as in §3;
-   - a private key with the A/B assignment and the sampling weights.
+1. Sheet builder (`scripts/prepare_matched_audit.py`, `tests/unit/test_prepare_matched_audit.py`; done 9 December):
+   - sampling as in §2. The builder reads the note's parameters from `private/design.json`, so the code itself names no proportion, and records that file's SHA-256 in the sheet's private meta;
+   - presentation as in §3: rater instructions `report/acl2027/review/matched_rater.md`, codebook `teen_codebook.md`;
+   - a private key with the A/B assignment, the judge's verdicts and the sampling weights.
 2. The author confirms rating time, then the sheets go out.
 3. Scorer with tests, reading the returned sheets as in §6; it reports aggregates only until both sheets are in.
 4. Paper: an appendix paragraph and table, and a main-text sentence if the author wants one.
