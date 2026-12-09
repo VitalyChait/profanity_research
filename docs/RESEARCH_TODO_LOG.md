@@ -691,3 +691,9 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   4. *Runner-to-analysis test* (IMPROVEMENTS 156): it fails on the pre-fix analysis.
 
   The paper's appendix reports 1 and 2 as exploratory (Tables 21–22, Figure 1; IMPROVEMENTS 159–160). Every number is a generated macro, and the main text still ends on page 8.
+- **Matched audit sheet (14:36–14:44).**
+  - `scripts/prepare_matched_audit.py` is committed with 5 tests (cb491a4, IMPROVEMENTS 161).
+  - The private `design.json` was written from the hashed note and staged on lab1. It is gitignored and mode 600.
+  - Sheet built on lab1 from `method_comparison_v4test_v1_dual` under `21b43fc6692a`, excluding every prompt in the Phase 2, Phase 2 supplement and Phase 3 keys.
+  - 120 items, 120 unique IDs, no empty reply. The only "lora" substrings in a rater file are inside ordinary words, and no other arm, backbone or label name appears. Composition stays in `private/matched_meta.json`.
+  - Waiting for the author: confirm rating time (about 1.5–2 h each for the author and Julio). Then copy `review/` to the workstation and send it out.

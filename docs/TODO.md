@@ -94,7 +94,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - 19: whether to move the encoder's 46.7% benign fallback (now in the Guards paragraph and Appendix C, IMPROVEMENTS 150) beside H2.
 - [ ] Open (14 recorded as deviations in the Track C spec §8): 17's redistribution decision for the author (release path, round trip and manifest done, IMPROVEMENTS 149; parse counts, 148); 18 (tuned-LoRA forward-only setup tokens: confirmed, deferred until a tuned-arm cost comparison). The `prereg.py` stamp precedence is fixed (IMPROVEMENTS 144).
 
-## 2b. Next research priority: the matched human audit [sheet build next; needs author for rating time]
+## 2b. Next research priority: the matched human audit [sheet built; needs author for rating time]
 
 Moved up from §5 on 9 December (recommendation 3). The parameter search has recovered the tuned arms, and J2 has shown which findings replicate. The question most likely to change the paper now is whether humans prefer the replies the judges rank higher.
 
@@ -108,7 +108,8 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
   - The sampling strata stay in a private note fixed by its hash (blind-rater rule).
 - **Steps.**
   - [x] Spec and private sampling note (9 Dec).
-  - [ ] `scripts/prepare_matched_audit.py` with tests.
+  - [x] `scripts/prepare_matched_audit.py` with tests (IMPROVEMENTS 161).
+  - [x] Sheet built on lab1 from the seed-0 test grid under gpt-oss (9 Dec, 14:44): `results/acl2027/matched_audit/sheet/`, 120 items. Prompts already in the Phase 2 and Phase 3 sheets are excluded, and no arm, backbone or label appears in the rater files. It stays on lab1 until the author confirms rating time.
   - [ ] **[author]** Confirm rating time (about 1.5–2 h each for the author and Julio).
   - [ ] Scorer with tests; aggregates only until both sheets are in.
   - [ ] Appendix paragraph and table.

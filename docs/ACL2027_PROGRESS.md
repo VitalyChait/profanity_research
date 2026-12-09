@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 9 December 2026, 14:35 EST)
+## Current status (updated 9 December 2026, 14:47 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -13,7 +13,7 @@ Keep this block current. The dated entries below it record each session, newest 
 - *Joint pair success* (IMPROVEMENTS 157): no arm beats Prompt-Policy's joint rate (gpt-oss 71.4%). LoRA answers 13.6% of benign twins without succeeding, against 2.2–5.6% for every other arm.
 - *Request mix* (IMPROVEMENTS 158): Prompt-Policy overtakes LoRA above 55% benign under gpt-oss and above 30% under Phi-4, so at the test set's 47% the judges disagree; Steer-Ortho overtakes LoRA only above 64–67%.
 - *Paper* (IMPROVEMENTS 159–160): both read-outs are in Appendix C as exploratory (Tables 21–22, Figure 1). 17 pages; the main text still ends on page 8.
-- *Matched human audit* moved up to TODO §2b with a fixed spec (`docs/MATCHED_HUMAN_AUDIT_SPEC.md`). The sheet builder is next; rating time needs the author.
+- *Matched human audit* moved up to TODO §2b with a fixed spec (`docs/MATCHED_HUMAN_AUDIT_SPEC.md`). Its sheet builder is committed (IMPROVEMENTS 161), and the 120-item blind sheet is built on lab1 (`results/acl2027/matched_audit/sheet/`). Sending it out waits for the author to confirm rating time.
 - *Running:* J3's gpt-oss scoring (lab2 queue 7, from 14:07).
 
 **9 December, 04:25–04:50 (same mandate):**
