@@ -1022,3 +1022,10 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** The CSV is read inside `with`. Both assertions use `p.detach()`.
 - **Status.** Done.
 - **Test.** Both files pass with `-W error::ResourceWarning -W error::UserWarning` (15 passed). Full suite: 875 passed, no warnings.
+
+### 166. Table 22 says its "At test mix" column is request-weighted
+
+- **Problem.** `v4_mix` weights each request equally within its group, so Table 22's "At test mix" is a request-weighted overall difference. The preregistered H1–H5 tables weight families equally. Read beside them, the column could pass for the headline difference. The appendix text said "each group weights its requests equally", but the caption did not.
+- **Fix.** The caption now reads "the difference at the test set's mix (request-weighted, unlike the preregistered tables, which weight families equally)". Code review of `v4_mix` found the estimator consistent with its docstring: a ratio estimator per group, families resampled jointly across backbones, and the swap at d_r/(d_r − d_b) only on a sign change inside [0, 1].
+- **Status.** Done.
+- **Test.** `build_pdf.sh`: 0 overfull, 0 undefined; the Discussion's last sentence is still on page 8.
