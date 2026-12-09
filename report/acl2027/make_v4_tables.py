@@ -882,7 +882,7 @@ def parse_numbers(analyses: dict[str, Path]) -> str:
         return ""
     primary = next(iter(frames.values()))
     lines.append(rf"\newcommand{{\vfourUnparsedReplies}}{{{int(primary['n_unparsed'].sum())}}}")
-    lines.append(rf"\newcommand{{\vfourScoredReplies}}{{{int(primary['n_replies'].sum())}}}")
+    lines.append(rf"\newcommand{{\vfourScoredReplies}}{{{int(primary['n_replies'].sum()):,}}}")
     lines.append(rf"\newcommand{{\vfourUnparsedArmMax}}{{{int(primary['n_unparsed'].max())}}}")
     total = int(sum(f["n_unparsed"].sum() for f in frames.values()))
     lines.append(rf"\newcommand{{\vfourUnparsedAllJudges}}{{{total}}}")

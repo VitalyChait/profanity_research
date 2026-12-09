@@ -703,3 +703,17 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `tests/unit/test_analysis_v4.py::test_each_arms_parse_failures_are_counted_and_written`: one unparsed reply and one missing flag count as 2, and the file and summary are written.
   - `tests/unit/test_make_v4_tables.py::test_parse_failure_macros_come_from_each_judges_counts`.
   - Full `pytest -q -m "not gpu"`: 843 passed.
+
+### 148. The paper reports the judge parse-failure counts and lists the 8–9 December analysis checks
+
+- **Problem.** The paper's preregistration appendix did not report the parse-failure counts that preregistration §7 promises (entry 147). It also listed post-freeze changes only up to 6 December, although the strict-analysis checks (143–146) and the scorer fix (141) were added on 8–9 December.
+- **Effect on reported results.** None.
+  - On lab1, the strict analyses under gpt-oss, Phi-4 and Mistral-Small (with the gpt-oss check) were re-run. They give the same `v4_hypotheses.json` apart from the two new count keys, and the same CSVs apart from `v4_h1.csv`'s three new evaluability columns (old columns identical).
+  - The stored folders were updated; a backup is in `/tmp/regen_v4/backup_before_parse.tgz` on lab1.
+  - `make_v4_tables.py`, run with the README's full command, reproduces every committed table byte for byte, plus five new macros in `numbers_v4.tex`.
+- **Fix.**
+  - `main_v4.tex`, preregistration appendix: the change list now runs to 9 December. A new item "Analysis checks (8–9 Dec)" lists the strict-analysis checks, the per-condition H1 judging and the scorer fix. A new sentence reports the parse failures from macros: 0 of the 17,100 replies each of the 3 complete judges scored.
+  - `make_v4_tables.parse_numbers` prints the reply count as 17,100.
+  - The PDF builds at 16 pages with 0 overfull lines and 0 undefined references; the main text still ends on page 8.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_parse_failure_macros_come_from_each_judges_counts` (updated for the separator); the lab1 regeneration diff above.

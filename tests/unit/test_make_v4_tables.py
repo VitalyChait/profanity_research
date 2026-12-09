@@ -436,7 +436,7 @@ def test_parse_failure_macros_come_from_each_judges_counts(tmp_path):
     tables.build(analysis, tmp_path / "gen", judges={"Phi-4": other})
     text = (tmp_path / "gen" / "numbers_v4.tex").read_text()
     assert r"\newcommand{\vfourUnparsedReplies}{0}" in text
-    assert rf"\newcommand{{\vfourScoredReplies}}{{{len(grid)}}}" in text
+    assert rf"\newcommand{{\vfourScoredReplies}}{{{len(grid):,}}}" in text
     assert r"\newcommand{\vfourUnparsedAllJudges}{3}" in text and r"\newcommand{\vfourParseJudges}{2}" in text
     # Without the counts no macro is written.
     (analysis / "v4_parse_failures.csv").unlink()
