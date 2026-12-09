@@ -18,9 +18,10 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 - **Steps.**
   - [x] lab1 generation, done 19:37 (91 min, no errors), launched 18:06 with the code at `68e1ca7`. The launch synced lab1, and lab1 accepted the frozen corpus fingerprint. Seed 0 took about 94 min, so expect it done around 19:40. The run also writes in-line Mistral-Small scores.
   - [x] Copy to lab2 with checksums, and mark the copy complete once all 16 shards are there (19:38).
-  - [ ] Score with the primary judge (gpt-oss-120b, low effort, age-15 rubric, score version `21b43fc6692a`). lab2's queue 5 starts this by itself after the high-effort re-score (about 23:30); 16 shards should take about 1 h.
-  - [ ] Restore the root to lab1 (`remote.sh lab1-to-lab2 --restore`). Run `v4_side_tests` for the seed-1 table, then the paired seed 1 − seed 0 difference per arm and backbone (family CI), and the seeds-0+1 pooled estimate.
-  - [ ] Reproducibility check: `prompt_steer_band3` at seed 1 should match the Track C seed-1 parent (`v4age15confirm_c1s1_dual`) reply for reply. The three seed-0 copies, generated on 7 and 8 December, were 100% identical (1,900 of 1,900 replies). So about a quarter of J1 duplicates replies that exist already; the three LoRA arms are new.
+  - [x] Scored with the primary judge (`21b43fc6692a`): lab2 queue 5, 22:12–23:05, 16 of 16 shards.
+  - [x] Restored to lab1; `v4_side_tests` seed-1 table, seed 1 − seed 0 per arm and backbone (all 16 CIs include 0, −2.1 to +1.8 pp), and pooled estimates (`prompt_steer_band3` 86.1%, `lora_dpo_replay` 82.3%). See the log (23:25).
+  - [ ] After J2 is scored: the tuned arms against Prompt-Policy and LoRA, both seeds pooled.
+  - [x] Reproducibility check passed: `prompt_steer_band3` at seed 1 matches the Track C seed-1 parent (`v4age15confirm_c1s1_dual`) on 1,900 of 1,900 replies. The three seed-0 copies, generated on 7 and 8 December, were 100% identical (1,900 of 1,900 replies). So about a quarter of J1 duplicates replies that exist already; the three LoRA arms are new.
 - **Done when** the seed-1 and pooled numbers are logged and ready for the paper's tuned-arm paragraph.
 
 ### High-effort re-score of the confirmatory grid [running on lab2 since 15:34]
@@ -89,7 +90,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 `report/acl2027/main_v4.tex` was last changed on 6 December.
 
 - **Decisions.**
-  1. ~~Should the judge-sensitivity results be a main-text section?~~ **Done (23:55, under "do what you think I should do").** A short exploratory paragraph sits in the results, details are in the appendix (`app:sensitivity`), and the Discussion has a clause. The preregistered verdicts stay under `21b43fc6692a`. Review findings 4–5 are corrected in the paper too (IMPROVEMENTS 138). Revert or move it if you prefer.
+  1. ~~Should the judge-sensitivity results be a main-text section?~~ **Done (23:05, under "do what you think I should do").** A short exploratory paragraph sits in the results, details are in the appendix (`app:sensitivity`), and the Discussion has a clause. The preregistered verdicts stay under `21b43fc6692a`. Review findings 4–5 are corrected in the paper too (IMPROVEMENTS 138). Revert or move it if you prefer.
      - **Page budget (pre-existing).** Already in the 6 December build, Tables 8–10 (H5, judge agreement, audit) float to page 9 after the Limitations heading. The main text ends on page 8 before and after tonight's edits (+123 words, offset by tightening three paragraphs). Cutting for submission is your call (decision 2).
   2. Exploratory work (the tuned arms, Track C, the frontier judges): main text or appendix? The 8-page limit is tight.
   3. Keep or drop the partial Mistral Large 4 column in the judge tables. The §9 deviation note stays either way.

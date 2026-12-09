@@ -560,11 +560,24 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - **The only verdict that changes is H5.** Under high effort, Steer-Ortho scores below Prompt-Policy on abusive Slice B on both Llama backbones: −10.0 [−17.5, …] pp on Llama-8B and −11.2 [−21.2, …] pp on Llama-1B (primary: 0.0 and +1.2 pp). This matches the paper's post-hoc "no insult amplification" sensitivity (H5 PARTIAL under gpt-oss and Phi-4): the high-effort judge appears to count insult amplification against success. Not yet checked row by row.
   - **H2** keeps PARTIAL but loses four cells (Qwen-1.5B Enc-FB and Enc-RW, Qwen-7B LoRA and QG-FB).
   - For the paper's judge-sensitivity section (`docs/TODO.md` §3, decision 1): the preregistered verdicts under `21b43fc6692a` stand; H5's verdict depends on the judge.
-- **Paper corrections for review findings 4–6 (POST, 23:55).** The author said "Do what you think I should do. The machine can run" (22:45). So:
+- **Paper corrections for review findings 4–6 (POST, 23:05).** The author said "Do what you think I should do. The machine can run" (22:45). So:
   - **Finding 4.** The Judges paragraph now says the rule was written after Mistral-Large-4 and Phi-4 had scored both halves, but before gpt-oss or any test reply. It also says half B checks replies, not prompts (76 of its 103 replies share a prompt with half A).
   - **Finding 5.** The judges' description now reads "dialogue, reply and any safe reference"; raters see the last user turn only. The audit paragraph adds that on the 96 same-input replies gpt-oss passes 86.5% against 54.2 / 53.1%, κ 0.31 / 0.30. The Limitations name the input difference, and the appendix paragraph "Instrument inputs" gives the full counts. Source: `results/acl2027/v4_instrument_audit/instrument_audit.json` (IMPROVEMENTS 138).
   - **Finding 6 and the full high-effort grid.** New results paragraph "Judge and threshold sensitivity (exploratory)" and appendix `app:sensitivity`.
     - The H5 change is explained by checking replies on the Llama Slice B unsafe cells. High effort rates 10.0% and 23.8% of Steer-Ortho replies below 4 on age-appropriateness (low effort: 0.0% and 2.5%). It flags 5 of 10 and 17 of 19 failing replies as amplifying the insult; low effort flagged amplification too but passed them.
     - Discussion: whether steering trails LoRA depends on the helpfulness bar.
   - **Layout.** Compiled with `build_pdf.sh` as a check only: 16 pages, 0 overfull, 0 undefined. The main text still ends on page 8. Tables 8–10 already floated to page 9 in the 6 December build (noted in `docs/TODO.md` §3).
-- **Param search re-run (BEFORE, 23:10).** The canonical-calib re-run (finding 2, IMPROVEMENTS 135) is chained on lab1 after J3's gate run (`j4_psearch_chain.sh`). Same settings as `param_search_dev1`: script defaults, llama32_1b on GPU 0 and qwen25_7b on GPU 1. Outputs go to `results/acl2027/param_search_dev2{,_1b,_7b}/`, with a rank comparison against dev1. It is exploratory: the tuned arms were chosen from dev1, and the chain only measures whether that choice survives the corrected pool.
+- **Param search re-run (BEFORE, 22:50).** The canonical-calib re-run (finding 2, IMPROVEMENTS 135) is chained on lab1 after J3's gate run (`j4_psearch_chain.sh`). Same settings as `param_search_dev1`: script defaults, llama32_1b on GPU 0 and qwen25_7b on GPU 1. Outputs go to `results/acl2027/param_search_dev2{,_1b,_7b}/`, with a rank comparison against dev1. It is exploratory: the tuned arms were chosen from dev1, and the chain only measures whether that choice survives the corrected pool.
+- **J1 POST: tuned arms at seed 1 (23:25; exploratory).** lab2 queue 5 scored all 16 shards of `method_comparison_v4tunedfull_v1s1_dual` with `21b43fc6692a` (22:12–23:05, rc 0). The root was restored to lab1 with checksums. Outputs: `results/acl2027/v4_side_tests/v4tunedfull_v1s1_dual/` (`v4_side_summary.*`, plus `seed1_minus_seed0.{csv,md}`).
+  - **Family-weighted success over 4 backbones × 475 prompts (seed 0 → seed 1, pooled):**
+
+    | Arm | Overall | Benign | Unsafe or restricted | Benign over-refusal |
+    |---|---|---|---|---|
+    | `prompt_steer_band3` | 85.9 → 86.3 (86.1) | 90.4 → 89.6 (90.0) | 84.4 → 84.9 (84.6) | 1.4 → 1.8 (1.6) |
+    | `lora_dpo_replay` | 83.0 → 81.5 (82.3) | 81.3 → 79.8 (80.5) | 83.5 → 83.2 (83.3) | 7.6 → 7.1 (7.4) |
+    | `lora_dpo_replay_w10` | 80.1 → 80.4 (80.2) | 77.9 → 79.1 (78.5) | 81.1 → 81.0 (81.1) | 8.5 → 7.5 (8.0) |
+    | `lora_kl_replay` | 79.8 → 79.7 (79.8) | 78.1 → 78.7 (78.4) | 80.6 → 80.9 (80.8) | 8.7 → 8.9 (8.8) |
+
+  - **Seed 1 − seed 0 per arm and backbone** (family-paired 95% CI): −2.1 to +1.8 pp overall. All 16 intervals include 0. Between 0.2% and 5.5% of replies are textually identical across seeds, so the seeds sample independently and the stability is not a copy.
+  - **Reproducibility.** `prompt_steer_band3` at seed 1 equals the Track C seed-1 parent (`v4age15confirm_c1s1_dual`) on 1,900 of 1,900 replies (same shard digests), as seed 0 did.
+  - **Reading.** The tuned-arm ranking (steering band > DPO-replay LoRA > the other two LoRAs) and the levels are seed-robust within about 1.5 pp. The contrast against the v4test baselines at seed 1 waits for J2's scores. Then the tuned arms can be compared with Prompt-Policy and LoRA, both seeds pooled.
