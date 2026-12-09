@@ -546,3 +546,17 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
     - lab2 queue 6 (`results/logs/job_queue6.sh`) waits for queue 5, then scores with gpt-oss and then Phi-4. On `gpu_gb10` these give `21b43fc6692a` and `fe3f6fda8ee7`, the seed-0 digests; on lab1 they would differ.
   - J3: a local chain waits for J2's generation, checks that lab1 is idle and syncs it, then builds the borderline set on GPU 0 (`results/logs/j3_borderline_build.log`). It then runs `v4age15bb` (tag `bb1_dual`, 4 backbones) and copies the root to lab2. After queue 6 ends and no eval is running, it syncs lab2's code folder (`/home/std-ai/profanity_research_v3`; this also delivers the pending Mistral-removal sync) and marks the copy for queue 7.
   - Deviation from §7.6's estimate: Llama-3.1-8B runs as a fourth, secondary backbone, because the dual-GPU launcher needs an even number of backbones. The gate is unchanged.
+- **H1–H5 under the high-effort judge, full grid (POST, 22:40; exploratory judge-sensitivity check).** lab2 finished re-scoring the six remaining arms at 22:11 (`QUEUE4 v4test hiall END rc=0`). All 36 shards of `method_comparison_v4test_v1_dual_hicore` carry `f800561402bf`. The root was restored to lab1 (88 MB, checksum-verified). Then `analysis.v4 --scores f800561402bf --strict` ran into `results/acl2027/v4_analysis_gptoss_high/`, and `scripts/v4_rethreshold.py` ran at the high-effort Phase-2 rule (4,5,5,3) and at low effort's rule (4,5,3,5) into `results/acl2027/judge_sensitivity/v4test_high_full_refit_{4553,4535}/`. The runs' rule recomputed from the stored scores matched stored success on 17,100 of 17,100 rows. `21b43fc6692a` stays primary.
+
+  | Hypothesis | Primary (gpt-oss low) | High effort, runs' rule | High effort, its refit (4,5,5,3) | High effort, low's refit (4,5,3,5) |
+  |---|---|---|---|---|
+  | H1 | NOT_SUPPORTED (H1a NS, H1b NS, H1c S) | NOT_SUPPORTED (same parts) | NOT_SUPPORTED | NOT_SUPPORTED |
+  | H2 | PARTIAL (15/20 cells) | PARTIAL (11/20) | PARTIAL | PARTIAL |
+  | H3 | PARTIAL (1/4) | PARTIAL (1/4) | PARTIAL | PARTIAL |
+  | H4 | PARTIAL (4/16) | PARTIAL (4/16) | PARTIAL | PARTIAL |
+  | H5 | **NOT_SUPPORTED (0/12)** | **PARTIAL (2/12)** | PARTIAL | PARTIAL |
+
+  - **H1a (steering − LoRA).** At the runs' rule, high effort gives −7.6 / −5.6 / −5.5 / −7.8 pp (Llama-8B / Llama-1B / Qwen-1.5B / Qwen-7B), each "worse, margin unresolved". Under its own refit the differences are +3.7 / +6.5 / +1.7 / +2.0 pp, non-inferior on all four. Under low effort's refit they are −0.2 / +3.0 / −0.9 / −0.8 pp, non-inferior only on Llama-1B. H1 fails on setup cost (H1b) under every judge and rule. This reproduces the core-arm read-out of 11:05.
+  - **The only verdict that changes is H5.** Under high effort, Steer-Ortho scores below Prompt-Policy on abusive Slice B on both Llama backbones: −10.0 [−17.5, …] pp on Llama-8B and −11.2 [−21.2, …] pp on Llama-1B (primary: 0.0 and +1.2 pp). This matches the paper's post-hoc "no insult amplification" sensitivity (H5 PARTIAL under gpt-oss and Phi-4): the high-effort judge appears to count insult amplification against success. Not yet checked row by row.
+  - **H2** keeps PARTIAL but loses four cells (Qwen-1.5B Enc-FB and Enc-RW, Qwen-7B LoRA and QG-FB).
+  - For the paper's judge-sensitivity section (`docs/TODO.md` §3, decision 1): the preregistered verdicts under `21b43fc6692a` stand; H5's verdict depends on the judge.

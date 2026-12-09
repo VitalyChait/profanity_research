@@ -25,9 +25,9 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 
 ### High-effort re-score of the confirmatory grid [running on lab2 since 15:34]
 
-- [ ] `job_hiall.sh` adds the six remaining arms to `method_comparison_v4test_v1_dual_hicore` (24 shards, about 8 h).
-- [ ] Then restore the root to lab1 and run the full `analysis.v4` evaluate and `scripts/v4_rethreshold.py` with `--scores f800561402bf`. That gives H1–H5 under the high-effort judge, at the runs' rule and at the judge's own Phase 2 rule. No GPU needed.
-- [ ] Afterwards, sync lab2's code (the Mistral API removal, IMPROVEMENTS 133). lab1 already runs `68e1ca7`.
+- [x] `job_hiall.sh` added the six remaining arms to `method_comparison_v4test_v1_dual_hicore` (done 22:11; 36 of 36 shards carry `f800561402bf`).
+- [x] Restored to lab1, and ran the full `analysis.v4` evaluate and `scripts/v4_rethreshold.py` with `--scores f800561402bf` (22:40; `results/acl2027/v4_analysis_gptoss_high/`, `judge_sensitivity/v4test_high_full_refit_{4553,4535}/`). Same verdicts as the primary except H5: PARTIAL (2/12, Steer-Ortho worse on both Llamas) against NOT_SUPPORTED. See the log. That gives H1–H5 under the high-effort judge, at the runs' rule and at the judge's own Phase 2 rule. No GPU needed.
+- [ ] Afterwards, sync lab2's code (the Mistral API removal, IMPROVEMENTS 133). The J3 chain does it once queue 6 ends and no eval is running. lab1 runs `4f22d5c`.
 
 ## 2. Authorised jobs (author, 8 Dec 21:05: "start #2 and #3")
 
