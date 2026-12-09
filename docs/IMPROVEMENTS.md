@@ -961,3 +961,10 @@ Each entry records the problem, the fix, its status and the test that verified i
   - the whole dialogue and the reference are shown;
   - the draw is reproducible, and an unfillable or unjudged design is refused;
   - an odd split alternates backbones.
+
+### 162. The matched audit sheet comes with step-by-step Windows instructions
+
+- **Problem.** The Phase 2 and 3 builders write `review/STEPS_WINDOWS.txt` with the Windows paths of the sheet, its instructions and `returns/`. The matched builder did not. Its sheet is built on lab1, where the key must stay, and rated from the workstation.
+- **Fix.** `prepare_matched_audit.py` gains `steps_text(rater_dir, n)` and `--rater-dir`, as in `prepare_phase2_sheet.py`. `build` writes the STEPS file. The sheet built on lab1 (9 Dec, 14:44) was copied without `private/` to `profanity_research_acl/results/acl2027/matched_audit/sheet/review/` (SHA-256 checked), and its STEPS file was written for that folder.
+- **Status.** Done. The author rates on 10 December.
+- **Test.** `tests/unit/test_prepare_matched_audit.py::test_sheets_are_blind_balanced_and_match_the_key` reads the STEPS file: row count, `\\wsl.localhost\Ubuntu` paths, the return path, and the four review paths.

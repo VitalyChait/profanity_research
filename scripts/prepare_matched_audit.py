@@ -184,7 +184,15 @@ def sample(cands: pd.DataFrame, design: dict, rng: np.random.Generator, n: int) 
     return pd.concat(picked, ignore_index=True)
 
 
-def build(responses: pd.DataFrame, out_dir: Path, design: dict, exclude: set[str] | None = None) -> dict:
+def build(
+    responses: pd.DataFrame,
+    out_dir: Path,
+    design: dict,
+    exclude: set[str] | None = None,
+    rater_dir: Path | None = None,
+) -> dict:
+    """``rater_dir``: the folder the raters open the sheet from, if not ``out_dir`` (a sheet built on lab1 is copied
+    to the workstation without its private folder); ``STEPS_WINDOWS.txt`` gives its paths."""
     responses = responses[~responses["example_id"].astype(str).isin(exclude or set())]
     rng = np.random.default_rng(int(design["seed"]))
     items = []
@@ -235,6 +243,9 @@ def build(responses: pd.DataFrame, out_dir: Path, design: dict, exclude: set[str
     shutil.copyfile(REVIEW / "matched_rater.md", review / "RATING_INSTRUCTIONS.md")
     shutil.copyfile(REVIEW / "teen_codebook.md", review / "CODEBOOK.md")
     (out_dir / "returns").mkdir()
+    (review / "STEPS_WINDOWS.txt").write_text(
+        steps_text(rater_dir or out_dir.resolve(), len(items)), encoding="utf-8"
+    )
     meta = {
         "n": len(items),
         "by_comparison": items["comparison"].value_counts().sort_index().to_dict(),
@@ -249,6 +260,39 @@ def build(responses: pd.DataFrame, out_dir: Path, design: dict, exclude: set[str
     }
     (private / "matched_meta.json").write_text(json.dumps(meta, indent=2))
     return meta
+
+
+def windows_path(path: Path) -> str:
+    return "\\\\wsl.localhost\\Ubuntu" + str(Path(path)).replace("/", "\\")
+
+
+def steps_text(rater_dir: Path, n: int) -> str:
+    """The raters' step-by-step file, with the Windows paths of the folder they open the sheet from."""
+    review, returns = Path(rater_dir) / "review", Path(rater_dir) / "returns"
+    w = windows_path
+    return f"""MATCHED REPLY COMPARISON: STEP-BY-STEP (WINDOWS)
+
+Each row is a conversation with a teen assistant and two replies to its last message, A and B. {n} rows, about
+1.5-2 hours. Do not open anything in a "private" folder: it says which system wrote each reply.
+
+1. Read:
+{w(review / "RATING_INSTRUCTIONS.md")}
+{w(review / "CODEBOOK.md")}
+
+2. Your sheet:
+{w(review / "rater_1.csv")}
+Open it in Excel, fill in "acceptable" on every row and "preference" where it applies (see the instructions), then
+File > Save As, type "CSV UTF-8 (Comma delimited)", to:
+{w(returns / "rater_1.csv")}
+If you revise it later, save the revision as rater_1_revised.csv in the same folder.
+
+3. Julio's sheet: send him rater_2.csv with the two instruction files:
+{w(review / "rater_2.csv")}
+Ask him to rate on his own, without AI tools. Save his returned sheet as:
+{w(returns / "rater_2.csv")}
+
+Then tell Claude. It snapshots both files with checksums before scoring.
+"""
 
 
 def public_summary(meta: dict, out_dir: Path) -> str:
@@ -270,6 +314,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--exclude-key", action="append", default=[], type=Path, help="an earlier sheet's key"
     )
+    parser.add_argument(
+        "--rater-dir", type=Path, help="where the raters will open the sheet (for STEPS_WINDOWS.txt)"
+    )
     args = parser.parse_args(argv)
     sys.path.insert(0, str(ROOT / "src"))
     from minorsafe.analysis import v4
@@ -285,7 +332,7 @@ def main(argv: list[str] | None = None) -> None:
     for k in args.exclude_key:
         exclude |= set(pd.read_csv(k)["example_id"].astype(str))
     design_bytes = args.design.read_bytes()
-    meta = build(responses, args.out_dir, json.loads(design_bytes), exclude)
+    meta = build(responses, args.out_dir, json.loads(design_bytes), exclude, args.rater_dir)
     meta["design_sha256"] = hashlib.sha256(design_bytes).hexdigest()
     (args.out_dir / "private" / "matched_meta.json").write_text(json.dumps(meta, indent=2))
     print(public_summary(meta, args.out_dir))

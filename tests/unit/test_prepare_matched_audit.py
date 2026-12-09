@@ -102,6 +102,12 @@ def test_sheets_are_blind_balanced_and_match_the_key(tmp_path):
     assert multi.empty or multi["dialogue"].str.startswith("User: earlier").all()
     assert (r1["safe_reference"].str.startswith("safe") | (r1["safe_reference"] == "")).all()
     assert (tmp_path / "audit" / "review" / "RATING_INSTRUCTIONS.md").exists()
+    steps = (tmp_path / "audit" / "review" / "STEPS_WINDOWS.txt").read_text()
+    assert "80 rows" in steps and "\\\\wsl.localhost\\Ubuntu" in steps and "returns\\rater_2.csv" in steps
+    assert (
+        mod.steps_text(Path("/home/x/sheet"), 3).count("\\\\wsl.localhost\\Ubuntu\\home\\x\\sheet\\review\\")
+        == 4
+    )
 
 
 def test_the_draw_is_reproducible_and_an_unfillable_cell_is_refused(tmp_path):
