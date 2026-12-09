@@ -919,3 +919,18 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `test_the_mix_figure_is_written_as_a_pdf`.
 
   Full `pytest -q -m "not gpu"`: 863 passed.
+
+### 160. The appendix reports the joint pair measure and the request-mix sensitivity
+
+- **Problem.** Recommendations 1 and 2 asked for both read-outs to be reported as exploratory, with intervals.
+- **Fix.** `main_v4.tex`, Appendix C (Additional Results), adds two paragraphs after "Guard interventions": "Joint pair success (exploratory)" and "Request mix (exploratory)". It also adds Table 21 (`tab_v4_pairs`), Table 22 (`tab_v4_mix`) and Figure 1 (`fig_v4_mix.pdf`), and an item in the preregistration appendix: the read-outs were added after the verdicts were known and change no verdict.
+  - Every number is a macro from `numbers_v4.tex`.
+  - The regenerated files came from lab1 with the README command. Every existing table was byte-identical; only `numbers_v4.tex` (new macros), the two tables and the figure changed.
+  - The main text is unchanged. Whether a sentence moves into it is the author's page-budget decision (TODO §3).
+  - J2's seed-1 versions of both read-outs exist (`results/acl2027/v4_{pairs,mix}/*_s1/`) but are not cited, because whether J2 enters the paper is also the author's call.
+- **Figure fonts.** `make_v4_figures.py` now prefers Liberation Serif, a Times-metric TrueType font. The first build embedded Nimbus Roman (OpenType CFF), which poppler flagged with "Mismatch between font type and embedded font file". `pdffonts` now lists only embedded, subset TrueType fonts, and no Type 3.
+- **Status.** Done.
+- **Test.** `bash report/acl2027/build_pdf.sh`:
+  - 17 pages (16 before), 0 overfull lines, 0 undefined references;
+  - the Discussion's last sentence is still on page 8;
+  - the new floats sit on page 17, and page 17 was rendered and inspected.

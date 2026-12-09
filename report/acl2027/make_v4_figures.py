@@ -46,7 +46,12 @@ def mix_figure(curves: dict[str, pd.DataFrame], crossovers: dict[str, pd.DataFra
         {
             "font.size": 8,
             "font.family": "serif",
-            "font.serif": ["Times", "Times New Roman", "Nimbus Roman", "DejaVu Serif"],
+            "font.serif": [
+                "Liberation Serif",
+                "Times New Roman",
+                "Times",
+                "DejaVu Serif",
+            ],  # TrueType first: CFF fonts warn in poppler
             "mathtext.fontset": "stix",
             "pdf.fonttype": 42,
             "axes.edgecolor": TEXT_2,

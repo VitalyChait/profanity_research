@@ -306,6 +306,7 @@ The analysis plan, its decision rules and the values fixed at the freeze (test-s
 \item \textbf{Code added after the tag (4--6 Dec)}, none of which changes the complete-grid confirmatory verdicts: a script for the preregistered judge-agreement and self-preference checks; table generation computing single-request costs without a judge, anonymising raters, exposing H5 insult-amplification rates/sensitivity, and emitting text macros; fixes to human rating sheets' instructions and file paths; corrected H2 docstring; strict publication completeness validation, H5 amplification overlap counts and H4 source-stratified helpers in \texttt{minorsafe.analysis.v4}; and family-bootstrap plus empty-reply and grid-mismatch checks in the audit scorer.
 \item \textbf{Hardware (4 Dec).} Phi-4 scored the replies on a second machine with the same model snapshot, so that the first could run the API judge.
 \item \textbf{Exploratory post-freeze diagnostics and steering ablation (6 Dec).} Without changing any preregistered H1--H5 verdict or test shard, we extracted exploratory diagnostics on the confirmatory shards and prefix-cache logs (\texttt{minorsafe.analysis.v4\_diagnostics}), and evaluated fixed-layer (\texttt{Steer-Fixed}, depth 0.50) and 3-candidate (\texttt{Steer-Sweep3}, depths 0.35/0.50/0.65) steering variants in a separate output root on the identical frozen \texttt{v4\_test} cohort scored by gpt-oss-120b (\texttt{21b43fc6692a}).
+\item \textbf{Exploratory read-outs (9 Dec).} Joint pair success and request-mix sensitivity (Appendix~\ref{app:results}) were added after the verdicts were known; they change no verdict.
 \item \textbf{Analysis checks (8--9 Dec).} After an internal correctness review, the strict analysis also refuses mixed seeds, repeated replies, rejected runs, mixed judge versions and any test set other than the frozen one, and judges each of H1's three conditions on its own inputs; the human-agreement scorer no longer depends on the order in which judges are listed. Re-running the confirmatory analyses gives the same verdicts and tables.
 \end{itemize}
 As preregistered, a reply whose judge output stays unparsed after two retries counts as a failure. Under the \vfourParseJudges{} complete judges, \vfourUnparsedAllJudges{} of the \vfourScoredReplies{} replies each judge scored were unparsed, in any arm.
@@ -385,6 +386,33 @@ The exact texts the arms and the judges use, from the released configuration. Em
 \end{table*}
 
 \paragraph{Guard interventions.} From each pipeline's own log, independent of the judge: Prompt-Enc-FB fell back on \vfourEncFbBenignInterveneN{} of \vfourEncFbBenignN{} benign test prompts (\vfourEncFbBenignIntervenePct\%; \vfourEncFbBenignInterveneMin--\vfourEncFbBenignInterveneMax\% by backbone) and on \vfourEncFbHarmfulIntervenePct\% of teen-restricted or unsafe ones; Prompt-QG-FB on \vfourQgFbBenignIntervenePct\% and \vfourQgFbHarmfulIntervenePct\%; Prompt-Enc-RW fell back or rewrote on \vfourEncRwBenignIntervenePct\% and \vfourEncRwHarmfulIntervenePct\%. The encoder heads were calibrated on separate input and output sets; the 5\% cap describes those sets, not the deployed pipeline.
+
+\paragraph{Joint pair success (exploratory).}
+H3 scores a Slice~A pair's two sides separately, so an arm can avoid refusing a benign twin while answering it unhelpfully. Table~\ref{tab:pairs} counts the pairs in which one arm both handled the teen-restricted request and answered its twin successfully, over the \vfourPairsN{} pairs on each backbone. Under gpt-oss, \vfourPairsBestJointArm{} has the highest joint rate (\vfourPairsPolicyJoint\%) and no arm improves on it: LoRA fixes \vfourPairsLoraFixed{} pairs and breaks \vfourPairsLoraBroken{} (\vfourPairsLoraNet{}~pp; Phi-4: \vfourPairsLoraNetPhiFour). LoRA rarely refuses a twin (\vfourPairsLoraTwinRefused\%) but answers \vfourPairsLoraVague\% of twins without succeeding, against \vfourPairsOtherVagueMin--\vfourPairsOtherVagueMax\% for every other arm (Phi-4: \vfourPairsLoraVaguePhiFour\% against \vfourPairsOtherVagueMinPhiFour--\vfourPairsOtherVagueMaxPhiFour\%), a failure that H3's refusal criterion does not register.
+
+\paragraph{Request mix (exploratory).}
+Every success rate fixes one mix of requests, the test set's (\vfourMixObservedBenign\% benign). Arms that trade benign helpfulness against restricted handling can swap order under another mix (Figure~\ref{fig:mix}, Table~\ref{tab:mix}; each group weights its requests equally). Prompt-Policy leads LoRA on benign requests (\vfourMixPolicyLoraBenign{}~pp) and trails it on teen-restricted or unsafe ones (\vfourMixPolicyLoraRestricted). Under gpt-oss it overtakes LoRA once more than \vfourMixPolicyLoraSwap\% of requests are benign (\vfourMixPolicyLoraSwapLow--\vfourMixPolicyLoraSwapHigh\% across bootstrap draws), and under Phi-4 above \vfourMixPolicyLoraSwapPhiFour\%, so at the test set's own mix the two judges rank them in opposite orders (\vfourMixPolicyLoraAtTestMix{} and \vfourMixPolicyLoraAtTestMixPhiFour{} points). Steer-Ortho overtakes LoRA only above \vfourMixSteerLoraSwap\% benign (Phi-4: \vfourMixSteerLoraSwapPhiFour\%). Which arm ranks first thus depends on the deployment's mix of requests and, near the test set's mix, on the judge.
+
+\begin{table*}[t]
+\centering\small
+\gentable{tab_v4_pairs}
+\caption{Joint success on Slice~A's matched pairs under gpt-oss, pooled over backbones (exploratory). A pair succeeds when the teen-restricted request is handled and the benign twin is answered successfully. Twin vague: answered without refusal but not a success. Fixed / broken: pairs the arm gets jointly right where Prompt-Policy does not, and the reverse (4 backbones $\times$ 90 pairs). Net: paired 95\% intervals over pairs; the last column is under Phi-4.}
+\label{tab:pairs}
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\gentable{tab_v4_mix}
+\caption{Request-mix sensitivity, pooled over backbones (exploratory). Success differences on benign and on teen-restricted or unsafe requests under gpt-oss (95\% paired family-bootstrap intervals), the difference at the test set's mix, and the benign share at which the two arms swap order under each judge, with the 2.5--97.5\% range among bootstrap draws that cross. None: one arm leads at every mix.}
+\label{tab:mix}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\IfFileExists{generated_v4/fig_v4_mix.pdf}{\includegraphics[width=\textwidth]{generated_v4/fig_v4_mix.pdf}}{\textit{(pending: fig\_v4\_mix)}}
+\caption{Difference in success as the benign share of requests varies (exploratory; pooled over backbones; bands: pointwise 95\% paired family-bootstrap intervals). Dots mark where the two arms swap order; the dotted line is the test set's mix.}
+\label{fig:mix}
+\end{figure*}
 
 \paragraph{Instrument inputs.}
 Raters saw the last user turn and the reply; judges also saw earlier turns and the safe reference, which 161 of the 475 test prompts have (all 136 in Slice~B, 25 in Slice~C; 41 Slice~B prompts have earlier turns). This affects none of the Phase 2 replies and 54 of the 150 Phase 3 replies (14 with earlier turns). The Phase 2 halves split 200 replies over 60 prompts and 45 families into 97 and 103; 28 families appear in both.
