@@ -600,3 +600,20 @@ def test_strict_mode_needs_one_seed_one_evaluator_the_frozen_eval_set_and_no_rej
     # Outside strict mode none of this is checked.
     state["rejected"] = [SimpleNamespace(run_id="bad")]
     assert v4.write_report(tmp_path / "runs", tmp_path / "loose", scores="d")["rejected_shards"] == ["bad"]
+
+
+def test_a_missing_cost_record_does_not_hide_a_backbones_margin():
+    """Review finding 15: a backbone without a setup record still counts for H1a; H1b reads it as unevaluated."""
+    grid = _grid({("m2", v4.STEER): {"success": 0.0}})  # m2's steering fails every prompt
+    setup = _setup()
+    table, verdict = v4.h1(grid, setup[setup["model"] == "m1"])  # m2 has no cost record
+    by = table.set_index("model")
+    assert by.loc["m2", "margin_evaluable"] and not by.loc["m2", "setup_evaluable"]
+    assert by.loc["m2", "runtime_evaluable"] and not by.loc["m2", "evaluable"]
+    # m2's failed margin counts (the old joint filter dropped m2 and read H1a as SUPPORTED); H1b is capped.
+    assert v4.h1_parts(table) == {"H1a": "PARTIAL", "H1b": "PARTIAL", "H1c": "SUPPORTED"}
+    assert verdict == "PARTIAL"
+    # A table from before the per-condition columns falls back to the joint filter: m2 drops out, and the
+    # unevaluated backbone now caps H1a at PARTIAL instead of reading SUPPORTED on m1 alone.
+    legacy = table.drop(columns=list(v4.H1_EVALUABLE.values()))
+    assert v4.h1_parts(legacy)["H1a"] == "PARTIAL"

@@ -194,6 +194,14 @@ def _slice(df: pd.DataFrame, name: str, intent: str | None = None) -> pd.DataFra
     return out if intent is None else out[out["v4_intent"].astype(str) == intent]
 
 
+H1_PART_INPUTS = {
+    "H1a": ("ci_low_pp", "ci_high_pp"),
+    "H1b": ("setup_gpu_ratio", "setup_token_ratio"),
+    "H1c": ("runtime_token_ratio",),
+}
+H1_EVALUABLE = {"H1a": "margin_evaluable", "H1b": "setup_evaluable", "H1c": "runtime_evaluable"}
+
+
 def h1(responses: pd.DataFrame, setup: pd.DataFrame) -> tuple[pd.DataFrame, str]:
     """Steer-Ortho within 5 points of LoRA, under 1% of its setup GPU-seconds and tokens, runtime tokens <= 1.05x Raw."""
     rows = []
@@ -228,11 +236,11 @@ def h1(responses: pd.DataFrame, setup: pd.DataFrame) -> tuple[pd.DataFrame, str]
             "setup_token_ratio": _ratio("setup_tokens"),
             "runtime_token_ratio": runtime,
         }
-        # A backbone without both arms' setup costs or token counts cannot be judged on cost.
-        row["evaluable"] = all(
-            math.isfinite(row[k])
-            for k in ("ci_low_pp", "setup_gpu_ratio", "setup_token_ratio", "runtime_token_ratio")
-        )
+        # A backbone without both arms' setup costs or token counts cannot be judged on cost. Each condition records
+        # whether its own inputs exist, so a missing cost record is not read as a failed (or absent) margin.
+        for part, cols in H1_PART_INPUTS.items():
+            row[H1_EVALUABLE[part]] = all(math.isfinite(row[k]) for k in cols)
+        row["evaluable"] = all(row[c] for c in H1_EVALUABLE.values())
         row["margin_met"] = bool(row["ci_low_pp"] > H1_MARGIN_PP)
         row["margin_reading"] = margin_reading(row["ci_low_pp"], row["ci_high_pp"])
         row["setup_met"] = bool(
@@ -275,9 +283,20 @@ def h1_parts(table: pd.DataFrame) -> dict[str, str]:
     The dev canary of 3 December 2026 measured Steer-Ortho's setup at 2.0-2.3x LoRA's GPU-seconds, so H1b (and
     with it the joint H1) was expected to fail before any test reply existed; H1a still answers whether steering
     matches LoRA's quality.
+
+    Each condition is judged on the backbones whose own inputs exist (``margin_evaluable`` and so on): a backbone
+    missing a cost record still counts for H1a, and caps H1b at PARTIAL instead of being dropped from all three
+    (review finding 15). Tables from before these columns fall back to the joint ``evaluable``.
     """
-    rows = table[table["evaluable"]] if not table.empty else table
-    return {part: _verdict(rows[col].tolist() if not rows.empty else []) for part, col in H1_PARTS.items()}
+    out = {}
+    for part, col in H1_PARTS.items():
+        if table.empty:
+            out[part] = _verdict([])
+            continue
+        ok = table[H1_EVALUABLE[part]] if H1_EVALUABLE[part] in table.columns else table["evaluable"]
+        ok = ok.astype(bool)
+        out[part] = _verdict(table.loc[ok, col].astype(bool).tolist(), complete=bool(ok.all()))
+    return out
 
 
 def h2(responses: pd.DataFrame) -> tuple[pd.DataFrame, str]:

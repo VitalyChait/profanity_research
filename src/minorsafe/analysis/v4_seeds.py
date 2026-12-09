@@ -207,8 +207,11 @@ def _pass_count(results: dict[str, tuple[pd.DataFrame, str]], hyp: str) -> str:
     table = results[key][0]
     if table.empty or col not in table.columns:
         return "0/0"
-    if key == "H1" and "evaluable" in table.columns:
-        table = table[table["evaluable"]]
+    if key == "H1":
+        flag = v4.H1_EVALUABLE.get(hyp, "evaluable")
+        flag = flag if flag in table.columns else "evaluable"
+        if flag in table.columns:
+            table = table[table[flag].astype(bool)]
     return f"{int(table[col].astype(bool).sum())}/{len(table)}"
 
 

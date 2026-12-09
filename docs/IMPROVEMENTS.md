@@ -678,3 +678,14 @@ Each entry records the problem, the fix, its status and the test that verified i
   - the CLI writes both files and refuses an incomplete grid.
 
   Full `pytest -q -m "not gpu"`: 840 passed.
+
+### 146. Each H1 condition is judged on its own inputs, so a missing cost record no longer hides a backbone's margin (review finding 15)
+
+- **Problem.** `h1_parts` judged H1a, H1b and H1c only on backbones with *every* input: the success interval, both setup ratios and the runtime ratio. A backbone missing a setup record was dropped from all three, and the rest were read as complete. The 9 December review (finding 15) asked to separate missing cost records from evaluated failures. In a two-backbone test grid where m2 has no cost record and its steering fails every prompt, the old code read H1a, H1b and H1c all as SUPPORTED.
+- **Effect on reported results.** None. Every confirmatory backbone has all cost records. On lab1, the seed-0 root under gpt-oss and Phi-4 and the seed-1 root under gpt-oss give the same `v4_hypotheses.json` as stored.
+- **Fix.**
+  - `h1` records `margin_evaluable`, `setup_evaluable` and `runtime_evaluable` per backbone (`H1_PART_INPUTS`, `H1_EVALUABLE`); `evaluable` is their conjunction.
+  - `h1_parts` judges each condition on the backbones whose own inputs exist, and caps it at PARTIAL when any backbone lacks them. Older tables fall back to the joint flag, now also capped.
+  - `v4_seeds._pass_count` uses the same per-condition flags.
+- **Status.** Fixed.
+- **Test.** `tests/unit/test_analysis_v4.py::test_a_missing_cost_record_does_not_hide_a_backbones_margin` gives H1a PARTIAL, H1b PARTIAL and H1c SUPPORTED. The old code gave SUPPORTED for all three. Full `pytest -q -m "not gpu"`: 841 passed.
