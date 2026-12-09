@@ -879,3 +879,24 @@ Each entry records the problem, the fix, its status and the test that verified i
   - a missing side and a repeated reply are refused.
 
   Full `pytest -q -m "not gpu"`: 857 passed.
+
+### 158. How the preferred arm depends on the request mix (exploratory)
+
+- **Problem.** Every success rate in the paper fixes one mix of requests: the test set's, 47% benign. Arms that trade benign helpfulness against restricted handling can swap order under another mix. A single overall ranking hides that, and the matched head-to-head showed the judges ranking Prompt-Policy and LoRA in opposite orders at a 50/50 mix, each by one reply. Recommendation 2 of the 9 December list.
+- **Fix.** `minorsafe.analysis.v4_mix`. For benign share *w*, D(w) = w·d_benign + (1−w)·d_restricted, each group weighting its requests equally. The arms swap at w* = d_restricted / (d_restricted − d_benign) when the two differences differ in sign.
+  - Uncertainty comes from a paired bootstrap over families, resampled jointly across backbones. It writes the curves with pointwise 95% intervals, w* with the share of draws that cross and the 2.5–97.5% quantiles of w* among them, and the difference at the observed mix.
+  - Input is a v4 grid (`--runs`, `--scores`) or a text-free long table (`--table`: unit, model, arm, benign, success), so a head-to-head's item-level verdicts can be read the same way.
+- **Results** (lab1, `results/acl2027/v4_mix/{gptoss,phi4,gptoss_s1,phi4_s1}/`; pooled):
+  - **Prompt-Policy vs LoRA.** LoRA trails on benign requests (gpt-oss −7.2 [−10.5, −3.9]; Phi-4 −6.9) and leads on restricted or unsafe ones (+8.8 [+5.9, +11.9]; +3.0). Prompt-Policy overtakes LoRA above 55% [40, 72] benign under gpt-oss and above 30% [11, 48] under Phi-4. At the test set's 47%, the judges rank the two in opposite orders (LoRA +1.3 under gpt-oss, −1.6 under Phi-4).
+  - **Steer-Ortho vs LoRA.** Steering leads only above 67% [53, 85] benign under gpt-oss (64% [47, 89] under Phi-4).
+  - **Guards and Prompt-Policy.** Every guard trades benign success for restricted handling. Prompt-QG-FB swaps with Prompt-Policy at 49% benign under gpt-oss (28% under Phi-4), and Prompt-Enc-FB at 21% (8%).
+  - Seed 1 gives the same pattern under both judges.
+  - The frontier-consensus head-to-head is reproduced from its stored aggregates only: Prompt-Policy 76% / 56%, LoRA 56% / 72%, crossover 44% (`crossover_from_rates`). Its paired intervals need the item-level verdicts, which stay in the gitignored `triple_judge/runs/` and were not opened.
+- **Status.** Done; exploratory, not preregistered.
+- **Test.** `tests/unit/test_v4_mix.py`:
+  - the head-to-head illustration (w* = 16/36, a two-point difference at 50/50, the curve's ends and its interval);
+  - no crossover when one arm leads on both groups;
+  - family units and pooling over backbones on v4 rows;
+  - arms that answered different items are refused.
+
+  Full `pytest -q -m "not gpu"`: 861 passed.
