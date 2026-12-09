@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 9 December 2026, 16:46 EST)
+## Current status (updated 9 December 2026, 18:36 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -19,10 +19,12 @@ Keep this block current. The dated entries below it record each session, newest 
   - Every arm fails Qwen2.5-1.5B's borderline-benign criterion (a drop of at most 2 pp): −4.2 to −13.9 pp. Mistral-Small agrees (−2.8 to −5.6 pp).
   - The validity check reproduces the test-set failure (−13.9 pp).
   - Whether it enters the paper is the author's call.
+- *VPN down since about 18:00:* lab1 and lab2 are unreachable from the workstation, but their detached jobs keep running. The J4 copy to lab2 waits for the VPN; queue 8 gives up waiting at about 07:20 on 10 December, and the chain relaunches it if so.
 - *J4 (authorised 16:05):* the seed-2 confirmatory grid. The canary matched 475 of 475 replies. Generation has run on lab1 since 16:20 (expect about 19:50). Then come the copy to lab2 and queue 8's scoring: gpt-oss about 2 h, Phi-4 about 4.5 h. lab1 is not synced until generation ends.
 - *Matched audit:* the sheet is on the workstation (`profanity_research_acl/results/acl2027/matched_audit/sheet/review/`), and the scorer is ready (IMPROVEMENTS 164). The author rates on 10 December.
 - *Appendix:* Tables 21–22 and Figure 1 now show all four judges (IMPROVEMENTS 163). LoRA's vague twins mostly fail meaning and helpfulness, and its replies are short; the generated breakdown waits for lab1 (IMPROVEMENTS 167).
 - *Fixes this afternoon:* the suite runs without warnings (165), Table 22 marks its request-weighted column (166), and the three-root seed test is in place (168).
+- *Fixes this evening:* the matched audit's intake, encodings, test-mix interval and appendix table (169–172). The request-mix read-out no longer counts an exact tie as a swap (173); two Table 22 swap intervals will change when lab1 regenerates them.
 
 **9 December, 04:25–04:50 (same mandate):**
 - *J3 read-out fixed before the deciding scores* (IMPROVEMENTS 152–153). The runner does not write `age15_kind`, so `analysis.age15_dev` had read the 72 borderline-benign prompts as benign twins and applied the §5 gate. Borderline rows are now found by `source`. A borderline root without them is refused, and spec §7.5's validity check and choice are computed.

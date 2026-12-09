@@ -723,6 +723,18 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - No repo script has this flaw: the only `pgrep` runs on lab1 itself.
   - Deadline: queue 8 polls for the marker 900 times a minute apart from 16:20, so it gives up ("v4test_s2 SKIPPED") around 07:20 on 10 December. The copy takes well under an hour, so the VPN must be back by about 06:30, or queue 8 is relaunched unchanged (the same authorised J4 job).
   - Next: when the VPN returns, check that generation is still running or finished, and that queue 8 is still waiting for the marker.
+- **Code fixes while the VPN is down (18:05–18:35; IMPROVEMENTS 169–173).**
+  - *Matched audit, ready for 10 December.*
+    - The scorer reads sheets saved as Excel's plain CSV (Windows-1252) or with semicolons, and refuses workbooks with the fix (169).
+    - The net at the test mix has an interval (170).
+    - `make_v4_tables.py --matched` writes the appendix table and macros, marked provisional with one sheet (171).
+    - `scripts/intake_matched_returns.py` snapshots returned sheets by SHA-256 and flags any item whose text moved, such as after a partial sort in Excel (172). Its tests caught a header-case bug in its own reply comparison.
+  - *Request-mix read-out (173).* A group difference of exactly zero was counted as a swap at 0% or 100% benign. Two Table 22 swap intervals carry the artefact (gpt-oss high Prompt-Generic, Phi-4 Prompt-Concise). The quoted Prompt-Policy/Steer-Ortho − LoRA swaps have no edge quantile. The mix outputs are rerun on lab1 after generation ends, and Table 22 is regenerated and diffed.
+  - *Checked, no change needed.*
+    - `v4_seeds` on three roots (168).
+    - `v4_seeds` uses the same family-weighted paired means as `analysis.v4`, so "seed k − seed 0" equals the difference of the per-seed estimates.
+    - The hand-typed result numbers were checked at 04:38 against generated files.
+  - The J4 copy chain was replaced again at 18:21 by one that also relaunches queue 8 if queue 8 has given up waiting for the marker.
 - **Other judges on the appendix read-outs (16:10–16:20; IMPROVEMENTS 163).** `v4_pairs`/`v4_mix` under Mistral-Small and gpt-oss high.
   - Prompt-Policy overtakes LoRA at 54–61% benign under gpt-oss, gpt-oss high and Mistral-Small‡, but at 30% under Phi-4. At the test mix, three judges have LoRA ahead by 1.3–2.1 points, and Phi-4 has Prompt-Policy ahead by 1.6.
   - LoRA's vague-twin excess appears under every judge except Mistral-Small‡ (LoRA's teacher family).
