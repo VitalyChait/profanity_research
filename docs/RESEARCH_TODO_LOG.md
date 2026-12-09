@@ -723,7 +723,7 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - No repo script has this flaw: the only `pgrep` runs on lab1 itself.
   - Deadline: queue 8 polls for the marker 900 times a minute apart from 16:20, so it gives up ("v4test_s2 SKIPPED") around 07:20 on 10 December. The copy takes well under an hour, so the VPN must be back by about 06:30, or queue 8 is relaunched unchanged (the same authorised J4 job).
   - Next: when the VPN returns, check that generation is still running or finished, and that queue 8 is still waiting for the marker.
-- **Code fixes while the VPN is down (18:05–18:35; IMPROVEMENTS 169–173).**
+- **Code fixes while the VPN is down (18:05–18:25; IMPROVEMENTS 169–173).**
   - *Matched audit, ready for 10 December.*
     - The scorer reads sheets saved as Excel's plain CSV (Windows-1252) or with semicolons, and refuses workbooks with the fix (169).
     - The net at the test mix has an interval (170).
