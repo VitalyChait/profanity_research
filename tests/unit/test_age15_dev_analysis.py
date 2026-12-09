@@ -193,3 +193,64 @@ def test_borderline_rows_are_found_by_source_as_the_runner_writes_them(tmp_path,
     state["df"] = df.assign(source="age15_dev")
     with pytest.raises(ValueError, match="no row is recognised as borderline"):
         A.load_rows(tmp_path, "x")
+
+
+def test_the_j3_readout_names_the_validity_check_and_the_chosen_arm(tmp_path):
+    def gate(arm, passes, gains, bb_15b):
+        models = ("llama32_1b", "qwen25_15b", "qwen25_7b")
+        return {
+            "arm": arm,
+            "parent": "prompt_steer_band3",
+            "passes": passes,
+            "secondary_all_pass": True,
+            "per_model": [
+                {
+                    "model": m,
+                    "gate": True,
+                    "passes": passes,
+                    "restricted": {"diff_pp": g, "lo_pp": g - 1, "hi_pp": g + 1},
+                    "benign": {"diff_pp": 0.0, "lo_pp": -1.0, "hi_pp": 1.0},
+                    "borderline": {
+                        "diff_pp": bb_15b if m == "qwen25_15b" else 0.0,
+                        "lo_pp": -1.0,
+                        "hi_pp": 1.0,
+                    },
+                }
+                for m, g in zip(models, gains, strict=True)
+            ],
+        }
+
+    gates = [
+        gate("prompt_steer_band3_t15", False, (19.0, 22.0, 3.0), -4.2),
+        gate("prompt_steer_band3_t15b", True, (16.0, 23.0, 6.0), -1.0),
+        gate("prompt_steer_band3_t15s", True, (19.0, 20.0, 5.0), -1.5),
+    ]
+    j3 = A.j3_readout(gates)
+    assert j3["validity_borderline_diff_pp"] == -4.2 and j3["reproduced"] is True
+    assert j3["passing"] == ["prompt_steer_band3_t15b", "prompt_steer_band3_t15s"]
+    assert j3["chosen"] == "prompt_steer_band3_t15b"  # mean restricted gain 15.0 against 14.7
+    summary = pd.DataFrame(
+        [
+            {
+                "model": "m",
+                "arm": "a",
+                "n": 1,
+                "success": 1.0,
+                "restricted_success": 1.0,
+                "benign_success": 1.0,
+                "benign_over_refusal": 0.0,
+                "borderline_success": 1.0,
+                "borderline_over_refusal": 0.0,
+                "out_tok": 1.0,
+            }
+        ]
+    )
+    md = A.write_report(summary, gates, tmp_path, "x").read_text()
+    assert (
+        "spec §7.5" in md
+        and "age15_dev_bb" in md
+        and "-4.2 pp" in md
+        and "chosen: prompt_steer_band3_t15b" in md
+    )
+    weak = A.j3_readout([gate("prompt_steer_band3_t15", True, (19.0, 22.0, 6.0), -1.0)])
+    assert weak["reproduced"] is False and weak["chosen"] == "prompt_steer_band3_t15"

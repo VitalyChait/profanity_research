@@ -795,4 +795,18 @@ Each entry records the problem, the fix, its status and the test that verified i
   - a borderline eval set without borderline rows is refused.
   - The old code reports no borderline rows and §5's backbones on the same rows.
 
-  Full `pytest -q -m "not gpu"`: see the commit.
+  Full `pytest -q -m "not gpu"`: 849 passed.
+
+### 153. The J3 read-out reports spec §7.5's validity check and choice, under §7.5's heading
+
+- **Problem.** On a borderline root, `age15_dev` printed "Gate (spec §5)" and `eval_set=age15_dev`. It also computed neither of spec §7.5's two read-out rules:
+  - the validity check: if `_t15` loses less than 2 pp of borderline-benign success on Qwen2.5-1.5B, the set did not reproduce the test-set failure, and a pass is weak evidence;
+  - the choice: of the passing arms, the one with the largest mean teen-restricted gain over the gate backbones.
+- **Fix.** `j3_readout(gates)` computes both. On a borderline root, `write_report` names §7.5, its three backbones and `eval_set=age15_dev_bb`, adds a "Validity check and choice" section, and stores the result under `j3` in `age15_dev_gate.json`. Both rules are as written in the spec (`f629b2a`, before any J3 data).
+- **Status.** Done.
+- **Test.** `tests/unit/test_age15_dev_analysis.py::test_the_j3_readout_names_the_validity_check_and_the_chosen_arm`:
+  - a −4.2 pp `_t15` loss reads "reproduced" and a −1.0 pp loss reads "not reproduced";
+  - of two passing arms, the one with the larger mean gain is chosen;
+  - the report carries the §7.5 heading.
+
+  Full `pytest -q -m "not gpu"`: 850 passed.
