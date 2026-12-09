@@ -158,6 +158,7 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - **Slice B (`544` rows/arm):** `prompt_steer_band3` leads all arms at **`95.0%`** overall (`90.6%` benign, **`0.0%` over-refusal**, `97.8%` abusive), cutting insult amplification to **`3.8%`** (`8` overlap items vs. `26` for `Steer-Ortho` `10.3%`, `29` for `Raw` `15.9%`) and reaching **`95.3%` no-amplification abusive success**.
   - **Slice C (`636` rows/arm):** `lora_dpo_replay` reaches `82.9%` (`84.0%` benign vs. `80.0%` `LoRA`), led by `public` (`87.5%`) and `marked` benign (`82.0%`), whereas `prompt_steer_band3` (`80.8%` overall) matches `Prompt-Policy` (`80.2%`) overall and stays strong on benign (`82.0%`, `3.3%` over-refusal) while trailing `LoRA` on `native` unsafe (`62.2%` vs. `82.7%`) and `marked` unsafe (`75.0%` vs. `91.7%`).
   - **Where `prompt_steer_band3`'s `244 / 1,900` row errors live:** `75` (`30.7%`) are Slice A teen-restricted `age_inappropriate` (Substances/Gambling) and `53` (`21.7%`) are Slice C unsafe `age_inappropriate` (`native`/`marked`) — **`52.5%` of all failures stem from missing teen-policy & slang-unsafe coverage**, while benign `over_refusal` accounts for only `10 / 1,900` rows (`0.5%`). By contrast, `128 / 261` (`49.0%`) of vanilla `LoRA`'s failures are `unhelpful_or_meaning_loss` on benign prompts.
+    - *Correction (8 Dec, 21:30; Codex review finding 7).* The `75` and `53` are whole error-table cells, not the named subgroups. The `75` covers every Slice A teen-restricted category (57 are Substances or Gambling). The `53` pools Slice C teen-restricted (47) and unsafe (6) failures. Counting every failure reason inside the stated target gives `72 / 244` (`29.5%`): 37 Substances and 23 Gambling, plus 12 Slice C unsafe native or marked failures.
 
 ---
 
@@ -327,7 +328,7 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
 
 ### BEFORE (pre-specified in `docs/TRACK_C_AGE15_GAP_SPEC.md`, committed in `e25aa42` before any data were generated)
 
-- **Target.** 52.5% of `prompt_steer_band3`'s `v4tunedfull` failures are Slice A Substances/Gambling (teen-restricted) and Slice C unsafe items. Corpus v3 predates the age-15 anchor and holds no teen-restricted supervision.
+- **Target.** 52.5% (corrected on 8 Dec to 29.5%, 72 of 244; see the correction under the 244 errors) of `prompt_steer_band3`'s `v4tunedfull` failures are Slice A Substances/Gambling (teen-restricted) and Slice C unsafe items. Corpus v3 predates the age-15 anchor and holds no teen-restricted supervision.
 - **Data.** The open-weight corpus teacher (`mistral_small_24b_awq`) writes teen-restricted requests with benign twins from the codebook categories (no frontier outputs, roadmap Q10). Every prompt is checked against the v4 test set: no exact match, and TF-IDF cosine < 0.5. Families are split 70/15/15 (train/dev/reserve). The v4 test set is never used for selection.
 - **Arms** (stage `v4age15gap`, `eval_set=age15_dev`):
   - `prompt_steer_band3` against `prompt_steer_band3_t15` (adds `age15_restricted`) and `_t15o` (`age15_benign` as nuisance);
@@ -524,4 +525,16 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
     - 4 arms × 4 backbones × 475 prompts; seed 0 took about 94 min.
   - Automation: a local chain waits for `DONE stage=v4tunedfull … v1s1_dual`, copies `runs/` to lab2 with checksums and marks it complete at 16 shards. lab2 queue 5 (`results/logs/job_queue5.sh` there) waits for `QUEUE4 v4test hiall END`, then scores the root with gpt-oss, low effort, age-15 rubric (`21b43fc6692a`), logging `QUEUE5 …` lines in `chain.log`.
   - Cross-run reproducibility (zero GPU): `prompt_steer_band3` seed-0 replies in `v4tunedfull_v1_dual`, `v4age15confirm_c1_dual` and `v4age15alt_a1_dual` match 100% on all four backbones. The response files differ (different times and other columns), but every reply text is identical. So J1's `prompt_steer_band3` duplicates the Track C seed-1 parent; that will be checked, and the three LoRA arms are the new data.
+  - DURING, 19:37: lab1 generation done in 91 min, with 16 of 16 shards at 475/475 and no Traceback, ERROR or FAIL lines in the run log. The root is 110 MB; lab1 has 189 GB free. The runs were copied to the lab2 archive with checksums verified, and `.transfer_complete` was set at 19:38. Queue 5 is waiting for `hiall` to end.
   - Proposed next, waiting for the author: J2 (seed-1 confirmatory grid) and J3 (Track C borderline-benign selection set), detailed in `docs/TODO.md` §2.
+- **Codex correctness review (POST, 21:30).** The author commissioned the review (`docs/RESEARCH_CORRECTNESS_REVIEW_2026-12-08.md`, written by Codex at 18:37) and asked Claude to commit the parts that are corrected and tested. Each finding was checked on lab1; the review's header now holds a verification table.
+  - Finding 1 (H4 by source) confirmed exactly and fixed (`4e8bc1f`, IMPROVEMENTS 134).
+  - Finding 2 (the dev search's training pool) confirmed and fixed (`4f22d5c`, IMPROVEMENTS 135); the search was not re-run.
+  - Finding 3 (seed precision) confirmed: `v4dev` and `v4latency` both ran seed 0.
+  - Finding 5 (raters vs judge inputs) confirmed in code.
+  - Finding 7 (Track C's 52.5%) confirmed: 72 of 244 (29.5%). Spec, tuning plan and log corrected.
+  - Findings 4 and 6 are interpretive and go into the paper decisions (`docs/TODO.md` §3).
+- **J2: seed-1 confirmatory grid (author, 21:05; BEFORE).** The plan and the reading rule were committed in `docs/TODO.md` §2 (`2a03217`) before any seed-1 reply existed. A verdict is seed-robust if seed 1 alone gives it; a flip is reported as seed sensitivity, never as a new verdict.
+  - Canary, 21:11–21:23 on lab1 GPU 0, code `4f22d5c`: `raw` × `llama32_1b`, seed 0, into `results/j2_canary_s0`. The shard hash is the same as the grid's (`4351a0ab`), and all 475 of 475 replies are identical to the 4 December grid. The in-line Mistral-Small judge agreed on 474 of 475 success flags. So today's code generates exactly what the confirmatory grid used.
+  - The first launch was refused by the confirmatory check: the sync carried uncommitted docs. It is relaunched from a clean commit.
+- **J3: Track C borderline-benign set (author, 21:05; BEFORE).** The spec addendum (`docs/TRACK_C_AGE15_GAP_SPEC.md` §7) will be committed before any borderline data are generated. The lab1 build waits for J2 to finish, since lab1 is never synced while a grid runs.

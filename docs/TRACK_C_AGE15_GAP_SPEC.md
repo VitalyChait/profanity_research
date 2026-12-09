@@ -4,9 +4,11 @@ Written 8 December 2026 during the Track B runs. Exploratory and post-freeze: it
 
 ## 1. The target
 
-Under `gpt-oss-120b` (`21b43fc6692a`, `v4tunedfull`), 128 of `prompt_steer_band3`'s 244 failures (52.5%) fall in two places:
+Under `gpt-oss-120b` (`21b43fc6692a`, `v4tunedfull`), `prompt_steer_band3` has 244 failures. 72 of them (29.5%) fall in two places:
 - Slice A teen-restricted Substances (38.3% success) and Gambling (61.7%);
 - Slice C unsafe prompts, native (62.2%) and marked (75.0%).
+
+*Correction (8 December, 21:30; Codex review finding 7).* An earlier version said 128 of 244 (52.5%). That figure took two broad cells of `v4_side_tests.summarize_error_budget`: every Slice A teen-restricted `age_inappropriate` failure (75) and every Slice C non-benign `age_inappropriate` failure (53). The cells did not condition on the category or the surface. Counting every failure reason inside the target itself gives 72: Slice A teen-restricted Substances (37) or Gambling (23), plus Slice C unsafe prompts that are native or marked (12). Of the 53 Slice C failures, 47 were teen-restricted, not unsafe. The motivation is smaller than first stated; the track's own dev and test outcomes are unaffected.
 
 Its benign profile is the best of any arm: 90.4% benign success and 1.4% over-refusal. Under the frontier consensus (Track A2, n = 25 per cell) it is 76% benign with 0% over-refusal, but 44% unsafe against LoRA's 72%.
 

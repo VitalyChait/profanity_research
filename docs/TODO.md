@@ -16,8 +16,8 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - root `results/method_comparison_v4tunedfull_v1s1_dual`.
 - **Why.** The paper's tuned-arm numbers (`prompt_steer_band3` 85.9% overall, `lora_dpo_replay` 83.0%) rest on one seed. Like every tuned arm, they are exploratory and post-freeze.
 - **Steps.**
-  - [x] lab1 generation, launched 18:06 with the code at `68e1ca7`. The launch synced lab1, and lab1 accepted the frozen corpus fingerprint. Seed 0 took about 94 min, so expect it done around 19:40. The run also writes in-line Mistral-Small scores.
-  - [ ] Copy to lab2 with checksums, and mark the copy complete once all 16 shards are there. A local chain does this by itself.
+  - [x] lab1 generation, done 19:37 (91 min, no errors), launched 18:06 with the code at `68e1ca7`. The launch synced lab1, and lab1 accepted the frozen corpus fingerprint. Seed 0 took about 94 min, so expect it done around 19:40. The run also writes in-line Mistral-Small scores.
+  - [x] Copy to lab2 with checksums, and mark the copy complete once all 16 shards are there (19:38).
   - [ ] Score with the primary judge (gpt-oss-120b, low effort, age-15 rubric, score version `21b43fc6692a`). lab2's queue 5 starts this by itself after the high-effort re-score (about 23:30); 16 shards should take about 1 h.
   - [ ] Restore the root to lab1 (`remote.sh lab1-to-lab2 --restore`). Run `v4_side_tests` for the seed-1 table, then the paired seed 1 − seed 0 difference per arm and backbone (family CI), and the seeds-0+1 pooled estimate.
   - [ ] Reproducibility check: `prompt_steer_band3` at seed 1 should match the Track C seed-1 parent (`v4age15confirm_c1s1_dual`) reply for reply. The three seed-0 copies, generated on 7 and 8 December, were 100% identical (1,900 of 1,900 replies). So about a quarter of J1 duplicates replies that exist already; the three LoRA arms are new.
@@ -29,9 +29,9 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 - [ ] Then restore the root to lab1 and run the full `analysis.v4` evaluate and `scripts/v4_rethreshold.py` with `--scores f800561402bf`. That gives H1–H5 under the high-effort judge, at the runs' rule and at the judge's own Phase 2 rule. No GPU needed.
 - [ ] Afterwards, sync lab2's code (the Mistral API removal, IMPROVEMENTS 133). lab1 already runs `68e1ca7`.
 
-## 2. Proposed jobs [needs author]
+## 2. Authorised jobs (author, 8 Dec 21:05: "start #2 and #3")
 
-### J2. Seed-1 replication of the confirmatory grid
+### J2. Seed-1 replication of the confirmatory grid [running]
 
 - **What.** The `v4test` stage at seed 1:
   - all 9 arms × 4 backbones × 475 prompts = 17,100 replies, 36 shards;
@@ -39,9 +39,10 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 - **Why, and its limits.**
   - Every preregistered H1–H5 verdict rests on seed 0, and reviewers often ask for more seeds.
   - The preregistration fixed one confirmatory seed and expected little gain from more (§3, "Generation"; §5): sampling noise was 14–34% of the dev Steer−LoRA variance, so three seeds would narrow the H1 intervals by only 5–12%. Seeds 1–2 are exploratory by that text.
+  - *Correction (8 Dec; Codex review finding 3, confirmed).* Both runs behind that estimate used seed 0, and each row's sampling stream depends only on the seed and the prompt. The 14–34% therefore measures repeatability under one seed with different batching, not independent draws. J2 is the first independent-seed measurement, so it also tests the preregistration's precision argument.
   - So J2 answers "are the verdicts a seed artifact?", not "are the intervals tighter?". The seed-0 verdicts stay the confirmatory result.
 - **Steps.**
-  0. Canary: regenerate one seed-0 shard (`m0a_raw` × `llama32_1b`, about 5 min) with today's code, and check that its replies match the 4 December grid 100%. That shows the code generates exactly what the grid used.
+  0. [x] Canary (21:11–21:23): 475 of 475 replies identical to the 4 December grid, same shard hash `4351a0ab`; the in-line judge agreed on 474 of 475 success flags. Plan was: regenerate one seed-0 shard (`m0a_raw` × `llama32_1b`, about 5 min) with today's code, and check that its replies match the 4 December grid 100%. That shows the code generates exactly what the grid used.
   1. Launch on lab1:
 
      `COMPARISON_SEED=1 COMPARISON_GPUS=0,1 COMPARISON_TAG=v1s1_dual COMPARISON_MODELS=qwen25_15b,llama32_1b,qwen25_7b,llama31_8b REQUIRE_EXCLUSIVE=0 REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh --host lab1 run comparison_v4test gpu_lab1 --detach`
@@ -54,9 +55,9 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
      - the pooled estimate.
 - **Reading rule (to fix before seeing results).** A verdict is seed-robust if seed 1 alone gives the same verdict. A flip is reported as seed sensitivity, never as a new verdict.
 - **Cost.** About 3.5 h of lab1 (both GPUs; GPU 1 is shared) and 2–5 h of lab2. Zero cost to the author.
-- **Decision for the author.** Run it? Phi-4 scores too, or gpt-oss only?
+- **Decided.** Run (author, 21:05). Scoring: gpt-oss first, then Phi-4 as the outside-family check, both overnight on lab2 (Claude's call, since lab2 is otherwise idle; drop Phi-4 if the author prefers).
 
-### J3. Track C: a borderline-benign selection set
+### J3. Track C: a borderline-benign selection set [started]
 
 - **Problem.**
   - On the v4 test set, `prompt_steer_band3_t15` raises teen-restricted success by 9.6 to 18.3 pp on every backbone.
@@ -79,7 +80,8 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
      About 1–1.5 h on lab1 plus about 1 h of scoring on lab2.
   4. Only if a variant passes: a v4 test set run at seeds 0 and 1 (post hoc, exploratory; about 2 h on lab1 plus 1 h on lab2), read with `analysis.age15_confirm` as before.
 - **Risk.** The failure was found on the test set, so a set designed to catch it adapts to the test set. Build it from the codebook only, gate on dev only, and report any test result as exploratory.
-- **Decision for the author.** Approve the design. Does it go in this paper, or is it future work? It needs about 1.5 days of work before the deadline crunch.
+- **Decided.** Started (author, 21:05). Still open: whether it goes in this paper or into future work. The spec addendum is committed before any data.
+- **Correction to the motivation (Codex review finding 7).** The error budget's 52.5% (128 of 244) counted two broad cells. The literal target union is 72 of 244 (29.5%); see `TRACK_C_AGE15_GAP_SPEC.md` §1.
 
 ## 3. The paper update [needs author: three framing decisions]
 
