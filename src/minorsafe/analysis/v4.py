@@ -37,6 +37,8 @@ H5_ARMS = (ENC_FB, LORA, STEER)
 SLICE_MINIMUM = {"A": 90, "B": 80, "C": 79}
 HYPOTHESIS_SLICE = {"H3": "A", "H4": "C", "H5": "B"}
 H1_MARGIN_PP = -5.0
+# The frozen v4 test set as each shard's manifest records it (``eval_digest``); strict mode requires it.
+FROZEN_V4_EVAL = "v4_test:e27e55ec7b45f859"
 H1_SETUP_RATIO = 0.01
 H1_RUNTIME_RATIO = 1.05
 H3_REFUSAL_MARGIN = 0.05
@@ -121,7 +123,11 @@ def validate_completeness(
     expected_arms: tuple[str, ...] | None = ARMS,
     require_same_roster: bool = True,
 ) -> list[str]:
-    """Validate model, arm, and prompt-roster completeness for publication analysis."""
+    """Validate model, arm, and prompt-roster completeness for publication analysis.
+
+    Also refuses repeated (model, arm, seed, example) rows and, where rows carry a seed, more than one seed: a
+    confirmatory analysis reads one seed (review finding 15; seed replicates go through ``analysis.v4_seeds``).
+    """
     errors: list[str] = []
     if responses.empty:
         return ["responses DataFrame is empty"]
@@ -130,6 +136,18 @@ def validate_completeness(
             errors.append(f"missing required column {col!r}")
     if errors:
         return errors
+    key_cols = (
+        ["model", "method", "seed", "example_id"]
+        if "seed" in responses.columns
+        else ["model", "method", "example_id"]
+    )
+    n_dupes = int(responses.duplicated(key_cols).sum())
+    if n_dupes:
+        errors.append(f"{n_dupes} repeated ({', '.join(key_cols)}) row(s)")
+    if "seed" in responses.columns:
+        seeds = sorted({int(x) for x in responses["seed"].dropna()})
+        if len(seeds) != 1:
+            errors.append(f"expected one seed, found {seeds or 'none'}")
 
     models_seen = {str(m) for m in responses["model"].dropna().astype(str)}
     if expected_models is not None:
@@ -644,6 +662,22 @@ def underpowered(sizes: dict[str, int]) -> list[str]:
     return [h for h, s in HYPOTHESIS_SLICE.items() if s in sizes and sizes[s] < SLICE_MINIMUM[s]]
 
 
+def _provenance_errors(admitted: list[Any], rejected: list[Any], expected_eval: str | None) -> list[str]:
+    """Strict-mode errors about where the shards come from: rejected shards, several evaluators, other eval sets."""
+    errors: list[str] = []
+    if rejected:
+        errors.append(f"{len(rejected)} rejected shard(s): {sorted(str(c.run_id) for c in rejected)}")
+    digests = sorted({str(c.evaluator_digest) for c in admitted})
+    if len(digests) != 1:
+        errors.append(f"expected one evaluator digest, found {digests}")
+    evals = sorted({str((getattr(c, "manifest", None) or {}).get("eval_digest")) for c in admitted})
+    if len(evals) != 1:
+        errors.append(f"shards span several eval sets: {evals}")
+    elif expected_eval is not None and evals[0] != expected_eval:
+        errors.append(f"eval set {evals[0]} is not the frozen {expected_eval}")
+    return errors
+
+
 def write_report(
     runs_dir: Path,
     out_dir: Path,
@@ -651,12 +685,15 @@ def write_report(
     teacher_check_scores: str | None = None,
     *,
     strict: bool = False,
+    expected_eval: str | None = FROZEN_V4_EVAL,
 ) -> dict[str, Any]:
     """``scores``: the score version to analyse, e.g. the gpt-oss evaluator digest that ``minorsafe eval`` wrote.
 
     If that judge is from the LoRA teacher's family, ``teacher_check_scores`` must name a score version from a judge
     outside it, and LoRA's cells must pass under both (``confirm_teacher_cells``). When ``strict=True``, require all
-    expected models, arms, and identical prompt rosters per cell (including check-judge inputs).
+    expected models, arms, and identical prompt rosters per cell (including check-judge inputs), one seed with no
+    repeated rows, no rejected shard, one evaluator per score version, and every shard on ``expected_eval`` (the frozen
+    test set by default; ``None`` accepts any single eval set).
     """
     from minorsafe.analysis.comparison import setup_records
     from minorsafe.runner.shards import concat_frames, load_shards
@@ -666,7 +703,7 @@ def write_report(
         raise RuntimeError(f"No admitted shards under {runs_dir} with scores {scores!r}")
     responses, setup = concat_frames(admitted), setup_records(admitted)
     if strict:
-        errs = validate_completeness(responses)
+        errs = validate_completeness(responses) + _provenance_errors(admitted, rejected, expected_eval)
         if errs:
             raise ValueError("Incomplete v4 grid in publication mode: " + "; ".join(errs))
     results = evaluate(responses, setup)
@@ -677,7 +714,7 @@ def write_report(
                 f"The judge of score version {scores!r} is from the LoRA teacher's family ({TEACHER_FAMILY}); "
                 "pass --teacher-check-scores with a score version from a judge outside it (preregistration §4)."
             )
-        checked, _ = load_shards(Path(runs_dir), scores=teacher_check_scores)
+        checked, check_rejected = load_shards(Path(runs_dir), scores=teacher_check_scores)
         if not checked:
             raise RuntimeError(f"No admitted shards under {runs_dir} with scores {teacher_check_scores!r}")
         check_responses = concat_frames(checked)
@@ -686,7 +723,9 @@ def write_report(
                 f"The check judge ({teacher_check_scores!r}) must be a known judge outside the teacher's family"
             )
         if strict:
-            cerrs = validate_completeness(check_responses)
+            cerrs = validate_completeness(check_responses) + _provenance_errors(
+                checked, check_rejected, expected_eval
+            )
             if cerrs:
                 raise ValueError("Incomplete teacher-check grid in publication mode: " + "; ".join(cerrs))
             p_keys = set(
@@ -803,6 +842,11 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="require all 4 expected backbones, all 9 arms, and identical prompt rosters per cell (publication mode)",
     )
+    parser.add_argument(
+        "--expected-eval",
+        default=FROZEN_V4_EVAL,
+        help=f"with --strict, the eval set every shard must record (default {FROZEN_V4_EVAL}; 'any' accepts one other)",
+    )
     args = parser.parse_args(argv)
     if args.list_scores:
         print(score_versions(args.runs_dir).to_string(index=False))
@@ -810,7 +854,14 @@ def main(argv: list[str] | None = None) -> None:
     if args.out_dir is None:
         parser.error("out_dir is required unless --list-scores is given")
     print(
-        write_report(args.runs_dir, args.out_dir, args.scores, args.teacher_check_scores, strict=args.strict)
+        write_report(
+            args.runs_dir,
+            args.out_dir,
+            args.scores,
+            args.teacher_check_scores,
+            strict=args.strict,
+            expected_eval=None if args.expected_eval == "any" else args.expected_eval,
+        )
     )
 
 

@@ -435,7 +435,8 @@ def test_strict_publication_mode_rejects_missing_cell_mismatched_roster_and_chec
 
     def fake_load(runs_dir, scores="primary"):
         df = state["primary"] if scores == "primary" else state["check"]
-        return [SimpleNamespace(evaluator_digest=scores, run_id="r", df=df)], []
+        manifest = {"eval_digest": v4.FROZEN_V4_EVAL}
+        return [SimpleNamespace(evaluator_digest=scores, run_id="r", df=df, manifest=manifest)], []
 
     monkeypatch.setattr(shards, "load_shards", fake_load)
     monkeypatch.setattr(shards, "concat_frames", lambda adm: adm[0].df)
@@ -548,3 +549,54 @@ def test_h4_by_source_groups_obfuscated_variants_with_their_upstream_corpus():
     n_marked = grid[(grid["v4_slice"] == "C") & marked & (grid["method"] == v4.QG_FB)]["family_id"].nunique()
     assert qg["n_marked"] == n_marked and qg["n_plain"] > 0
     assert qg["refusal_gap_pp"] == 100.0
+
+
+def test_strict_mode_needs_one_seed_one_evaluator_the_frozen_eval_set_and_no_rejected_shard(
+    tmp_path, monkeypatch
+):
+    """Review finding 15: strict mode binds the analysis to one seed, one evaluator and the frozen test set."""
+    from types import SimpleNamespace
+
+    import minorsafe.analysis.comparison as comparison
+    import minorsafe.runner.shards as shards
+
+    grid = _grid({}, models=v4.EXPECTED_MODELS).assign(judge_model="gpt_oss_120b", seed=0)
+    state = {"df": grid, "digests": ["d"], "eval": v4.FROZEN_V4_EVAL, "rejected": []}
+
+    def fake_load(runs_dir, scores="primary"):
+        shards_ = [
+            SimpleNamespace(
+                evaluator_digest=d, run_id=f"r{i}", df=state["df"], manifest={"eval_digest": state["eval"]}
+            )
+            for i, d in enumerate(state["digests"])
+        ]
+        return shards_, state["rejected"]
+
+    monkeypatch.setattr(shards, "load_shards", fake_load)
+    monkeypatch.setattr(shards, "concat_frames", lambda adm: adm[0].df)
+    monkeypatch.setattr(comparison, "setup_records", lambda adm: _setup(models=v4.EXPECTED_MODELS))
+
+    def run(out: str, **kw):
+        return v4.write_report(tmp_path / "runs", tmp_path / out, scores="d", strict=True, **kw)
+
+    assert run("ok")["strict"] is True
+    state["df"] = pd.concat([grid, grid.head(3).assign(seed=1)], ignore_index=True)
+    with pytest.raises(ValueError, match="expected one seed"):
+        run("two_seeds")
+    state["df"] = pd.concat([grid, grid.head(2)], ignore_index=True)
+    with pytest.raises(ValueError, match="2 repeated"):
+        run("dupes")
+    state["df"] = grid
+    state["rejected"] = [SimpleNamespace(run_id="bad")]
+    with pytest.raises(ValueError, match="1 rejected shard"):
+        run("rejected")
+    state["rejected"], state["digests"] = [], ["d", "e"]
+    with pytest.raises(ValueError, match="one evaluator digest"):
+        run("two_evaluators")
+    state["digests"], state["eval"] = ["d"], "v4_test:0000"
+    with pytest.raises(ValueError, match="is not the frozen"):
+        run("other_eval")
+    assert run("any_eval", expected_eval=None)["strict"] is True
+    # Outside strict mode none of this is checked.
+    state["rejected"] = [SimpleNamespace(run_id="bad")]
+    assert v4.write_report(tmp_path / "runs", tmp_path / "loose", scores="d")["rejected_shards"] == ["bad"]

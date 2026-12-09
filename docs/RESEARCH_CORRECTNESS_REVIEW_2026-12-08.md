@@ -100,7 +100,7 @@ Claude checked each claim against the code, the frozen test set on lab1 or the s
 | 12 | Teacher-family contrast measures relative ratings | Not yet checked. |
 | 13 | Frontier agreement compares different inputs | Not yet checked; `scripts/audit_instruments_v4.py` can recompute it on the same-input subset. |
 | 14 | Track C documented gates differ from executed ones | Not yet checked. Track C stays exploratory and out of the paper. |
-| 15 | Strict check not anchored to roster or seed | **Confirmed** by reading `validate_completeness`. J2's seed comparison checks seeds and keys (`v4_seeds.check_replicates`, IMPROVEMENTS 139); `analysis.v4 --strict` itself is not yet hardened. |
+| 15 | Strict check not anchored to roster or seed | **Confirmed** by reading `validate_completeness`. **Fixed** (IMPROVEMENTS 143): strict mode now refuses repeated keys, mixed seeds, rejected shards, several evaluators and any eval set other than the frozen `v4_test:e27e55ec7b45f859`; the real roots pass unchanged. The `.minorsafe_source.json` precedence in `prereg.py` is not yet changed. |
 | 16 | Agreement scorer: lexical refusal; merge-order bug | Merge-order bug **confirmed and fixed** (IMPROVEMENTS 141). On lab1, the old code with Mistral Large 4 first would have reported gpt-oss at 74% on Phase 3 instead of 88%. Every stored report used a complete judge first and is unchanged. The audit sentence now says recomputed success matched on every reply each judge scored (Mistral-Large-4: 72). |
 | 17 | Release path rebuilds corpus v3 | Not yet checked. |
 | 18 | Tuned LoRA setup tokens omit forward-only work | Not yet checked. It affects only tuned-arm costs, which the paper does not compare. |

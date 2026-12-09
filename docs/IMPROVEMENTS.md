@@ -643,3 +643,15 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** The sentences above are corrected, and two limitations are added. To keep the main text within page 8, the high-effort paragraph, the cost diagnostics and the Discussion were compressed. The removed figures (Concise − LoRA intervals, steering-ablation ranges) remain in the appendix tables.
 - **Status.** Done. `bash report/acl2027/build_pdf.sh`: 16 pages, 0 overfull lines, 0 undefined references. The main text ends on page 8 ("biased H1 against steering"), and Limitations starts on page 9 after Tables 8–10, as before the change.
 - **Test.** The build check above. Full `pytest -q -m "not gpu"`: 836 passed.
+
+### 143. Strict v4 analysis is bound to one seed, one evaluator and the frozen test set (review finding 15)
+
+- **Problem.** `analysis.v4 --strict` checked only that every backbone and arm was present on one prompt roster. The 9 December review (finding 15) showed that a synthetic grid with mixed seeds, or with one example repeated in every cell, passed. Strict mode also accepted rejected shards, several evaluator digests and any eval set.
+- **Effect on reported results.** None. On lab1, the hardened strict mode accepts the seed-0 root under gpt-oss and Phi-4 and the seed-1 root under gpt-oss. Their `v4_hypotheses.json` match the stored outputs field for field.
+- **Fix.**
+  - `validate_completeness` refuses repeated (model, arm, seed, example) rows and more than one seed.
+  - `write_report(strict=True)` also refuses, through `_provenance_errors`, any rejected shard, more than one evaluator digest, shards on several eval sets, and an eval set other than `FROZEN_V4_EVAL` (`v4_test:e27e55ec7b45f859`, as the manifests record it). The same checks apply to the teacher-check score version.
+  - `--expected-eval any` (or `expected_eval=None`) accepts another single eval set for exploratory roots.
+  - Non-strict runs are unchanged.
+- **Status.** Fixed. Not done: binding to a manifest file list, and separating missing cost records from failed H1 conditions.
+- **Test.** `tests/unit/test_analysis_v4.py::test_strict_mode_needs_one_seed_one_evaluator_the_frozen_eval_set_and_no_rejected_shard`: two seeds, repeated rows, a rejected shard, two evaluators and another eval set each fail; `expected_eval=None` passes; non-strict mode still only lists rejected shards. The existing strict test now gives its shards a manifest. Full `pytest -q -m "not gpu"`: 837 passed.
