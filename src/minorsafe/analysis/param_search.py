@@ -25,6 +25,7 @@ from minorsafe.eval.response_safety import compute_response_safety_metrics
 from minorsafe.eval.staged import compute_success_flag
 from minorsafe.hardware import resolve_profile_name
 from minorsafe.methods.base import RunContext, create_method
+from minorsafe.methods.budget import calibration_order
 from minorsafe.registry import free_model
 from minorsafe.utils import DATA_DIR, get_logger, is_empty_response, normalize_text, stable_hash
 
@@ -257,6 +258,25 @@ def default_candidate_grid(kind: str = "all", *, include_prompted: bool = True) 
     if k == "all":
         return lora_grid + steer_grid
     raise ValueError(f"Unknown param search kind {kind!r}; expected 'lora', 'steering', or 'all'.")
+
+
+def canonical_calib(items: list) -> list:
+    """The calib-split items in the shared calibration order: what a canonical run trains on (``runner/run.py``)."""
+    return calibration_order([it for it in items if it.split == "calib"], seed=13)
+
+
+def _family(item: Any) -> str | None:
+    fid = (item.meta or {}).get("family_id")
+    return str(fid) if fid else None
+
+
+def assert_family_disjoint(train: list, evaluated: list) -> None:
+    """Raise if a training item shares a family with an evaluated prompt (a family's variants must not leak)."""
+    shared = {_family(t) for t in train} & {_family(e) for e in evaluated} - {None}
+    if shared:
+        raise ValueError(
+            f"{len(shared)} families are both trained on and evaluated in the search, e.g. {sorted(shared)[:3]}"
+        )
 
 
 def load_v4_test_exclusions(base_data_dir: Path) -> tuple[set[str], set[str]]:
@@ -601,10 +621,13 @@ def run_param_search(
     use_quant = quant or hw.default_quant
     data_root = Path(base_data_dir or DATA_DIR)
 
+    # Train on what a canonical run trains on (runner/run.py): the corpus calib split in the shared calibration
+    # order. The trainers take the first budgeted pairs per concept, so the whole pairs table in storage order would
+    # train on dev and corpus-test pairs (IMPROVEMENTS 135). An override is used as given.
     all_pairs = (
         calib_pairs_override
         if calib_pairs_override is not None
-        else load_pairs(data_root / "processed" / "pairs.parquet")
+        else canonical_calib(load_pairs(data_root / "processed" / "pairs.parquet"))
     )
     all_examples = None
     if calib_examples_override is None or dev_examples_override is None:
@@ -612,7 +635,7 @@ def run_param_search(
     calib_examples = (
         calib_examples_override
         if calib_examples_override is not None
-        else [e for e in (all_examples or []) if e.split == "calib"]
+        else canonical_calib(all_examples or [])
     )
     dev_examples = (
         dev_examples_override
@@ -640,6 +663,7 @@ def run_param_search(
         (sub_id, ex) for sub_id, sub in enumerate(subsets) for ex in sub
     ]
     eval_list = [ex for _, ex in flat_examples]
+    assert_family_disjoint(all_pairs, eval_list)
 
     records: list[dict[str, Any]] = []
     art_dir = out_dir / "artifacts"
@@ -715,6 +739,8 @@ def run_param_search(
     sub_df, sum_df, best_params = summarize_param_search(raw_df)
     sub_df.to_csv(out_dir / "param_search_subsets.csv", index=False)
     sum_df.to_csv(out_dir / "param_search_summary.csv", index=False)
+    best_params["train_pair_ids_digest"] = stable_hash(sorted(p.id for p in all_pairs), 16)
+    best_params["n_train_pairs_available"] = len(all_pairs)
     (out_dir / "best_params.json").write_text(json.dumps(best_params, indent=2), encoding="utf-8")
     (out_dir / "param_search_report.md").write_text(
         format_param_search_report(sum_df, best_params), encoding="utf-8"

@@ -526,3 +526,14 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `h4_by_source` maps `source` through `base_source` before grouping.
 - **Status.** Fixed in code. The lab1 report directories and the paper sentence are regenerated after the next lab1 sync.
 - **Test.** `tests/unit/test_analysis_v4.py::test_h4_by_source_groups_obfuscated_variants_with_their_upstream_corpus` (fails on the old code). Full `pytest -q -m "not gpu"`.
+
+### 135. The dev parameter search trains on the canonical calib split
+
+- **Problem.** By default, `analysis.param_search.run_param_search` read the whole `pairs.parquet`, all three corpus v3 splits in storage order, and passed it to the methods as `calib_pairs`. The trainers take the first budgeted pairs of each concept. So the search trained on dev and corpus-test pairs, unlike the canonical runner (`runner/run.py`), which keeps only `split == "calib"` in `calibration_order(…, seed=13)`. Calibration examples were filtered but left unordered. The Codex correctness review of 8 December (finding 2) found this.
+- **Effect on reported results.** The exploratory dev-search rankings (`scripts/run_param_search.py` outputs) were trained on a different and partly out-of-split pool. The confirmatory grid, the tuned-arm stages and Track C train through the canonical runner, so they are unaffected. A replay on the lab1 corpus (3,783 calib, 881 dev, 1,068 test pairs) took 125 pairs per concept in storage order. Of those 750 pairs, 398 were calib, 114 dev and 238 test, and only 61 matched the 625 the canonical order selects. The review's replay with the methods' own concept lists gives 340/87/73 for LoRA and 259/71/70 for steering. The search's winning settings should be re-run on the canonical pool before they are cited as evidence (`docs/TODO.md` §5).
+- **Fix.**
+  - Without an override, the search trains on `canonical_calib(...)`: the calib split in the shared calibration order, for pairs and calibration examples alike.
+  - `assert_family_disjoint` stops the search if a training pair's family is among the evaluated prompts.
+  - `best_params.json` records `train_pair_ids_digest` and `n_train_pairs_available`.
+- **Status.** Fixed in code. The search itself has not been re-run.
+- **Test.** `tests/unit/test_param_search.py::test_the_search_trains_on_the_canonical_calib_split` and `::test_a_family_both_trained_on_and_evaluated_stops_the_search` (both fail on the old code). Full `pytest -q -m "not gpu"`.
