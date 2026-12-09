@@ -88,11 +88,10 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 
 ### Review findings 8–20 (Codex, 9 Dec; verified by Claude at 04:30, see the review doc's table)
 
-- [x] Fixed: 15 (strict mode, IMPROVEMENTS 143) and 16 (scorer merge order, IMPROVEMENTS 141). Paper corrected: 8, 9, 10 (H3 wording), 11 and 20 (IMPROVEMENTS 142).
+- [x] Fixed: 15 (strict mode, IMPROVEMENTS 143) and 16 (scorer merge order, IMPROVEMENTS 141). Paper corrected: 8, 9, 10 (H3 wording), 11 and 20 (IMPROVEMENTS 142), 12 (151), 17 (parse counts, 148) and 19 (150).
 - [ ] **[needs author]** Whether to add, given the page budget:
   - 10: an up-front sentence on the equal-family estimand, and one on the reply-weighted check (run 9 Dec, IMPROVEMENTS 145: no H1a or H2 cell changes);
-  - 19: whether to move the encoder's 46.7% benign fallback (now in the Guards paragraph and Appendix C, IMPROVEMENTS 150) beside H2;
-  - 12: the teacher-family contrast as relative scoring.
+  - 19: whether to move the encoder's 46.7% benign fallback (now in the Guards paragraph and Appendix C, IMPROVEMENTS 150) beside H2.
 - [ ] Open (14 recorded as deviations in the Track C spec §8): 17's redistribution decision for the author (release path, round trip and manifest done, IMPROVEMENTS 149; parse counts, 148); 18 (tuned-LoRA forward-only setup tokens: confirmed, deferred until a tuned-arm cost comparison). The `prereg.py` stamp precedence is fixed (IMPROVEMENTS 144).
 
 ## 3. The paper update [needs author: three framing decisions]

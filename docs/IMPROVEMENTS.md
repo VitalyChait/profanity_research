@@ -760,3 +760,17 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Layout.** The change leaves the page layout as it was. Main-text Tables 8–10 still float onto page 9, as they have since 6 December; this is already tracked in `docs/TODO.md` §3 (decision 2).
 - **Status.** Done. The author may move or drop the main-text clause.
 - **Test.** `tests/unit/test_v4_diagnostics.py::test_guard_actions_count_interventions_from_the_pipeline_log` and `::test_guard_action_macros`.
+
+### 151. The high-effort judge is described as the best of 16 configurations on the audit, not "closest to the raters" (review finding 12)
+
+- **Problem.** The sensitivity paragraph called high-effort gpt-oss "the open-weight configuration closest to the raters (κ 0.60)". That κ is the maximum over the 16 local configurations compared on the same 150 Phase 3 audit replies (`RESEARCH_TODO_LOG.md`, Track B). It is selected on the audit and is not an external estimate. With a rule refit on Phase 2, the rater-rubric configuration reached 0.676 held-out, so "closest" holds only under the runs' rule. The 9 December review (finding 12) flagged this.
+- **Checked, no change needed.** The teacher-family contrast is already worded relative to the family-free judges ("Relative to the other arms … rated LoRA higher than the family-free judges did"), names Mistral-Large-4's 14-run subset and its comparison arms, and sits next to the audit's LoRA-leniency estimate. The audit's LoRA oversampling is stated.
+- **Fix.**
+  - `main_v4.tex`: the paragraph now reads "the best of 16 open-weight configurations on this audit (κ 0.60, selected on it)".
+  - Restoring the main text's last line to page 8: entry 150's Guards clause and this change had pushed the Discussion's final line onto page 9. Three edits brought it back:
+    - the Guards clause was compressed;
+    - "the three judges that scored every reply" became "the three complete judges";
+    - "yet still trails … lead there" became "yet trails … lead".
+  - The PDF builds at 16 pages with 0 overfull lines and 0 undefined references. The Discussion's final sentence is on page 8, checked by its text and not only by where Limitations starts.
+- **Status.** Done.
+- **Test.** The PDF build check above. There is no code change.

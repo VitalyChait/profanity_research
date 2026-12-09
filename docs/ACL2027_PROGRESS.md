@@ -28,7 +28,7 @@ Keep this block current. The dated entries below it record each session, newest 
     - Track C's executed gates are recorded as deviations in its spec (14).
     - Tuned-LoRA setup tokens: confirmed and deferred (18).
   - Regenerated tables match the committed ones byte for byte apart from new macros. The main text still ends on page 8, but Tables 8–10 still float onto page 9 (`docs/TODO.md` §3, decision 2).
-  - For the author (`docs/TODO.md` §2): the estimand sentence (10), moving the fallback rate beside H2 (19), relative-scoring wording (12), and what the release may redistribute (17).
+  - For the author (`docs/TODO.md` §2): the estimand sentence (10), moving the fallback rate beside H2 (19), and what the release may redistribute (17).
 - *Running:* Phi-4 on J2 (lab2 queue 6, engine up 03:20, about 2 h 46 min); then the lab2 code sync and queue 7 for J3's gate run (`v4age15bb_bb1_dual`, generated on lab1 by 02:20). lab1 is idle and synced to `0a062a3`.
 
 **8 December, late evening (22:10–23:45; author: "Do what you think I should do. The machine can run"):**
