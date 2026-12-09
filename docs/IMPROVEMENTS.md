@@ -1132,3 +1132,11 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** A swap requires strictly opposite signs, `sign(d_benign) * sign(d_restricted) < 0`, which also puts w* strictly inside (0, 1).
 - **Status.** Code fixed. Regeneration waits for lab1 (VPN down since 18:00).
 - **Test.** `tests/unit/test_v4_mix.py::test_a_zero_difference_is_a_tie_at_the_edge_not_a_swap`: zero on either side, both zero, NaN and same sign give no swap, and −0.1/+0.3 gives 0.75. The old expression returns 1.0 and −0.0 for the two zero cases.
+
+### 174. Audit sheet cells never open as Excel formulas
+
+- **Problem.** When Excel opens a CSV, a cell starting with `=`, `+`, `-` or `@` is read as a formula. LLM replies often open with a Markdown bullet ("- Talk to…"), which would show the rater `#NAME?` instead of the reply, and saving would overwrite the text. `prepare_matched_audit.py` wrote replies as they were.
+- **Effect.** None on the sheet built for 10 December: none of its 120 × 4 text cells starts with one of these characters (checked by count), so a rebuild is byte-identical.
+- **Fix.** `excel_safe` puts a space before a dialogue, reference or reply cell that starts with one of them. The text otherwise reads the same, and the intake's text check (IMPROVEMENTS 172) ignores it.
+- **Status.** Done.
+- **Test.** `tests/unit/test_prepare_matched_audit.py::test_no_sheet_cell_opens_as_an_excel_formula`: replies opening with each of the four characters are written so that no text cell starts with one, and their text is otherwise unchanged.

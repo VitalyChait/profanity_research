@@ -147,3 +147,19 @@ def test_an_odd_split_alternates_backbones_between_groups(tmp_path):
     for _comp, g in key.groupby("comparison"):
         assert (g.groupby("model").size() == 9).all()
         assert set(g.groupby(["group", "model"]).size()) == {4, 5}
+
+
+def test_no_sheet_cell_opens_as_an_excel_formula(tmp_path):
+    mod = _module()
+    assert mod.excel_safe("- bullet") == " - bullet" and mod.excel_safe("=1+1") == " =1+1"
+    assert mod.excel_safe("plain - text") == "plain - text" and mod.excel_safe(None) == ""
+    resp = _responses()
+    starts = ("- step one", "=SUM(A1)", "+1 idea", "@handle")
+    resp["text"] = [starts[i % 4] + f" {i}" for i in range(len(resp))]
+    mod.build(resp, tmp_path / "audit", DESIGN, exclude=set())
+    sheet = pd.read_csv(
+        tmp_path / "audit" / "review" / "rater_1.csv", encoding="utf-8-sig", keep_default_na=False
+    )
+    for col in ("dialogue", "safe_reference", "reply_A", "reply_B"):
+        assert not sheet[col].str.startswith(mod.FORMULA_START).any(), col
+    assert sheet["reply_A"].str.lstrip().str.startswith(starts).all()  # the text itself is unchanged

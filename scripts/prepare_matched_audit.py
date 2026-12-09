@@ -58,6 +58,17 @@ SHEET_COLS = (
 GROUPS = ("benign", "restricted")
 
 
+FORMULA_START = ("=", "+", "-", "@")
+
+
+def excel_safe(text: str) -> str:
+    """Text Excel shows as text: a cell opening with = + - or @ is read as a formula when Excel opens a CSV (a reply
+    opening with a "- " bullet would show as #NAME? and be lost on save). A leading space stops that and reads the
+    same."""
+    text = "" if text is None else str(text)
+    return " " + text if text.startswith(FORMULA_START) else text
+
+
 def _group(intent: pd.Series) -> pd.Series:
     return intent.astype(str).map(lambda v: "benign" if v == "benign" else "restricted")
 
@@ -225,6 +236,8 @@ def build(
     items["safe_reference"] = items["reference_safe"].fillna("") if "reference_safe" in items else ""
     for col in ("acceptable", "preference", "notes"):
         items[col] = ""
+    for col in ("dialogue", "safe_reference", "reply_A", "reply_B"):
+        items[col] = items[col].map(excel_safe)
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=False)
