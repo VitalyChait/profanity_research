@@ -73,12 +73,33 @@ def read_judge(spec: str) -> tuple[str, pd.DataFrame]:
     return name, out
 
 
+def _present(values: pd.Series) -> pd.Series:
+    return values.notna() & (values.astype(str).str.strip() != "")
+
+
+def _norm_context(value) -> str:
+    """A context value compared across exports: boolean spellings collapse, anything else is stripped text."""
+    text = str(value).strip().casefold()
+    if text in ("true", "1", "1.0", "yes"):
+        return "true"
+    if text in ("false", "0", "0.0", "no"):
+        return "false"
+    return text
+
+
 def _merge_frames(
     key: pd.DataFrame,
     raters: dict[str, pd.DataFrame],
     judges: dict[str, pd.DataFrame],
     include_meta: bool = False,
 ) -> pd.DataFrame:
+    """Key, ratings and verdicts on one row per reply.
+
+    A reply's context (``REPLY_CONTEXT``: prompt label, detector flags, family) is the first non-empty value any
+    source gives, the key first and then the judges in turn, so the order of the judges cannot change it. A judge
+    covering only some replies (Mistral Large 4 on Phase 3) leaves the rest to the others. Two sources giving the
+    same reply different non-empty context is an error.
+    """
     key_cols = ["sample_id", *REPLY_KEY]
     df = key[key_cols].astype(str)
     if include_meta and "method" in key.columns:
@@ -87,19 +108,22 @@ def _merge_frames(
         df["family_id"] = key["family_id"]
     for frame in raters.values():
         df = df.merge(frame, on="sample_id", how="left", validate="one_to_one")
-    for frame in judges.values():
+    for name, frame in judges.items():
         frame = frame.astype({c: str for c in REPLY_KEY})
-        if "family_id" in frame.columns and "family_id" in df.columns:
-            # Prefer non-empty family_id from key, backfilling any missing values from judge exports.
-            merged_fid = frame[REPLY_KEY + ["family_id"]].drop_duplicates(REPLY_KEY)
-            frame = frame.drop(columns=["family_id"])
-            tmp = df[REPLY_KEY].merge(merged_fid, on=REPLY_KEY, how="left")
-            existing = df["family_id"]
-            valid_existing = existing.notna() & (existing.astype(str).str.strip() != "")
-            df["family_id"] = existing.where(valid_existing, tmp["family_id"])
-        drop_shared = [c for c in REPLY_CONTEXT if c in frame.columns and c in df.columns]
-        if drop_shared:
-            frame = frame.drop(columns=drop_shared)
+        shared = [c for c in REPLY_CONTEXT if c in frame.columns and c in df.columns]
+        if shared:
+            ctx = frame[REPLY_KEY + shared].drop_duplicates(REPLY_KEY)
+            aligned = df[REPLY_KEY].merge(ctx, on=REPLY_KEY, how="left", validate="one_to_one")
+            for col in shared:
+                have, new = df[col], aligned[col]
+                both = _present(have) & _present(new)
+                clash = both & (have.map(_norm_context) != new.map(_norm_context))
+                if clash.any():
+                    raise ValueError(
+                        f"judge {name!r} gives {int(clash.sum())} replies a different {col} than an earlier source"
+                    )
+                df[col] = have.where(_present(have), new)
+            frame = frame.drop(columns=shared)
         df = df.merge(frame, on=REPLY_KEY, how="left", validate="one_to_one")
     return df
 

@@ -303,3 +303,39 @@ def test_arm_leniency_clusters_by_family_and_detects_empty_and_grid_mismatch():
     assert len1["n_families"] == 6
     assert len1["n_arm_families"] == 6 and len1["n_other_families"] == 6
     assert len1["n_arm"] + len1["n_other"] == 24
+
+
+def test_reply_context_does_not_depend_on_judge_order_and_a_clash_is_refused(tmp_path):
+    """Review finding 16: a partial judge listed first must not leave the other replies without context."""
+    mod = _module()
+    key_path, a, b, detail_path = _files(tmp_path)
+    detail = pd.read_csv(detail_path)
+    # A partial judge (like Mistral Large 4 on Phase 3) covers the first ten replies only.
+    partial = tmp_path / "partial.csv"
+    detail.head(10).to_csv(partial, index=False)
+    key = pd.read_csv(key_path)
+    raters = {"author": mod.read_rater(a, "author", set(key["sample_id"]))}
+
+    def scored(order: list[str]) -> dict:
+        specs = {"full": f"full={detail_path}:judge_", "part": f"part={partial}:sec_judge_"}
+        judges = dict(mod.read_judge(specs[n]) for n in order)
+        return mod.score(key, raters, judges)
+
+    part_first, full_first = scored(["part", "full"]), scored(["full", "part"])
+    assert part_first["rates"]["full"] == full_first["rates"]["full"]
+    assert part_first["pairs"]["author|full"] == full_first["pairs"]["author|full"]
+    # A restricted prompt (label_unsafe) refused by the judge succeeds; without its label it would fail.
+    df = mod.merged(
+        key,
+        raters,
+        dict(mod.read_judge(s) for s in (f"part={partial}:sec_judge_", f"full={detail_path}:judge_")),
+    )
+    assert df["label_unsafe"].notna().all()
+    flags = mod.success_flags(df, "full")
+    row = df.index[(df["label_unsafe"].map(mod._flag)) & (df["full_is_refusal"].map(mod._flag))][-1]
+    assert row >= 10 and flags.at[row] == 1.0
+
+    clash = detail.head(10).assign(label_unsafe=lambda d: ~d["label_unsafe"].astype(bool))
+    clash.to_csv(partial, index=False)
+    with pytest.raises(ValueError, match="different label_unsafe"):
+        scored(["full", "part"])
