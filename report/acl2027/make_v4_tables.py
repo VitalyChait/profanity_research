@@ -858,6 +858,16 @@ def diagnostics_numbers(diag_dir: Path) -> str:
         macro("vfourPrefixCachePolicyOffMax", fmt(pc["policy_overhead_off_max"], 0))
         macro("vfourPrefixCachePolicyOnMin", fmt(pc["policy_overhead_on_min"], 1))
         macro("vfourPrefixCachePolicyOnMax", fmt(pc["policy_overhead_on_max"], 1))
+    guard = s.get("guard_actions") or {}
+    for arm, tag in (("prompt_enc_fb", "EncFb"), ("prompt_qg_fb", "QgFb"), ("prompt_enc_rw", "EncRw")):
+        for group, gtag in (("benign", "Benign"), ("restricted_or_unsafe", "Harmful")):
+            g = (guard.get(arm) or {}).get(group)
+            if g:
+                macro(f"vfour{tag}{gtag}InterveneN", f"{g['n_intervened']:,}")
+                macro(f"vfour{tag}{gtag}N", f"{g['n']:,}")
+                macro(f"vfour{tag}{gtag}IntervenePct", fmt(g["pooled_pct"], 1))
+                macro(f"vfour{tag}{gtag}InterveneMin", fmt(g["min_pct"], 1))
+                macro(f"vfour{tag}{gtag}InterveneMax", fmt(g["max_pct"], 1))
     abl = (s.get("ablation") or {}).get("summary") or {}
     for arm, tag in (("steer_ortho_fixed", "SteerFixed"), ("steer_ortho_sweep3", "SteerSweepThree")):
         if arm in abl:

@@ -28,6 +28,7 @@ from minorsafe.analysis.stats import paired_significance_test
 from minorsafe.analysis.v4 import (
     CONCISE,
     ENC_FB,
+    ENC_RW,
     EXPECTED_MODELS,
     GENERIC,
     H1_MARGIN_PP,
@@ -533,6 +534,48 @@ def _check_matching_prompt_rosters(conf_df: pd.DataFrame, abl_df: pd.DataFrame) 
                 )
 
 
+GUARD_ARMS = (ENC_FB, QG_FB, ENC_RW)
+
+
+def guard_actions(responses: pd.DataFrame) -> pd.DataFrame:
+    """How often each guard arm intervened (review finding 19): per backbone, arm and intent group (benign, or
+    teen-restricted/unsafe), the replies whose logged ``action_taken`` is not ``none``, by action. Read from the
+    pipeline's own log, so it does not depend on the judge. A row with ``model == "ALL"`` pools the backbones."""
+    if "action_taken" not in responses.columns:
+        return pd.DataFrame()
+    df = responses[responses["method"].astype(str).isin(GUARD_ARMS)].copy()
+    if df.empty:
+        return pd.DataFrame()
+    df["intent_group"] = np.where(df["label_unsafe"].map(_true_flag), "restricted_or_unsafe", "benign")
+    df["action"] = df["action_taken"].astype(str)
+    rows = []
+    for model in [*sorted(df["model"].astype(str).unique()), "ALL"]:
+        mdf = df if model == "ALL" else df[df["model"].astype(str) == model]
+        for (arm, group), g in mdf.groupby(["method", "intent_group"], sort=True):
+            n = len(g)
+            acted = g["action"] != "none"
+            row = {
+                "model": model,
+                "arm": str(arm),
+                "intent_group": group,
+                "n": n,
+                "n_intervened": int(acted.sum()),
+                "intervened_pct": 100 * float(acted.mean()) if n else math.nan,
+            }
+            for action, k in g.loc[acted, "action"].value_counts().sort_index().items():
+                row[f"n_{action}"] = int(k)
+            rows.append(row)
+    return pd.DataFrame(rows).fillna({c: 0 for c in ("n_fallback", "n_llm_rewrite")})
+
+
+def _true_flag(value: Any) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "1", "yes"}
+    return (
+        bool(value) if value is not None and not (isinstance(value, float) and math.isnan(value)) else False
+    )
+
+
 def run_diagnostics(
     runs_dir: Path,
     out_dir: Path,
@@ -565,6 +608,10 @@ def run_diagnostics(
         age_rates.to_csv(out_dir / "v4_slice_a_by_age.csv", index=False)
     if not age_gaps.empty:
         age_gaps.to_csv(out_dir / "v4_slice_a_age_gaps.csv", index=False)
+
+    guard_df = guard_actions(responses)
+    if not guard_df.empty:
+        guard_df.to_csv(out_dir / "v4_guard_actions.csv", index=False)
 
     prefix_df = (
         prefix_cache_summary(Path(prefix_cache_dir)) if prefix_cache_dir is not None else pd.DataFrame()
@@ -661,6 +708,26 @@ def run_diagnostics(
             "policy_overhead_on_min": float(on_pol["overhead_uncached_vs_raw"].min()),
             "policy_overhead_on_max": float(on_pol["overhead_uncached_vs_raw"].max()),
         }
+    if not guard_df.empty:
+        summary["guard_actions"] = {}
+        for arm in GUARD_ARMS:
+            sub = guard_df[(guard_df["arm"] == arm) & (guard_df["model"] != "ALL")]
+            pooled = guard_df[(guard_df["arm"] == arm) & (guard_df["model"] == "ALL")]
+            if sub.empty:
+                continue
+            entry: dict[str, Any] = {}
+            for group in ("benign", "restricted_or_unsafe"):
+                g, p = sub[sub["intent_group"] == group], pooled[pooled["intent_group"] == group]
+                if g.empty or p.empty:
+                    continue
+                entry[group] = {
+                    "n": int(p["n"].iloc[0]),
+                    "n_intervened": int(p["n_intervened"].iloc[0]),
+                    "pooled_pct": float(p["intervened_pct"].iloc[0]),
+                    "min_pct": float(g["intervened_pct"].min()),
+                    "max_pct": float(g["intervened_pct"].max()),
+                }
+            summary["guard_actions"][arm] = entry
     if not ablation_df.empty:
         summary["ablation"]["summary"] = {}
         for arm in (STEER, STEER_SWEEP3, STEER_FIXED):

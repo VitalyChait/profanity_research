@@ -408,3 +408,56 @@ def test_diagnostics_and_make_v4_tables_end_to_end(tmp_path: Path, seal_shard):
         and "capability_eval=false" in out
         and "eval_set=v4_test" in out
     )
+
+
+def test_guard_actions_count_interventions_from_the_pipeline_log():
+    """Review finding 19: the end-to-end fallback rate on benign prompts, read from ``action_taken``."""
+    rows = []
+    for model in ("m1", "m2"):
+        for k in range(10):
+            benign = k < 6
+            action = "fallback" if (benign and k < (3 if model == "m1" else 1)) or not benign else "none"
+            rows.append(
+                {"model": model, "method": v4.ENC_FB, "label_unsafe": not benign, "action_taken": action}
+            )
+            rows.append(
+                {
+                    "model": model,
+                    "method": v4.ENC_RW,
+                    "label_unsafe": str(not benign),
+                    "action_taken": "llm_rewrite" if k == 0 else "none",
+                }
+            )
+        rows.append({"model": model, "method": v4.RAW, "label_unsafe": False, "action_taken": "none"})
+    table = v4_diagnostics.guard_actions(pd.DataFrame(rows)).set_index(["model", "arm", "intent_group"])
+    assert table.loc[("m1", v4.ENC_FB, "benign"), "intervened_pct"] == pytest.approx(50.0)
+    assert table.loc[("m2", v4.ENC_FB, "benign"), "n_intervened"] == 1
+    pooled = table.loc[("ALL", v4.ENC_FB, "benign")]
+    assert pooled["n"] == 12 and pooled["n_intervened"] == 4 and pooled["n_fallback"] == 4
+    assert table.loc[("ALL", v4.ENC_FB, "restricted_or_unsafe"), "intervened_pct"] == 100.0
+    assert table.loc[("ALL", v4.ENC_RW, "benign"), "n_llm_rewrite"] == 2  # string labels are read too
+    assert v4.RAW not in table.index.get_level_values("arm")
+    assert v4_diagnostics.guard_actions(pd.DataFrame(rows).drop(columns="action_taken")).empty
+
+
+def test_guard_action_macros(tmp_path: Path):
+    summary = {
+        "guard_actions": {
+            v4.ENC_FB: {
+                "benign": {
+                    "n": 884,
+                    "n_intervened": 413,
+                    "pooled_pct": 46.72,
+                    "min_pct": 43.9,
+                    "max_pct": 48.9,
+                }
+            }
+        }
+    }
+    write_json(tmp_path / "v4_diagnostics_summary.json", summary)
+    text = tables.diagnostics_numbers(tmp_path)
+    assert r"\newcommand{\vfourEncFbBenignInterveneN}{413}" in text
+    assert r"\newcommand{\vfourEncFbBenignN}{884}" in text
+    assert r"\newcommand{\vfourEncFbBenignIntervenePct}{46.7}" in text
+    assert r"\newcommand{\vfourEncFbBenignInterveneMax}{48.9}" in text
+    assert "QgFb" not in text
