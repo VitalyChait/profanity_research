@@ -900,3 +900,22 @@ Each entry records the problem, the fix, its status and the test that verified i
   - arms that answered different items are refused.
 
   Full `pytest -q -m "not gpu"`: 861 passed.
+
+### 159. The paper's generator writes the joint pair and mix tables, their macros and the mix figure
+
+- **Problem.** Numbers in the paper come only from generated files, but entries 157–158 produced CSVs only.
+- **Fix.**
+  - `make_v4_tables.py` takes `--pairs DIR` and `--mix DIR` for the primary judge, plus `--pairs-judge LABEL=DIR` and `--mix-judge LABEL=DIR` for further judges.
+    - `tab_v4_pairs.tex`: per arm, pooled over backbones, the joint rate with its interval, the twin's refused and vague rates, fixed / broken pairs and the net against Prompt-Policy, and one net column per further judge.
+    - `tab_v4_mix.tex`: per comparison, the benign and restricted-or-unsafe differences, the difference at the test mix, and each judge's swap point. Prompt-Policy − LoRA is flipped from the analysis's LoRA − Prompt-Policy.
+    - Macros `\vfourPairs…` and `\vfourMix…`, suffixed with the judge tag for further judges (for example `\vfourMixPolicyLoraSwapPhiFour`).
+  - `report/acl2027/make_v4_figures.py` (new) writes `fig_v4_mix.pdf`: Prompt-Policy − LoRA and Steer-Ortho − LoRA against the benign share, one line and a 95% band per judge, the swap points and the test set's mix.
+    - Colours are categorical slots 1–2 of the dataviz reference palette, validated with its script: CVD and normal-vision gates pass; orange's contrast warning is covered by direct labels.
+    - The second judge is dashed, for greyscale print.
+  - The README command now includes both.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py`:
+  - `test_joint_pair_and_mix_tables_and_their_macros_per_judge`: hand-computed values on a synthetic grid (Policy joint 80.0, LoRA 66.7, LoRA vague 33.3, 0 fixed and 16 broken); judge-suffixed macros; one `ObservedBenign` macro; the flipped Policy − LoRA row.
+  - `test_the_mix_figure_is_written_as_a_pdf`.
+
+  Full `pytest -q -m "not gpu"`: 863 passed.

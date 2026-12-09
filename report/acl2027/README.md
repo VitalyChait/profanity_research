@@ -26,7 +26,18 @@ PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4 <test root>/runs/main_g
     --phase3 results/acl2027/phase3_sheet/private/phase3_agreement_final.json \
     --audit-primary gptoss \
     --diagnostics results/acl2027/v4_diagnostics \
-    --testset data/v4_testset/build_meta.json
+    --testset data/v4_testset/build_meta.json \
+    --pairs results/acl2027/v4_pairs/gptoss --pairs-judge Phi-4=results/acl2027/v4_pairs/phi4 \
+    --mix results/acl2027/v4_mix/gptoss --mix-judge Phi-4=results/acl2027/v4_mix/phi4
+.venv/bin/python report/acl2027/make_v4_figures.py \
+    --mix gpt-oss=results/acl2027/v4_mix/gptoss --mix Phi-4=results/acl2027/v4_mix/phi4
+```
+
+The `--pairs` and `--mix` inputs are exploratory read-outs (IMPROVEMENTS 157–158):
+
+```bash
+PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4_pairs <test root>/runs/main_grid --scores <digest> --out results/acl2027/v4_pairs/<judge>
+PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4_mix --runs <test root>/runs/main_grid --scores <digest> --out results/acl2027/v4_mix/<judge>
 ```
 
 3. Build `main_v4.pdf` locally (fetches `acl.sty` and `acl_natbib.bst` into `build/` on first run; uses `pdflatex` + `bibtex` in `~/.local/texlive`):

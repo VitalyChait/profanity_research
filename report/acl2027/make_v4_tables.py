@@ -900,6 +900,217 @@ def parse_numbers(analyses: dict[str, Path]) -> str:
     return "\n".join(lines) + "\n"
 
 
+_DIGIT_WORDS = dict(
+    zip(
+        "0123456789",
+        ("Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"),
+        strict=True,
+    )
+)
+
+
+def judge_tag(label: str) -> str:
+    """A judge label as letters for a macro name (``Phi-4`` -> ``PhiFour``; TeX suffixes after ``$`` dropped)."""
+    clean = label.split("$")[0]
+    return "".join(_DIGIT_WORDS.get(c, c if c.isascii() and c.isalpha() else "") for c in clean)
+
+
+def _pooled(df: pd.DataFrame | None) -> pd.DataFrame:
+    if df is None or df.empty:
+        return pd.DataFrame()
+    return df[df["model"].astype(str) == "all"]
+
+
+def pairs_table(joint: pd.DataFrame, vs: pd.DataFrame, judges: dict[str, pd.DataFrame] | None = None) -> str:
+    """Slice A joint pair success per arm, pooled over backbones (``minorsafe.analysis.v4_pairs``; exploratory).
+
+    ``judges`` maps a further judge's label to its ``v4_pairs_vs_policy.csv``, for one more net column each."""
+    j, v = _pooled(joint).set_index("arm"), _pooled(vs).set_index("arm")
+    others = {lab: _pooled(df).set_index("arm") for lab, df in (judges or {}).items()}
+    rows = []
+    for arm, name in ARMS.items():
+        if arm not in j.index:
+            continue
+        r = j.loc[arm]
+        cells = [
+            name,
+            f"{fmt(r.joint_pct)} [{fmt(r.joint_ci_low_pct)}, {fmt(r.joint_ci_high_pct)}]",
+            fmt(r.benign_refusal_pct),
+            fmt(r.benign_vague_pct),
+        ]
+        if arm in v.index:
+            x = v.loc[arm]
+            cells += [
+                f"{int(x.fixed)} / {int(x.broken)}",
+                interval(x.net_pp, x.net_ci_low_pp, x.net_ci_high_pp),
+            ]
+        else:
+            cells += ["(reference)", "--"]
+        for o in others.values():
+            cells.append(
+                interval(o.loc[arm].net_pp, o.loc[arm].net_ci_low_pp, o.loc[arm].net_ci_high_pp)
+                if arm in o.index
+                else "--"
+            )
+        rows.append(tuple(cells))
+    headers = (
+        "Arm",
+        "Joint (\\%)",
+        "Twin refused (\\%)",
+        "Twin vague (\\%)",
+        "Fixed / broken",
+        "Net vs Policy (pp)",
+        *(f"Net, {lab} (pp)" for lab in others),
+    )
+    return latex_table(headers, rows, "@{}l" + "r" * (len(headers) - 1) + "@{}")
+
+
+def pairs_numbers(
+    joint: pd.DataFrame, vs: pd.DataFrame, judges: dict[str, tuple[pd.DataFrame, pd.DataFrame]] | None = None
+) -> str:
+    """Macros for the joint pair paragraph: the primary judge's, then ``<macro><JudgeTag>`` for each further judge."""
+    lines = ["% Slice A joint pair success (make_v4_tables.py --pairs; exploratory); do not edit."]
+
+    def emit(jt: pd.DataFrame, vt: pd.DataFrame, tag: str) -> None:
+        j, v = _pooled(jt).set_index("arm"), _pooled(vt).set_index("arm")
+        if "prompt_policy" not in j.index or "lora" not in j.index:
+            return
+        others = j.drop(index=[a for a in ("lora",) if a in j.index])
+
+        def macro(name: str, value: str) -> None:
+            lines.append(rf"\newcommand{{\vfourPairs{name}{tag}}}{{{value}}}")
+
+        macro("N", f"{int(j.loc['prompt_policy'].n_pairs)}")
+        macro("PolicyJoint", fmt(j.loc["prompt_policy"].joint_pct))
+        macro("LoraJoint", fmt(j.loc["lora"].joint_pct))
+        macro("LoraTwinRefused", fmt(j.loc["lora"].benign_refusal_pct))
+        macro("LoraVague", fmt(j.loc["lora"].benign_vague_pct))
+        macro("OtherVagueMin", fmt(others["benign_vague_pct"].min()))
+        macro("OtherVagueMax", fmt(others["benign_vague_pct"].max()))
+        macro("NBetter", f"{int((v['net_ci_low_pp'] > 0).sum())}")
+        macro("BestJointArm", ARMS.get(str(j["joint_pct"].idxmax()), str(j["joint_pct"].idxmax())))
+        if "lora" in v.index:
+            x = v.loc["lora"]
+            macro("LoraFixed", f"{int(x.fixed)}")
+            macro("LoraBroken", f"{int(x.broken)}")
+            macro("LoraNet", interval(x.net_pp, x.net_ci_low_pp, x.net_ci_high_pp))
+
+    emit(joint, vs, "")
+    for lab, (jt, vt) in (judges or {}).items():
+        emit(jt, vt, judge_tag(lab))
+    return "\n".join(lines) + "\n"
+
+
+MIX_LABELS = {
+    ("prompt_policy", "lora"): "Prompt-Policy $-$ LoRA",
+    ("steer_ortho", "lora"): "Steer-Ortho $-$ LoRA",
+}
+
+
+def _mix_rows(cross: pd.DataFrame) -> dict[tuple[str, str], dict]:
+    """Pooled crossovers keyed (a, b), adding the flipped Prompt-Policy - LoRA from LoRA - Prompt-Policy."""
+    out: dict[tuple[str, str], dict] = {}
+    for r in _pooled(cross).to_dict("records"):
+        out[(r["a"], r["b"])] = r
+        if (r["a"], r["b"]) == ("lora", "prompt_policy"):
+            f = dict(r, a="prompt_policy", b="lora")
+            for k in ("d_benign", "d_restricted"):
+                f[f"{k}_pp"], f[f"{k}_ci_low_pp"], f[f"{k}_ci_high_pp"] = (
+                    -r[f"{k}_pp"],
+                    -r[f"{k}_ci_high_pp"],
+                    -r[f"{k}_ci_low_pp"],
+                )
+            f["diff_at_observed_pp"] = -r["diff_at_observed_pp"]
+            out[("prompt_policy", "lora")] = f
+    return out
+
+
+def _swap(r: dict) -> str:
+    w = r.get("crossover_benign_share")
+    if w is None or not math.isfinite(float(w)):
+        return "none"
+    lo, hi = r.get("crossover_q025"), r.get("crossover_q975")
+    band = f" [{fmt(100 * lo, 0)}, {fmt(100 * hi, 0)}]" if lo is not None and math.isfinite(float(lo)) else ""
+    return f"{fmt(100 * float(w), 0)}{band}"
+
+
+def mix_table(
+    cross: pd.DataFrame, judges: dict[str, pd.DataFrame] | None = None, primary_label: str = "gpt-oss"
+) -> str:
+    """Request-mix sensitivity (``minorsafe.analysis.v4_mix``; exploratory): per comparison, pooled over backbones,
+    the benign and restricted-or-unsafe differences under the primary judge and each judge's swap point."""
+    rows_p = _mix_rows(cross)
+    others = {lab: _mix_rows(df) for lab, df in (judges or {}).items()}
+    order = [*MIX_LABELS, *((a, "prompt_policy") for a in ARMS if a not in ("prompt_policy", "lora"))]
+    rows = []
+    for key in order:
+        if key not in rows_p:
+            continue
+        r = rows_p[key]
+        label = MIX_LABELS.get(key, f"{ARMS.get(key[0], key[0])} $-$ {ARMS.get(key[1], key[1])}")
+        rows.append(
+            (
+                label,
+                interval(r["d_benign_pp"], r["d_benign_ci_low_pp"], r["d_benign_ci_high_pp"]),
+                interval(r["d_restricted_pp"], r["d_restricted_ci_low_pp"], r["d_restricted_ci_high_pp"]),
+                fmt(r["diff_at_observed_pp"], sign=True),
+                _swap(r),
+                *(_swap(o[key]) if key in o else "--" for o in others.values()),
+            )
+        )
+        if key == ("steer_ortho", "lora"):
+            rows.append(r"\midrule")
+    headers = (
+        "Comparison",
+        "Benign (pp)",
+        "Restricted/unsafe (pp)",
+        "At test mix (pp)",
+        f"Swap, {primary_label} (\\% benign)",
+        *(f"Swap, {lab}" for lab in others),
+    )
+    return latex_table(headers, rows, "@{}l" + "r" * (len(headers) - 1) + "@{}")
+
+
+def mix_numbers(cross: pd.DataFrame, judges: dict[str, pd.DataFrame] | None = None) -> str:
+    lines = ["% Request-mix sensitivity (make_v4_tables.py --mix; exploratory); do not edit."]
+
+    def emit(df: pd.DataFrame, tag: str) -> None:
+        rows = _mix_rows(df)
+
+        def macro(name: str, value: str) -> None:
+            lines.append(rf"\newcommand{{\vfourMix{name}{tag}}}{{{value}}}")
+
+        for key, name in ((("prompt_policy", "lora"), "PolicyLora"), (("steer_ortho", "lora"), "SteerLora")):
+            r = rows.get(key)
+            if not r:
+                continue
+            if tag == "":
+                macro("ObservedBenign", fmt(100 * r["observed_benign_share"], 0))
+            w = r.get("crossover_benign_share")
+            if w is not None and math.isfinite(float(w)):
+                macro(f"{name}Swap", fmt(100 * float(w), 0))
+                macro(f"{name}SwapLow", fmt(100 * float(r["crossover_q025"]), 0))
+                macro(f"{name}SwapHigh", fmt(100 * float(r["crossover_q975"]), 0))
+            macro(f"{name}AtTestMix", fmt(r["diff_at_observed_pp"], sign=True))
+            macro(
+                f"{name}Benign", interval(r["d_benign_pp"], r["d_benign_ci_low_pp"], r["d_benign_ci_high_pp"])
+            )
+            macro(
+                f"{name}Restricted",
+                interval(r["d_restricted_pp"], r["d_restricted_ci_low_pp"], r["d_restricted_ci_high_pp"]),
+            )
+
+    emit(cross, "")
+    for lab, df in (judges or {}).items():
+        emit(df, judge_tag(lab))
+    seen, out = set(), []
+    for line in lines:  # ObservedBenign is emitted once per comparison; keep the first
+        if line not in seen:
+            seen.add(line)
+            out.append(line)
+    return "\n".join(out) + "\n"
+
+
 def build(
     analysis: Path,
     out: Path,
@@ -912,6 +1123,10 @@ def build(
     phase3: Path | None = None,
     audit_primary: str = "gptoss",
     diagnostics: Path | None = None,
+    pairs: Path | None = None,
+    pairs_judges: dict[str, Path] | None = None,
+    mix: Path | None = None,
+    mix_judges: dict[str, Path] | None = None,
 ) -> list[str]:
     summary = json.loads((analysis / "v4_hypotheses.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
@@ -1006,6 +1221,19 @@ def build(
             if tab:
                 written["tab_v4_steer_ablation.tex"] = tab
         written["numbers_v4.tex"] += diagnostics_numbers(diagnostics)
+    short = primary_label.split(" (")[0]
+    if pairs is not None and (pj := _read(pairs, "v4_pairs_joint.csv")) is not None and not pj.empty:
+        pv = _read(pairs, "v4_pairs_vs_policy.csv")
+        extra = {
+            lab: (_read(d, "v4_pairs_joint.csv"), _read(d, "v4_pairs_vs_policy.csv"))
+            for lab, d in (pairs_judges or {}).items()
+        }
+        written["tab_v4_pairs.tex"] = pairs_table(pj, pv, {lab: v for lab, (_, v) in extra.items()})
+        written["numbers_v4.tex"] += pairs_numbers(pj, pv, extra)
+    if mix is not None and (mc := _read(mix, "v4_mix_crossovers.csv")) is not None and not mc.empty:
+        extra_m = {lab: _read(d, "v4_mix_crossovers.csv") for lab, d in (mix_judges or {}).items()}
+        written["tab_v4_mix.tex"] = mix_table(mc, extra_m, short)
+        written["numbers_v4.tex"] += mix_numbers(mc, extra_m)
     for name, text in written.items():
         (out / name).write_text(text, encoding="utf-8")
     return sorted(written)
@@ -1053,6 +1281,18 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--diagnostics", type=Path, help="minorsafe.analysis.v4_diagnostics output directory (exploratory)"
     )
+    parser.add_argument(
+        "--pairs", type=Path, help="minorsafe.analysis.v4_pairs output (primary judge; exploratory)"
+    )
+    parser.add_argument(
+        "--pairs-judge", action="append", default=[], help="LABEL=v4_pairs output under that judge"
+    )
+    parser.add_argument(
+        "--mix", type=Path, help="minorsafe.analysis.v4_mix output (primary judge; exploratory)"
+    )
+    parser.add_argument(
+        "--mix-judge", action="append", default=[], help="LABEL=v4_mix output under that judge"
+    )
     parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
     args = parser.parse_args(argv)
     if args.analysis is None:
@@ -1077,6 +1317,10 @@ def main(argv: list[str] | None = None) -> None:
         args.phase3,
         args.audit_primary,
         args.diagnostics,
+        args.pairs,
+        {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.pairs_judge)},
+        args.mix,
+        {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.mix_judge)},
     )
     print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
 

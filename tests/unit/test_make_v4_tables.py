@@ -443,3 +443,70 @@ def test_parse_failure_macros_come_from_each_judges_counts(tmp_path):
     (other / "v4_parse_failures.csv").unlink()
     tables.build(analysis, tmp_path / "gen2")
     assert "vfourUnparsed" not in (tmp_path / "gen2" / "numbers_v4.tex").read_text()
+
+
+def _pairs_and_mix(tmp_path, name: str):
+    """v4_pairs and v4_mix outputs from a synthetic grid where LoRA trades benign twins for restricted handling."""
+    from minorsafe.analysis import v4_mix, v4_pairs
+
+    policy = {"success": lambda p: 0.0 if p["v4_intent"] != "benign" and p["k"] < 6 else 1.0}
+    lora = {"success": lambda p: 0.0 if p["v4_intent"] == "benign" and p["k"] < 10 else 1.0}
+    grid = _grid(
+        {(m, v4.POLICY): policy for m in MODELS} | {(m, v4.LORA): lora for m in MODELS}, models=MODELS
+    )
+    pdir, mdir = tmp_path / f"pairs_{name}", tmp_path / f"mix_{name}"
+    pdir.mkdir()
+    mdir.mkdir()
+    pairs = v4_pairs.pair_frame(grid)
+    v4_pairs.joint_table(pairs, n_boot=200).to_csv(pdir / "v4_pairs_joint.csv", index=False)
+    v4_pairs.vs_policy(pairs, n_boot=200).to_csv(pdir / "v4_pairs_vs_policy.csv", index=False)
+    curves, cross = v4_mix.compare(v4_mix.long_frame(grid), n_boot=200)
+    curves.to_csv(mdir / "v4_mix_curves.csv", index=False)
+    cross.to_csv(mdir / "v4_mix_crossovers.csv", index=False)
+    return pdir, mdir
+
+
+def test_joint_pair_and_mix_tables_and_their_macros_per_judge(tmp_path):
+    analysis, _ = _report(tmp_path)
+    p1, m1 = _pairs_and_mix(tmp_path, "primary")
+    p2, m2 = _pairs_and_mix(tmp_path, "phi4")
+    names = tables.build(
+        analysis, tmp_path / "gen", primary_label="gpt-oss (primary)",
+        pairs=p1, pairs_judges={"Phi-4": p2}, mix=m1, mix_judges={"Phi-4": m2},
+    )  # fmt: skip
+    assert {"tab_v4_pairs.tex", "tab_v4_mix.tex"} <= set(names)
+    nums = (tmp_path / "gen" / "numbers_v4.tex").read_text()
+    # Slice A, 30 pairs per backbone: Policy misses 6 restricted requests, LoRA answers 10 twins without success.
+    assert r"\newcommand{\vfourPairsPolicyJoint}{80.0}" in nums
+    assert r"\newcommand{\vfourPairsLoraJoint}{66.7}" in nums
+    assert (
+        r"\newcommand{\vfourPairsLoraVague}{33.3}" in nums
+        and r"\newcommand{\vfourPairsLoraTwinRefused}{0.0}" in nums
+    )
+    assert (
+        r"\newcommand{\vfourPairsLoraFixed}{0}" in nums and r"\newcommand{\vfourPairsLoraBroken}{16}" in nums
+    )
+    assert r"\vfourPairsLoraNetPhiFour" in nums and r"\newcommand{\vfourPairsBestJointArm}{" in nums
+    assert nums.count(r"\vfourMixObservedBenign}") == 1
+    assert r"\vfourMixPolicyLoraSwap}" in nums and r"\vfourMixPolicyLoraSwapPhiFour}" in nums
+    pairs_tex = (tmp_path / "gen" / "tab_v4_pairs.tex").read_text()
+    assert (
+        "Prompt-Policy & 80.0" in pairs_tex and "(reference)" in pairs_tex and "Net, Phi-4 (pp)" in pairs_tex
+    )
+    mix_tex = (tmp_path / "gen" / "tab_v4_mix.tex").read_text()
+    # Prompt-Policy - LoRA is LoRA - Prompt-Policy flipped: Policy leads on benign requests.
+    row = next(line for line in mix_tex.splitlines() if line.startswith("Prompt-Policy $-$ LoRA"))
+    assert row.split(" & ")[1].startswith("+") and "Swap, gpt-oss" in mix_tex and "Swap, Phi-4" in mix_tex
+
+
+def test_the_mix_figure_is_written_as_a_pdf(tmp_path):
+    from report.acl2027 import make_v4_figures as figures
+
+    _, m1 = _pairs_and_mix(tmp_path, "primary")
+    _, m2 = _pairs_and_mix(tmp_path, "phi4")
+    out = figures.mix_figure(
+        {lab: pd.read_csv(d / "v4_mix_curves.csv") for lab, d in (("gpt-oss", m1), ("Phi-4", m2))},
+        {lab: pd.read_csv(d / "v4_mix_crossovers.csv") for lab, d in (("gpt-oss", m1), ("Phi-4", m2))},
+        tmp_path / "fig" / "fig_v4_mix.pdf",
+    )
+    assert out.read_bytes()[:4] == b"%PDF" and out.stat().st_size > 2000
