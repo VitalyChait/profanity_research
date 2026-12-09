@@ -1045,3 +1045,13 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Test.**
   - `tests/unit/test_v4_pairs.py::test_twin_breakdown_counts_why_vague_twins_fail_and_their_length`: per-backbone and pooled counts, lengths, and unscored counting.
   - `tests/unit/test_make_v4_tables.py::test_twin_numbers_give_counts_lengths_and_the_worst_backbone`, plus the fixture assertion that the macros are written once, for the primary judge.
+
+### 168. `v4_seeds` is tested on three roots before J4 needs it
+
+- **Problem.** J4's read-out is the first to pass three roots to `minorsafe.analysis.v4_seeds`. Every test used two, so a two-seed assumption in `replicate` or in the report writer would first have shown up after 7 h of scoring.
+- **Fix.** None was needed. Reading the code showed every per-seed step loops over `labels[1:]` against the first label. The new test locks that in.
+- **Status.** Done (test only).
+- **Test.** `tests/unit/test_v4_seeds.py::test_three_roots_compare_each_later_seed_with_the_first`:
+  - with identical seeds 0 and 1 and a shift in seed 2 only, the seed-sensitive verdicts and pass flips equal those of the same shift given as a second root;
+  - the seed-1 differences are all zero, and the seed-2 differences equal the two-root ones;
+  - `write_replication` writes both "seed1 - seed0" and "seed2 - seed0".

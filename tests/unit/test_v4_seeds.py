@@ -121,3 +121,26 @@ def test_sampling_share_is_zero_for_repeated_contrasts_and_follows_the_variance_
     expected = np.var(c1 - c0, ddof=1) / 2 / ((np.var(c0, ddof=1) + np.var(c1, ddof=1)) / 2)
     assert row["sampling_share_seed1_vs_seed0"] == pytest.approx(expected) and expected > 1
     assert row["diff_pp_seed1_minus_seed0"] == pytest.approx(row["est_pp_seed1"] - row["est_pp_seed0"])
+
+
+def test_three_roots_compare_each_later_seed_with_the_first(tmp_path, monkeypatch):
+    shifted = {("m1", v4.STEER): {"success": _steer_success}}
+    _, t2, s2 = v4_seeds.replicate({"seed0": _seeded(0), "seed1": _seeded(1, shifted)}, {})
+    frames = {"seed0": _seeded(0), "seed1": _seeded(1), "seed2": _seeded(2, shifted)}
+    verdicts, t3, s3 = v4_seeds.replicate(frames, {})
+    # Seed 2 alone carries the shift: it flags exactly what the same shift flags as a second root.
+    assert s3["seed_sensitive"] == s2["seed_sensitive"] and s3["n_pass_flips"] == s2["n_pass_flips"]
+    assert (t3["diff_pp_seed1_minus_seed0"] == 0).all()
+    assert t3["diff_pp_seed2_minus_seed0"].tolist() == t2["diff_pp_seed1_minus_seed0"].tolist()
+    assert {"verdict_seed2", "verdict_pooled"} <= set(verdicts.columns) and s3["seeds"] == {
+        "seed0": 0,
+        "seed1": 1,
+        "seed2": 2,
+    }
+    roots = {f"r{k}": f for k, f in enumerate(frames.values())}
+    monkeypatch.setattr(v4_seeds, "load_root", lambda rd, scores: (roots[rd.name], _setup(), ["dig"]))
+    summary = v4_seeds.write_replication([tmp_path / f"r{k}" for k in range(3)], tmp_path / "out", "dig")
+    md = (tmp_path / "out" / "v4_seed_replication.md").read_text()
+    assert (
+        summary["labels"] == ["seed0", "seed1", "seed2"] and "seed2 - seed0" in md and "seed1 - seed0" in md
+    )
