@@ -1,10 +1,24 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 8 December 2026, 21:55 EST)
+## Current status (updated 8 December 2026, 23:45 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
 **Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised at 21:05 (J2: seed-1 confirmatory grid, running; J3: Track C borderline-benign set, chained behind J2), the paper update's open decisions, and the author-only items.
+
+**8 December, late evening (22:10–23:45; author: "Do what you think I should do. The machine can run"):**
+- *High-effort judge, full grid* (`f800561402bf`, 36 of 36 shards, `results/acl2027/v4_analysis_gptoss_high/`): the same verdicts as the primary judge except H5, which is PARTIAL (2 of 12) against NOT_SUPPORTED. Under a Phase-2 refit of the helpfulness bar, steering is non-inferior to LoRA on all 4 backbones. H1 fails on cost under every judge and rule.
+- *Review findings 4–6 in the paper* (`06bd3a2`, `c203bfc`; IMPROVEMENTS 138, `scripts/audit_instruments_v4.py`):
+  - Phase 2 half B is now called a reply-level check;
+  - the judges' and the raters' inputs are described separately, and the gap holds on the 96 same-input audit replies;
+  - an exploratory judge-and-threshold sensitivity paragraph and two appendix paragraphs were added.
+  - The main text still ends on page 8. Tables 8–10 already floated to page 9 on 6 December (`docs/TODO.md` §3).
+- *J1 done:* the tuned arms are seed-robust (family-weighted `prompt_steer_band3` 85.9 → 86.3%, `lora_dpo_replay` 83.0 → 81.5%; all 16 seed differences include 0). Seed 1 reproduces the Track C parent reply for reply.
+- *Running:*
+  - J2 generation on lab1 (18 of 36 shards at 23:06), then copy to lab2 and queue 6 scoring;
+  - J3, chained behind J2;
+  - the canonical-calib parameter search re-run (`param_search_dev2`), chained behind J3's gate run.
+  - The tuned arms enter the paper only after that re-run shows whether the dev selection survives the corrected training pool.
 
 **8 December, evening (21:05–21:55):**
 - *Codex correctness review* (`docs/RESEARCH_CORRECTNESS_REVIEW_2026-12-08.md`, author-commissioned), now with a verification table. Findings 1, 2, 3, 5 and 7 are confirmed.
