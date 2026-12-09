@@ -757,6 +757,6 @@ Each entry records the problem, the fix, its status and the test that verified i
     - the Guards paragraph adds "yet on the test set Prompt-Enc-FB fell back on 46.7% of benign prompts";
     - a new appendix paragraph, "Guard interventions", gives the counts and ranges: Enc-FB 46.7% benign (43.9–48.9) and 72.7% restricted/unsafe; QG-FB 19.5% and 82.3%; Enc-RW 10.9% and 9.3%. It also states that the cap describes the calibration sets.
   - The PDF builds at 16 pages with 0 overfull lines and 0 undefined references; the main text still ends on page 8.
-- **Found while checking the layout (not caused by this change, and present before it).** Main-text Tables 8–10 (H5, judge agreement, test audit) float onto page 9, ahead of Limitations. ARR counts tables toward the 8-page limit, so this needs the author's page-budget decision (`docs/TODO.md` §2).
+- **Layout.** The change leaves the page layout as it was. Main-text Tables 8–10 still float onto page 9, as they have since 6 December; this is already tracked in `docs/TODO.md` §3 (decision 2).
 - **Status.** Done. The author may move or drop the main-text clause.
 - **Test.** `tests/unit/test_v4_diagnostics.py::test_guard_actions_count_interventions_from_the_pipeline_log` and `::test_guard_action_macros`.
