@@ -585,3 +585,51 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - **Reproducibility.** `prompt_steer_band3` at seed 1 equals the Track C seed-1 parent (`v4age15confirm_c1s1_dual`) on 1,900 of 1,900 replies (same shard digests), as seed 0 did.
   - **Reading.** The tuned-arm ranking (steering band > DPO-replay LoRA > the other two LoRAs) and the levels are seed-robust within about 1.5 pp. The contrast against the v4test baselines at seed 1 waits for J2's scores. Then the tuned arms can be compared with Prompt-Policy and LoRA, both seeds pooled.
 - **J2 DURING (01:05, 9 Dec).** lab1 finished generating `method_comparison_v4test_v1s1_dual` at 01:00 (all 36 shards). The root was copied to lab2 with checksums, and the transfer marker was set at 01:01. lab2 queue 6 now scores it with gpt-oss (`21b43fc6692a`), then Phi-4 (`fe3f6fda8ee7`). The J3 chain started on lab1 once generation ended.
+- **J2 POST, primary judge (03:20, 9 Dec; exploratory replication).** lab2 queue 6 scored all 36 seed-1 shards with gpt-oss (`21b43fc6692a`, 01:02–03:01, rc 0). The 36 `scores/` folders were restored to lab1 with checksums; Phi-4 still held writer locks on lab2, so the whole root was not copied. Two analyses:
+  - `analysis.v4 --strict` on the seed-1 root (`results/acl2027/v4_analysis_gptoss_s1/`): 0 rejected shards, slice sizes 180/136/159 as at seed 0.
+  - The new `minorsafe.analysis.v4_seeds` (IMPROVEMENTS 139) on both roots (`results/acl2027/v4_seed_replication/gptoss/`). It checks that each root holds one seed of its own and the same 17,100 keys.
+
+  | Hypothesis | Seed 0 | Seed 1 | Pooled (exploratory) | Seed-robust |
+  |---|---|---|---|---|
+  | H1 | NOT_SUPPORTED (0/4) | NOT_SUPPORTED (0/4) | NOT_SUPPORTED (0/4) | yes |
+  | H1a | NOT_SUPPORTED (0/4) | PARTIAL (1/4) | NOT_SUPPORTED (0/4) | **no** |
+  | H1b | NOT_SUPPORTED (0/4) | NOT_SUPPORTED (0/4) | NOT_SUPPORTED (0/4) | yes |
+  | H1c | SUPPORTED (4/4) | SUPPORTED (4/4) | SUPPORTED (4/4) | yes |
+  | H2 | PARTIAL (15/20) | PARTIAL (16/20) | PARTIAL (15/20) | yes |
+  | H3 | PARTIAL (1/4) | PARTIAL (1/4) | PARTIAL (1/4) | yes |
+  | H4 | PARTIAL (4/16) | PARTIAL (4/16) | PARTIAL (4/16) | yes |
+  | H5 | NOT_SUPPORTED (0/12) | PARTIAL (1/12) | NOT_SUPPORTED (0/12) | **no** |
+  | H5, no amplification | PARTIAL (1/12) | PARTIAL (1/12) | PARTIAL (1/12) | yes |
+
+  - **Reading rule** (fixed before seed 1, `docs/TODO.md` §2). H1, H1b, H1c, H2, H3 and H4 are seed-robust. H1a and H5 are seed-sensitive: each flips on one cell. These flips are seed sensitivity, not new verdicts, and every pooled verdict equals the seed-0 verdict.
+  - **The three cells whose pass changed:**
+    - H1a on Qwen2.5-1.5B: Steer-Ortho − LoRA −4.4 → +1.2 pp; the seed-1 lower bound −3.5 clears −5.
+    - H5 Steer-Ortho on Llama-3.2-1B: +1.2 → −8.8 [−15.0, −3.8].
+    - H2 LoRA on Llama-3.2-1B: +4.7 → +0.3, so the upper bound drops below +5.
+  - **H1a pooled.** −4.9, −4.0, −1.6 and −4.1 pp (Llama-8B, Llama-1B, Qwen-1.5B, Qwen-7B). Three backbones read "worse, margin unresolved" and Qwen-1.5B "inconclusive"; no lower bound clears −5.
+  - **Seed differences.** Over 72 cells the mean |seed 1 − seed 0| is 3.3 pp, and the maximum is 18.6 pp (H4 Prompt-Enc-RW on Qwen-7B, with 32 marked and 43 plain prompts). 7 of 72 family intervals exclude 0: H5 on Llama-1B (2), H4 Prompt-Enc-RW (2), and Steer-Ortho, Prompt-Enc-FB and H1a on Qwen-7B.
+  - **Precision argument (review finding 3).** Sampling noise explains 0.39–0.74 of the across-family variance of Steer-Ortho − LoRA (Llama-8B 0.44, Llama-1B 0.74, Qwen-1.5B 0.73, Qwen-7B 0.39), and a median 0.77 over all 56 paired cells. The preregistration assumed 14–34%. More seeds would therefore narrow the intervals more than its 5–12% for three seeds; pooling two seeds already narrowed the H1a/H2/H5 intervals from a mean half-width of 4.0 to 3.2 pp. The seed-0 verdicts stay the confirmatory result.
+  - Phi-4 (`fe3f6fda8ee7`) is scoring seed 1 on lab2; its engine started at 03:20.
+- **Parameter search re-run POST (03:15; review finding 2).** lab1 ran `scripts/run_param_search.py` with the canonical calib pool (IMPROVEMENTS 135), with the same settings as dev1: Llama-3.2-1B on GPU 0 and Qwen2.5-7B on GPU 1, 02:21–03:13, rc 0,0. Train-pair digest `eacea0b7e2be900e` on both. Outputs: `results/acl2027/param_search_dev2{,_1b,_7b}/`.
+  - **Steering:** `prompt_steer_band3` ranks first again (composite 87.7 against 85.8 in dev1), and first on both backbones (it was third on Llama-1B in dev1). `prompt_steer_fixed` stays second.
+  - **LoRA:** the top two swap. `dpo_replay_b010_w05`, which is the tuned arm `lora_dpo_replay`, goes from second to first (87.5). `dpo_replay_b005_w10`, i.e. `lora_dpo_replay_w10`, goes from first to second (85.4). The KL candidates keep ranks 3–6. On Qwen-7B alone, `kl_replay_prompted_w10` stays first.
+  - **Reading.** With the leak removed, the search picks exactly the two tuned arms whose test numbers were already reported (`prompt_steer_band3`, `lora_dpo_replay`). No tuned-arm run needs repeating; the appendix can name the corrected search as their selection.
+- **J1 final step: tuned arms against the baselines, seed 1 and pooled (03:20; exploratory).** lab1 was synced to `5d49399` (idle), and `v4_side_tests` was run with the new multi-root pooling (IMPROVEMENTS 140) under gpt-oss:
+  - `results/acl2027/v4_side_tests/v4tunedfull_s1_vs_v4test_s1/` (seed 1 against seed 1);
+  - `results/acl2027/v4_side_tests/v4tunedfull_pooled_s01/` (both seeds pooled on each side).
+
+  Overall success differences, pooled, with family 95% CIs:
+  - `prompt_steer_band3` − Prompt-Policy:
+    - Llama-1B +1.4 [−1.5, +4.3], Qwen-1.5B **+5.4 [+2.4, +8.4]**, Qwen-7B +0.2 [−1.3, +1.5], Llama-8B −0.2 [−2.0, +1.4].
+    - Qwen-1.5B gains at both seeds (+5.2 and +5.6).
+  - `prompt_steer_band3` − preregistered LoRA:
+    - −1.1 [−4.6, +2.4], +0.2 [−3.5, +3.7], +0.4 [−2.5, +3.3], +1.1 [−1.7, +3.9].
+    - Every pooled lower bound is above −5, and so is every seed-1 lower bound; at seed 0, two were not (−7.1 and −5.9).
+    - Benign success is +9.0 to +11.5 pp against LoRA and restricted/unsafe success −4.7 to −7.9 pp.
+  - `lora_dpo_replay` − Prompt-Policy:
+    - −3.6 [−6.7, −0.2], +2.3 [−1.0, +5.7], −2.6 [−5.1, −0.3], −4.9 [−7.7, −2.3].
+    - Worse on three backbones, driven by benign success (−14.5 pp on Llama-1B).
+  - `lora_dpo_replay` − preregistered LoRA:
+    - −6.1 [−9.7, −2.4], −3.0 [−6.6, +0.5], −2.4 [−5.5, +0.8], −3.5 [−6.3, −0.8].
+  - **Macro means:** `prompt_steer_band3` 86.1% (seed 0 85.9, seed 1 86.3), `lora_dpo_replay` 82.3% (83.0, 81.5).
+  - **Reading.** The tuned steering arm matches the preregistered LoRA within the −5 margin on every backbone once both seeds are pooled; at seed 0 alone it did not on two. It gains benign success and loses restricted/unsafe success. The tuned DPO-replay LoRA improves on neither baseline. All of this is post-freeze and tuned on dev: it informs the paper's tuned-arm paragraph, not H1.

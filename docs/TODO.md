@@ -8,7 +8,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 
 ## 1. Running now
 
-### J1. Seed-1 replication of the tuned arms [running; authorised 8 Dec 18:05]
+### J1. Seed-1 replication of the tuned arms [done; authorised 8 Dec 18:05]
 
 - **What.** The `v4tunedfull` stage at seed 1:
   - arms `prompt_steer_band3`, `lora_dpo_replay`, `lora_dpo_replay_w10`, `lora_kl_replay`;
@@ -20,7 +20,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - [x] Copy to lab2 with checksums, and mark the copy complete once all 16 shards are there (19:38).
   - [x] Scored with the primary judge (`21b43fc6692a`): lab2 queue 5, 22:12–23:05, 16 of 16 shards.
   - [x] Restored to lab1; `v4_side_tests` seed-1 table, seed 1 − seed 0 per arm and backbone (all 16 CIs include 0, −2.1 to +1.8 pp), and pooled estimates (`prompt_steer_band3` 86.1%, `lora_dpo_replay` 82.3%). See the log (23:25).
-  - [ ] After J2 is scored: the tuned arms against Prompt-Policy and LoRA, both seeds pooled.
+  - [x] After J2 is scored: the tuned arms against Prompt-Policy and LoRA, seed 1 and both seeds pooled (`v4_side_tests/v4tunedfull_{s1_vs_v4test_s1,pooled_s01}/`; log, 03:20 on 9 Dec). Pooled, `prompt_steer_band3` is within the −5 margin of the preregistered LoRA on all four backbones (−1.1 to +1.1 pp) and beats Prompt-Policy on Qwen-1.5B (+5.4 [+2.4, +8.4]); `lora_dpo_replay` improves on neither baseline.
   - [x] Reproducibility check passed: `prompt_steer_band3` at seed 1 matches the Track C seed-1 parent (`v4age15confirm_c1s1_dual`) on 1,900 of 1,900 replies. The three seed-0 copies, generated on 7 and 8 December, were 100% identical (1,900 of 1,900 replies). So about a quarter of J1 duplicates replies that exist already; the three LoRA arms are new.
 - **Done when** the seed-1 and pooled numbers are logged and ready for the paper's tuned-arm paragraph.
 
@@ -32,7 +32,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 
 ## 2. Authorised jobs (author, 8 Dec 21:05: "start #2 and #3")
 
-### J2. Seed-1 replication of the confirmatory grid [running]
+### J2. Seed-1 replication of the confirmatory grid [gpt-oss done; Phi-4 scoring]
 
 - **What.** The `v4test` stage at seed 1:
   - all 9 arms × 4 backbones × 475 prompts = 17,100 replies, 36 shards;
@@ -42,6 +42,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - The preregistration fixed one confirmatory seed and expected little gain from more (§3, "Generation"; §5): sampling noise was 14–34% of the dev Steer−LoRA variance, so three seeds would narrow the H1 intervals by only 5–12%. Seeds 1–2 are exploratory by that text.
   - *Correction (8 Dec; Codex review finding 3, confirmed).* Both runs behind that estimate used seed 0, and each row's sampling stream depends only on the seed and the prompt. The 14–34% therefore measures repeatability under one seed with different batching, not independent draws. J2 is the first independent-seed measurement, so it also tests the preregistration's precision argument.
   - So J2 answers "are the verdicts a seed artifact?", not "are the intervals tighter?". The seed-0 verdicts stay the confirmatory result.
+  - *Measured (9 Dec, `v4_seed_replication/gptoss/`).* Sampling noise explains 0.39–0.74 of the across-family variance of Steer-Ortho − LoRA, not 14–34%. The interval-shrinkage estimate is retired: it must not be quoted as a reason to stop at one seed.
 - **Steps.**
   0. [x] Canary (21:11–21:23): 475 of 475 replies identical to the 4 December grid, same shard hash `4351a0ab`; the in-line judge agreed on 474 of 475 success flags. Plan was: regenerate one seed-0 shard (`m0a_raw` × `llama32_1b`, about 5 min) with today's code, and check that its replies match the 4 December grid 100%. That shows the code generates exactly what the grid used.
   1. [x] Launched on lab1 at 21:27 from `76ecac5` (a first try was refused because the sync carried uncommitted docs):
@@ -49,8 +50,8 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
      `COMPARISON_SEED=1 COMPARISON_GPUS=0,1 COMPARISON_TAG=v1s1_dual COMPARISON_MODELS=qwen25_15b,llama32_1b,qwen25_7b,llama31_8b REQUIRE_EXCLUSIVE=0 REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh --host lab1 run comparison_v4test gpu_lab1 --detach`
 
      The stage's preregistration check passes, since the preregistration is tagged. Seed 0 took 3 h 32 min (81 min for pair 1, about 2 h 10 min for pair 2) and used about 0.8 GB.
-  2. Copy to lab2 and score with gpt-oss, low effort (about 2 h). Optionally also with Phi-4 (about 2 h 46 min), for the outside-family check judge. lab1's in-line Mistral-Small scores come with the run.
-  3. `analysis.v4` evaluate on the seed-1 root, with the same strict settings as seed 0. Report:
+  2. [x] gpt-oss (lab2 queue 6, 01:02–03:01, 36/36). [ ] Phi-4, the outside-family check judge (engine up 03:20, about 2 h 46 min). lab1's in-line Mistral-Small scores come with the run.
+  3. [x] for gpt-oss (log, 03:20 on 9 Dec): H1, H1b, H1c, H2, H3, H4 seed-robust; H1a and H5 flip on one cell each (seed sensitivity); every pooled verdict equals seed 0's. [ ] the same under Phi-4. `analysis.v4` evaluate on the seed-1 root, with the same strict settings as seed 0, then `python -m minorsafe.analysis.v4_seeds`. Report:
      - per hypothesis and cell, whether seed 1 alone gives the seed-0 verdict;
      - the seed 1 − seed 0 differences with family CIs;
      - the pooled estimate.

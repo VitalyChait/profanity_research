@@ -1,10 +1,22 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 8 December 2026, 23:45 EST)
+## Current status (updated 9 December 2026, 03:25 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
-**Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised at 21:05 (J2: seed-1 confirmatory grid, running; J3: Track C borderline-benign set, chained behind J2), the paper update's open decisions, and the author-only items.
+**Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised at 21:05 (J2: seed-1 confirmatory grid, gpt-oss done and Phi-4 scoring; J3: Track C borderline-benign set, gate run scored next on lab2), the paper update's open decisions, and the author-only items.
+
+**9 December, early morning (01:00–03:25; same mandate):**
+- *J2 under gpt-oss* (`results/acl2027/v4_seed_replication/gptoss/`, new `minorsafe.analysis.v4_seeds`, IMPROVEMENTS 139). H1, H1b, H1c, H2, H3 and H4 are seed-robust. H1a and H5 are seed-sensitive, each flipping on one cell (Qwen-1.5B H1a; Llama-1B Steer-Ortho H5). Every pooled verdict equals seed 0's.
+  - Pooled H1a: steering trails LoRA by 1.6–4.9 pp, and no lower bound clears −5.
+  - Sampling noise explains 0.39–0.74 of the Steer−LoRA variance, not the preregistration's 14–34%. The precision argument is retired (review finding 3).
+- *Parameter search re-run* (`param_search_dev2`, canonical calib; review finding 2). It picks `prompt_steer_band3` and `lora_dpo_replay`, the two tuned arms already run. The top two LoRA candidates swapped, so no tuned-arm run needs repeating.
+- *J1 final step* (`v4_side_tests/v4tunedfull_pooled_s01/`; multi-root pooling, IMPROVEMENTS 140):
+  - Pooled over both seeds, `prompt_steer_band3` is within −5 of the preregistered LoRA on all four backbones (−1.1 to +1.1 pp), and +5.4 [+2.4, +8.4] over Prompt-Policy on Qwen-1.5B.
+  - `lora_dpo_replay` improves on neither baseline.
+  - All exploratory.
+- *New review findings 8–20* (`f2345ba`, appended to `docs/RESEARCH_CORRECTNESS_REVIEW_2026-12-08.md`; not yet triaged). Most ask for paper wording, provenance or disclosure changes, which need the author.
+- *Running:* Phi-4 on J2 (lab2 queue 6, engine up 03:20, about 2 h 46 min); then the lab2 code sync and queue 7 for J3's gate run (`v4age15bb_bb1_dual`, generated on lab1 by 02:20). lab1 is idle and synced to `5d49399`.
 
 **8 December, late evening (22:10–23:45; author: "Do what you think I should do. The machine can run"):**
 - *High-effort judge, full grid* (`f800561402bf`, 36 of 36 shards, `results/acl2027/v4_analysis_gptoss_high/`): the same verdicts as the primary judge except H5, which is PARTIAL (2 of 12) against NOT_SUPPORTED. Under a Phase-2 refit of the helpfulness bar, steering is non-inferior to LoRA on all 4 backbones. H1 fails on cost under every judge and rule.
