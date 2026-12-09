@@ -95,15 +95,15 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 - **Decided.** Started (author, 21:05). Still open: whether it goes in this paper or into future work. The spec addendum is committed before any data.
 - **Correction to the motivation (Codex review finding 7).** The error budget's 52.5% (128 of 244) counted two broad cells. The literal target union is 72 of 244 (29.5%); see `TRACK_C_AGE15_GAP_SPEC.md` §1.
 
-### J4. Seed-2 replication of the confirmatory grid [authorised 9 Dec, 16:05; plan fixed before any seed-2 reply]
+### J4. Seed-2 replication of the confirmatory grid [generating on lab1 since 16:20]
 
 - **What.** The `v4test` stage at seed 2: all 9 arms × 4 backbones × 475 prompts = 17,100 replies in 36 shards, root `results/method_comparison_v4test_v1s2_dual`. Scored on lab2 with gpt-oss (`21b43fc6692a`), then Phi-4 (`fe3f6fda8ee7`), as J2 was.
 - **Why.** J2 showed that sampling noise is 0.39–0.74 of the across-family variance of Steer-Ortho − LoRA. A third seed tests whether J2's two single-cell flips (H1a and H5 under gpt-oss; H5_no_amplification under Phi-4) recur, and pooling three seeds narrows the exploratory estimates. The seed-0 verdicts stay the confirmatory result.
 - **Reading rule (fixed now, before any seed-2 reply).** Same as J2. A verdict is seed-robust when each later seed alone (seed 1, seed 2) gives seed 0's verdict. A flip is reported as seed sensitivity, never as a new verdict. Pooled three-seed verdicts and estimates are exploratory. Read with `minorsafe.analysis.v4_seeds --runs <s0> --runs <s1> --runs <s2>`, once per judge.
 - **Steps.**
-  0. [ ] Canary on lab1 GPU 0: regenerate `m0a_raw` × `llama32_1b` at seed 0 with today's code, and require every reply to match the 4 December grid. The runner's row code changed after J2 (IMPROVEMENTS 152), so J2's canary does not cover it.
-  1. [ ] Launch from a clean commit, as for J2, with `COMPARISON_SEED=2 COMPARISON_TAG=v1s2_dual` (about 3.5 h on both lab1 GPUs; GPU 1 is shared).
-  2. [ ] A local chain copies each shard to lab2 with checksums and marks the root at 36 shards. lab2 queue 8 then scores it with gpt-oss (about 2 h) and Phi-4 (about 4.5 h).
+  0. [x] Canary on lab1 GPU 0 (16:07–16:16, code `d44b6cc`): same shard hash `4351a0ab`, and 475 of 475 replies identical to the 4 December grid. Plan was: regenerate `m0a_raw` × `llama32_1b` at seed 0 with today's code, and require every reply to match the 4 December grid. The runner's row code changed after J2 (IMPROVEMENTS 152), so J2's canary does not cover it.
+  1. [x] Launched at 16:20 from `e6e2e5f` with `COMPARISON_SEED=2 COMPARISON_TAG=v1s2_dual` and J2's other settings. The preregistration check passed ("covered by v4-prereg"), and the frozen corpus was accepted. Expect it done around 19:50.
+  2. [ ] A local chain copies each shard to lab2 with checksums and marks the root at 36 shards; it stops and reports if the run dies without a DONE line. lab2 queue 8 (`results/logs/job_queue8.sh` in lab2's code folder, waiting since 16:20) then scores with gpt-oss (about 2 h), then Phi-4 (about 4.5 h).
   3. [ ] Restore scores to lab1. Run `analysis.v4 --strict` on seed 2 and `v4_seeds` over the three roots under each judge, plus `v4_pairs` and `v4_mix` at seed 2.
 - **Decided.** Author, 9 Dec 16:05: "Seed 2 + both judges".
 

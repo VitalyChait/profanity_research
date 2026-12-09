@@ -711,3 +711,12 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - The plan and reading rule (J2's, applied to each later seed) are committed in `docs/TODO.md` J4 before any seed-2 reply exists.
   - Order: canary (seed-0 `raw` × `llama32_1b` must match the 4 December grid reply for reply), then launch from a clean commit. A local chain copies to lab2, and queue 8 scores with gpt-oss, then Phi-4.
 - **Meanwhile (CPU, lab1 before launch, or the workstation):** the matched audit sheet to the workstation, `v4_pairs` and `v4_mix` under the other judges, a diagnosis of LoRA's vague benign twins, the matched audit's scorer, and a bug hunt in this week's code.
+- **J4 DURING (16:20).**
+  - Canary, 16:07–16:16 on lab1 GPU 0: `raw` × `llama32_1b`, seed 0, code `d44b6cc`. Same shard hash (`4351a0ab`), and 475 of 475 replies identical to the 4 December grid, so the post-J2 runner change (IMPROVEMENTS 152) leaves generation unchanged. The canary output is deleted.
+  - Seed 2 was launched at 16:20 from `e6e2e5f` and passed the preregistration check.
+  - A local chain will copy the 36 shards to lab2 and set the marker. lab2 queue 8 then scores with gpt-oss, then Phi-4. lab2's code is the 14:06 sync that produced `21b43fc6692a` for J3.
+  - lab1 is not synced until generation ends.
+- **Other judges on the appendix read-outs (16:10–16:20; IMPROVEMENTS 163).** `v4_pairs`/`v4_mix` under Mistral-Small and gpt-oss high.
+  - Prompt-Policy overtakes LoRA at 54–61% benign under gpt-oss, gpt-oss high and Mistral-Small‡, but at 30% under Phi-4. At the test mix, three judges have LoRA ahead by 1.3–2.1 points, and Phi-4 has Prompt-Policy ahead by 1.6.
+  - LoRA's vague-twin excess appears under every judge except Mistral-Small‡ (LoRA's teacher family).
+  - Paper Tables 21–22 and Figure 1 now show all four judges.
