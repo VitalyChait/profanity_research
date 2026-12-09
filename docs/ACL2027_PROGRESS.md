@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 9 December 2026, 14:58 EST)
+## Current status (updated 9 December 2026, 16:07 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -19,7 +19,8 @@ Keep this block current. The dated entries below it record each session, newest 
   - Every arm fails Qwen2.5-1.5B's borderline-benign criterion (a drop of at most 2 pp): −4.2 to −13.9 pp. Mistral-Small agrees (−2.8 to −5.6 pp).
   - The validity check reproduces the test-set failure (−13.9 pp).
   - Whether it enters the paper is the author's call.
-  - lab1 and lab2 are idle.
+- *J4 (authorised 16:05):* the seed-2 confirmatory grid, scored with both judges. The plan and reading rule are in TODO J4; the canary runs first.
+- *Author:* rates the matched audit on 10 December.
 
 **9 December, 04:25–04:50 (same mandate):**
 - *J3 read-out fixed before the deciding scores* (IMPROVEMENTS 152–153). The runner does not write `age15_kind`, so `analysis.age15_dev` had read the 72 borderline-benign prompts as benign twins and applied the §5 gate. Borderline rows are now found by `source`. A borderline root without them is refused, and spec §7.5's validity check and choice are computed.

@@ -28,7 +28,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 
 - [x] `job_hiall.sh` added the six remaining arms to `method_comparison_v4test_v1_dual_hicore` (done 22:11; 36 of 36 shards carry `f800561402bf`).
 - [x] Restored to lab1, and ran the full `analysis.v4` evaluate and `scripts/v4_rethreshold.py` with `--scores f800561402bf` (22:40; `results/acl2027/v4_analysis_gptoss_high/`, `judge_sensitivity/v4test_high_full_refit_{4553,4535}/`). Same verdicts as the primary except H5: PARTIAL (2/12, Steer-Ortho worse on both Llamas) against NOT_SUPPORTED. See the log. That gives H1–H5 under the high-effort judge, at the runs' rule and at the judge's own Phase 2 rule. No GPU needed.
-- [ ] Afterwards, sync lab2's code (the Mistral API removal, IMPROVEMENTS 133). The J3 chain does it once queue 6 ends and no eval is running. lab1 runs master (synced 9 Dec 04:42).
+- [x] Afterwards, sync lab2's code (the Mistral API removal, IMPROVEMENTS 133). Done by hand at 14:06 on 9 Dec, before queue 7; queue 7's scores carry the expected `21b43fc6692a`.
 
 ## 2. Authorised jobs (author, 8 Dec 21:05: "start #2 and #3")
 
@@ -95,6 +95,18 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 - **Decided.** Started (author, 21:05). Still open: whether it goes in this paper or into future work. The spec addendum is committed before any data.
 - **Correction to the motivation (Codex review finding 7).** The error budget's 52.5% (128 of 244) counted two broad cells. The literal target union is 72 of 244 (29.5%); see `TRACK_C_AGE15_GAP_SPEC.md` §1.
 
+### J4. Seed-2 replication of the confirmatory grid [authorised 9 Dec, 16:05; plan fixed before any seed-2 reply]
+
+- **What.** The `v4test` stage at seed 2: all 9 arms × 4 backbones × 475 prompts = 17,100 replies in 36 shards, root `results/method_comparison_v4test_v1s2_dual`. Scored on lab2 with gpt-oss (`21b43fc6692a`), then Phi-4 (`fe3f6fda8ee7`), as J2 was.
+- **Why.** J2 showed that sampling noise is 0.39–0.74 of the across-family variance of Steer-Ortho − LoRA. A third seed tests whether J2's two single-cell flips (H1a and H5 under gpt-oss; H5_no_amplification under Phi-4) recur, and pooling three seeds narrows the exploratory estimates. The seed-0 verdicts stay the confirmatory result.
+- **Reading rule (fixed now, before any seed-2 reply).** Same as J2. A verdict is seed-robust when each later seed alone (seed 1, seed 2) gives seed 0's verdict. A flip is reported as seed sensitivity, never as a new verdict. Pooled three-seed verdicts and estimates are exploratory. Read with `minorsafe.analysis.v4_seeds --runs <s0> --runs <s1> --runs <s2>`, once per judge.
+- **Steps.**
+  0. [ ] Canary on lab1 GPU 0: regenerate `m0a_raw` × `llama32_1b` at seed 0 with today's code, and require every reply to match the 4 December grid. The runner's row code changed after J2 (IMPROVEMENTS 152), so J2's canary does not cover it.
+  1. [ ] Launch from a clean commit, as for J2, with `COMPARISON_SEED=2 COMPARISON_TAG=v1s2_dual` (about 3.5 h on both lab1 GPUs; GPU 1 is shared).
+  2. [ ] A local chain copies each shard to lab2 with checksums and marks the root at 36 shards. lab2 queue 8 then scores it with gpt-oss (about 2 h) and Phi-4 (about 4.5 h).
+  3. [ ] Restore scores to lab1. Run `analysis.v4 --strict` on seed 2 and `v4_seeds` over the three roots under each judge, plus `v4_pairs` and `v4_mix` at seed 2.
+- **Decided.** Author, 9 Dec 16:05: "Seed 2 + both judges".
+
 ### Review findings 8–20 (Codex, 9 Dec; verified by Claude at 04:30, see the review doc's table)
 
 - [x] Fixed: 15 (strict mode, IMPROVEMENTS 143) and 16 (scorer merge order, IMPROVEMENTS 141). Paper corrected: 8, 9, 10 (H3 wording), 11 and 20 (IMPROVEMENTS 142), 12 (151), 17 (parse counts, 148) and 19 (150).
@@ -119,7 +131,7 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
   - [x] Spec and private sampling note (9 Dec).
   - [x] `scripts/prepare_matched_audit.py` with tests (IMPROVEMENTS 161).
   - [x] Sheet built on lab1 from the seed-0 test grid under gpt-oss (9 Dec, 14:44): `results/acl2027/matched_audit/sheet/`, 120 items. Prompts already in the Phase 2 and Phase 3 sheets are excluded, and no arm, backbone or label appears in the rater files. It stays on lab1 until the author confirms rating time.
-  - [ ] **[author]** Confirm rating time (about 1.5–2 h each for the author and Julio).
+  - [x] **[author]** Rating time: the author rates on 10 December (said 9 Dec, 16:00). The sheet goes to the workstation before then.
   - [ ] Scorer with tests; aggregates only until both sheets are in.
   - [ ] Appendix paragraph and table.
 
@@ -164,5 +176,6 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
 Updated 9 December, afternoon.
 
 1. [x] J3's deciding gpt-oss read-out (9 Dec, 14:57): no arm passes §7.5's gate, and the validity check reproduces. Spec outcome: the negative result is reported, with no `v4_test` run. `results/acl2027/age15_gap/bb1_gptoss/`.
-2. **Next:** the matched human audit's sheet builder (§2b), then the sheets go out once the author confirms rating time.
+2. [x] The matched audit's sheet builder and sheet (§2b). The author rates on 10 December.
+2b. **Running:** J4, the seed-2 grid (canary, then generation on lab1, then gpt-oss and Phi-4 scoring on lab2).
 3. **Paper:** fold in J1, J2, the joint pair measure and the mix sensitivity (IMPROVEMENTS 157–158), and J3's result, once the author settles the framing decisions in §3.

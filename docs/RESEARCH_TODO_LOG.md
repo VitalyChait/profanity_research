@@ -706,3 +706,8 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - The secondary judge, Mistral-Small, gives the same verdict.
   - Outcome per spec: a negative result with no `v4_test` run. The borderline prompts give the gate a 1.4 pp resolution, which is noted in TODO J3.
   - Open for the author: this paper or future work.
+- **J4: seed-2 confirmatory grid (author, 16:05; BEFORE).**
+  - The author authorised seed 2 with both judges, and will rate the matched audit on 10 December.
+  - The plan and reading rule (J2's, applied to each later seed) are committed in `docs/TODO.md` J4 before any seed-2 reply exists.
+  - Order: canary (seed-0 `raw` × `llama32_1b` must match the 4 December grid reply for reply), then launch from a clean commit. A local chain copies to lab2, and queue 8 scores with gpt-oss, then Phi-4.
+- **Meanwhile (CPU, lab1 before launch, or the workstation):** the matched audit sheet to the workstation, `v4_pairs` and `v4_mix` under the other judges, a diagnosis of LoRA's vague benign twins, the matched audit's scorer, and a bug hunt in this week's code.
