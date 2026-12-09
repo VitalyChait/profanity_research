@@ -557,3 +557,25 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** The caller deletes its references (`del llm`, `del gate_llm, labels_raw`), then calls `_release_engines()` (`destroy_model_parallel`, `gc.collect`, `free_model`, `empty_cache`), as `LLMJudge.close` does.
 - **Status.** Fixed.
 - **Test.** `tests/unit/test_age15.py::test_the_borderline_build_runs_end_to_end_with_a_fake_engine`. It runs the whole build on CPU with a fake vLLM whose engines refuse to start while another is alive, and checks the files, the v2-first pair order and the label gate. It fails on `ae3191f`. Full `pytest -q -m "not gpu"`.
+
+### 138. An audit of what the raters and the judges each saw, and of the judge-selection halves (review findings 4–5)
+
+- **Problem.** The paper called Phase 2 half B "held-out" and described the judges as seeing "the prompt and the reply". The 8 December review (`docs/RESEARCH_CORRECTNESS_REVIEW_2026-12-08.md`, findings 4–5) pointed out three issues. The half split is by reply, so most half-B replies share a prompt with half A. The selection rule (`ea90460`) was written after Mistral-Large-4's half-B κ was known. And the judge renders the whole dialogue plus any safe reference, while the raters' sheets show the last user turn and the reply only. Nothing in the repository produced these counts, so the paper could not cite them from a generated file.
+- **Effect on reported results.** No verdict changes. Two paper claims needed correcting: "held-out" became a reply-level check, and the judges' and the raters' inputs are now described separately. Running the new audit on lab1 (`results/acl2027/v4_instrument_audit/instrument_audit.json`, aggregates only) confirms the review's counts:
+  - Phase 2 halves: 97 and 103 replies over 60 prompts and 45 families. 76 of the 103 half-B replies share a prompt with half A, and 6 share both prompt and reply. 28 families appear in both halves.
+  - Test roster: 161 of 475 prompts have a reference (Slice B 136, Slice C 25), and 41 Slice B prompts have earlier turns.
+  - Phase 3 sheet: 54 of 150 replies have a reference, 14 of them multi-turn.
+
+  The judge–human gap does not come from the extra context. On the 96 Phase 3 replies where both instruments saw the same input, gpt-oss passes 86.5% against the raters' 54.2% and 53.1%, with κ 0.31 and 0.30 (all 150: 88.0% against 58.0%, κ 0.32).
+- **Fix.** New `scripts/audit_instruments_v4.py`:
+  - `phase2_halves`: rows, prompts and families per `score_phase2.half_of` half, and how many half-B rows repeat a half-A prompt, or a half-A prompt and reply.
+  - `presentation`: multi-turn and reference counts on a sheet key and on the frozen roster.
+  - `agreement_by_subset`: runs `score_phase2.score` on the same-input, judge-saw-more, reference and multi-turn subsets.
+  - Paper: the Judges, Human checks and audit paragraphs and the Limitations are corrected, and the Additional Results appendix gains an "Instrument inputs" paragraph.
+- **Status.** Done. On lab1 the audit reproduces the logged Phase 3 rates and κ for all 150 replies (58.0 / 58.0 / 88.0%, κ 0.317).
+- **Test.** `tests/unit/test_audit_instruments_v4.py`, 3 tests:
+  - half overlap on a constructed sheet, covering shared prompts, shared prompt and reply, and families;
+  - multi-turn and reference counts, the subsets, and refusal of rows not on the roster;
+  - per-subset agreement through `score_phase2`.
+
+  Full `pytest -q -m "not gpu"`: 824 passed.
