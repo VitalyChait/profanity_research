@@ -47,7 +47,7 @@ The study set out to test one hypothesis:
 \end{quote}
 An earlier, exploratory version of this study rejected H1 on all five backbones it tried, and found that no intervention beat a teen-policy system prompt. That version had three weaknesses: the same test prompts were reused across three iterations, their labels came from the models that also judged the replies, and the judge saw each prompt's intent label. This paper re-tests the hypothesis without them. Our contributions are:
 \begin{itemize}
-\item a new test set of three slices whose labels come from two human raters and a jury of three frontier assistants (\S\ref{sec:data}), including teen-specific minimal pairs and invented insults;
+\item a new test set of three slices (\S\ref{sec:data}): teen-specific minimal pairs and other new prompts labelled by two human raters, and invented insults that a jury of three frontier assistants found novel;
 \item a preregistered re-test of H1 and four further hypotheses, with the margins, decision rules and expected precision fixed before any test reply was generated \citep{vanmiltenburg2021prereg} (\S\ref{sec:hypotheses});
 \item a cost account that separates training, setup-time inference and runtime inference (\S\ref{sec:cost}). It shows where a method that needs ``no training'' still spends its compute;
 \item a measurement over every test reply of how much judges from the LoRA teacher's family favour its student, the bias a family-free primary judge avoids (\S\ref{sec:judges}).
