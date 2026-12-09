@@ -841,3 +841,16 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** The caption now says the analysis is post hoc and defines success, cells and rows as in Table 8 under that definition. It adds "$^\dagger$: the upper bound is not below 0", as in Table 8. Checked against `v4_h5_no_amplification.csv` (gpt-oss: −11.25 [−20.0, −2.5], passes; Phi-4: −10.0 [−18.75, −1.25], passes).
 - **Status.** Done.
 - **Test.** `bash report/acl2027/build_pdf.sh`: 16 pages, 0 overfull lines, 0 undefined references; the Discussion's last sentence is on page 8 (the caption is in the appendix).
+
+### 156. A CPU test crosses the runner-to-analysis boundary for Track C
+
+- **Problem.** The J3 bug (entry 152) sat between two components. The runner did not copy `age15_kind` into rows, and `analysis.age15_dev` grouped the borderline-benign prompts as benign twins. Both the original tests and entry 152's regression test build rows by hand in the shape the analysis expects, so drift on either side could recur unseen.
+- **Fix.** `tests/unit/test_age15_runner_analysis_boundary.py` builds every row from the real chain and never by hand:
+  1. Scenarios and borderline prompts go through `minorsafe.age15.build_examples` and `build_borderline_examples`.
+  2. They are serialized by the runner's `_output_to_row`.
+  3. They are written and reloaded by `RunStore`, the runner's Parquet store.
+  4. Only the judge's `success` and `is_refusal` are added, then the rows go to `analysis.age15_dev`.
+
+  It asserts the grouping (restricted, twin and borderline counts), §7.5's three gate backbones, the borderline contrast, a gate that fails on the borderline criterion alone, and `load_rows` accepting a borderline root. A second test passes an arm that keeps borderline prompts and checks that a plain `age15_dev` root still uses the §5 gate with no borderline column. This is the test to preserve during the planned code cleanup.
+- **Status.** Done.
+- **Test.** The file's two tests pass. Against the analysis before entry 152 (`c19a9c2^`, loaded via `-o pythonpath=`) the first fails: 72 rows grouped benign and none borderline, against 36 of each expected. Full `pytest -q -m "not gpu"`: 854 passed.
