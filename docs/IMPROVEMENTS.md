@@ -663,3 +663,18 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** On a tree with `.git`, `source_state` asks git (HEAD, the tag's ancestry, `status --porcelain`) and ignores the stamp. It falls back to the stamp only without `.git`, or when git fails.
 - **Status.** Fixed. Not done: checking a lab copy's stamp against a file manifest.
 - **Test.** `tests/unit/test_prereg.py::test_a_git_checkout_ignores_a_stale_sync_stamp`: an untagged commit next to a clean, tagged stamp is refused, and a stamp-only copy still reads its stamp. Full `pytest -q -m "not gpu"`: 838 passed.
+
+### 145. A reply-weighted sensitivity check for H1a and H2 (review finding 10)
+
+- **Problem.** `analysis.v4` weights each prompt family equally: replies are averaged within a family, then across families. Slice C's single-prompt families thus carry 48.3% of the weight against 33.5% of the replies. The 9 December review (finding 10) asked for the reply-weighted estimand as a labelled sensitivity check. Nothing produced it.
+- **Effect on reported results.** None. On the seed-0 grid, reply weighting changes no H1a or H2 cell: gpt-oss 0/4 and 15/20, Phi-4 1/4 and 20/20, the same as family weighting. The review's example reproduces exactly (LoRA − Prompt-Policy on Qwen2.5-1.5B: +6.38 by family, +4.63 by reply). Steering's H1a deficit is smaller by reply (gpt-oss −1.3 to −5.1 pp against −2.1 to −5.9) but clears the −5 margin nowhere.
+- **Fix.** New `minorsafe.analysis.v4_weighting` (exploratory; `python -m minorsafe.analysis.v4_weighting <runs> --scores <digest> --out <dir>`).
+  - `paired_by_reply` pairs the two arms on each example, weights replies equally and keeps the family as the bootstrap cluster.
+  - `compare` reports each H1a and H2 cell under both estimands with the unchanged cell rules, plus each slice's share of families and replies.
+  - Outputs on lab1: `results/acl2027/v4_weighting/{gptoss,phi4}/`.
+- **Status.** Done. Whether the paper gets a sentence (and an estimand statement) is the author's call (`docs/TODO.md` §2).
+- **Test.** `tests/unit/test_v4_weighting.py`:
+  - a grid whose steering fails only on Slice C gives −60 pp by family and −42.9 pp by reply, the family estimate equals `analysis.v4`'s, and the slice shares are right;
+  - the CLI writes both files and refuses an incomplete grid.
+
+  Full `pytest -q -m "not gpu"`: 840 passed.

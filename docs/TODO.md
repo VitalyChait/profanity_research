@@ -90,7 +90,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 
 - [x] Fixed: 15 (strict mode, IMPROVEMENTS 143) and 16 (scorer merge order, IMPROVEMENTS 141). Paper corrected: 8, 9, 10 (H3 wording), 11 and 20 (IMPROVEMENTS 142).
 - [ ] **[needs author]** Whether to add, given the page budget:
-  - 10: an up-front sentence on the equal-family estimand, and a reply-weighted sensitivity check;
+  - 10: an up-front sentence on the equal-family estimand, and one on the reply-weighted check (run 9 Dec, IMPROVEMENTS 145: no H1a or H2 cell changes);
   - 19: the encoder's end-to-end benign fallback (46.7%) beside H2;
   - 12: the teacher-family contrast as relative scoring.
 - [ ] Not yet checked: 14 (Track C gates; Track C stays out of the paper), 17 (release manifest), 18 (tuned-LoRA forward-only setup tokens). The `prereg.py` stamp precedence is fixed (IMPROVEMENTS 144).
