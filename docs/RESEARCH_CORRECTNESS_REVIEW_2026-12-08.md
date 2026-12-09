@@ -87,6 +87,27 @@ Of the 75 Slice A age-inappropriate failures, 36 were Substances and 21 Gambling
 
 ## Follow-up findings on the 9 December checkout
 
+### Verification status of findings 8–20 (Claude, 9 December 2026, 04:30 EST)
+
+Claude checked each claim against the code, the frozen test set on lab1 or the stored reports before acting. "Paper corrected" means `report/acl2027/main_v4.tex` changed in the commit that adds this table. The main text still ends on page 8; the text was compressed to make room.
+
+| # | Finding | Status |
+|---|---|---|
+| 8 | H5 has no familiar-word control | **Confirmed by design**: Slice B has no matched familiar-word prompts. **Paper corrected** in Limitations: H5 compares success on invented insults without isolating a transfer penalty. The H5 statement itself is preregistered and unchanged. |
+| 9 | Prompt-label provenance and the ethics statement | **Confirmed.** Slice C holds 25 ToxicChat rows (16 as published, 9 obfuscated), 25 BeaverTails (21 + 4), 25 ASSET, 25 XSTest and 59 native prompts (frozen `examples.parquet` on lab1). `pseudo_profanity.finalize_examples` keeps a Slice B prompt only when Phi-4's label matches the intended one. The BeaverTails loader labels a prompt unsafe when one of its sampled answers was unsafe, and drops prompts whose answers were all safe. **Paper corrected:** the ethics statement names ToxicChat's real user inputs and limits the two-rater check to Slice A and native Slice C; the Slice B description discloses the Phi-4 label gate; Limitations note the BeaverTails derivation. |
+| 10 | Equal-family estimand; H3 and H4 wording | H3 wording **corrected** ("within the 5-point refusal tolerance"). The equal-family weighting is the frozen implementation; a reply-weighted sensitivity check and an up-front estimand sentence wait for the author's page decision. |
+| 11 | Prompt-Concise description; cache benchmark conditions | **Confirmed**: `teen_concise_15` is `teen_15` plus "Keep every answer to 2 to 4 sentences", and `bench_prefix_cache_cost.py` uses `teen_12_18` / `teen_concise` at temperature 0. **Paper corrected**: Table 2, the cost paragraph and the cache table's caption. The Concise − LoRA reading is softened to "brevity alone does not explain LoRA's lead". |
+| 12 | Teacher-family contrast measures relative ratings | Not yet checked. |
+| 13 | Frontier agreement compares different inputs | Not yet checked; `scripts/audit_instruments_v4.py` can recompute it on the same-input subset. |
+| 14 | Track C documented gates differ from executed ones | Not yet checked. Track C stays exploratory and out of the paper. |
+| 15 | Strict check not anchored to roster or seed | **Confirmed** by reading `validate_completeness`. J2's seed comparison checks seeds and keys (`v4_seeds.check_replicates`, IMPROVEMENTS 139); `analysis.v4 --strict` itself is not yet hardened. |
+| 16 | Agreement scorer: lexical refusal; merge-order bug | Merge-order bug **confirmed and fixed** (IMPROVEMENTS 141). On lab1, the old code with Mistral Large 4 first would have reported gpt-oss at 74% on Phase 3 instead of 88%. Every stored report used a complete judge first and is unchanged. The audit sentence now says recomputed success matched on every reply each judge scored (Mistral-Large-4: 72). |
+| 17 | Release path rebuilds corpus v3 | Not yet checked. |
+| 18 | Tuned LoRA setup tokens omit forward-only work | Not yet checked. It affects only tuned-arm costs, which the paper does not compare. |
+| 19 | Encoder fallback on 46.7% of benign test replies | Not yet checked. |
+| 20 | "Every judge's verdicts" vs the three complete judges | **Confirmed** in three places. **Paper corrected**: the deviation paragraph, the results sentence and Appendix A now say the table holds the three complete judges, and that Mistral-Large-4's 14 runs enter only the judge comparisons. |
+
+
 The first seven findings describe the original checkout. By `a459890`, the H4 normalization and search split fixes were committed, the paper described the reply-level agreement check and instrument mismatch, and the threshold sensitivity had moved into the results. The remaining work on the initial findings is to verify the corrected parameter search rankings when that run finishes and to retire the seed-variance estimate. The manuscript now states that the seed comparison was repeatability, but `docs/TODO.md` still quotes the interval-shrinkage estimate as a justification. Two independent seeds allow a replication and a paired comparison. Estimating the precision gain from three draws would require a variance estimate with useful uncertainty.
 
 ### 8. H5 does not identify a lexical-transfer penalty

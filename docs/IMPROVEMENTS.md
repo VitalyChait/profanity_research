@@ -627,3 +627,19 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `_merge_frames` fills each context column from every source in turn: the key first, then each judge. A source only fills values still empty. Two sources giving one reply different non-empty context raise a `ValueError`; boolean spellings are compared as booleans. The key's `family_id` keeps precedence, as before.
 - **Status.** Fixed. On lab1, the per-judge rates and rater–judge agreement are identical in recorded and reversed judge order, on both sheets.
 - **Test.** `tests/unit/test_score_phase2.py::test_reply_context_does_not_depend_on_judge_order_and_a_clash_is_refused`. A judge covering 10 of 40 replies listed first leaves the full judge's rates and agreement unchanged. A refused restricted prompt outside the partial judge's rows still counts as a success. A clashing `label_unsafe` is refused. The test fails on the previous scorer. Full `pytest -q -m "not gpu"`: 836 passed.
+
+### 142. Paper corrections for review findings 8, 9, 10, 11, 16 and 20
+
+- **Problem.** The 9 December follow-up review (`docs/RESEARCH_CORRECTNESS_REVIEW_2026-12-08.md`, findings 8–20) found several factual statements in `report/acl2027/main_v4.tex` that did not match the code or data:
+  - The ethics statement said none of the test prompts are real conversations, and that both raters checked every new prompt. In fact the public Slice C rows include ToxicChat's real user inputs, and Slice B prompts passed a Phi-4 label gate, not the raters.
+  - The Slice B description omitted the label gate, although Phi-4 is also a reply judge.
+  - Table 2 called Prompt-Concise "a shorter version of the policy prompt". It is the policy prompt plus a 2–4-sentence instruction.
+  - The cache benchmark's conditions (12–18 prompts, greedy decoding) were not stated.
+  - Three places said every judge's verdicts are in Table 3, which shows only the three complete judges.
+  - The audit said recomputed success matched on all 150 replies for all four judges, but Mistral-Large-4 scored 72.
+  - H3 was described as "without refusing more", while its rule allows up to 5 points.
+  - H5 has no familiar-word control, and BeaverTails labels derive from answer safety; neither was stated.
+- **Effect on reported results.** No number or verdict changes. These are wording and disclosure corrections, each verified first (verification table in the review doc).
+- **Fix.** The sentences above are corrected, and two limitations are added. To keep the main text within page 8, the high-effort paragraph, the cost diagnostics and the Discussion were compressed. The removed figures (Concise − LoRA intervals, steering-ablation ranges) remain in the appendix tables.
+- **Status.** Done. `bash report/acl2027/build_pdf.sh`: 16 pages, 0 overfull lines, 0 undefined references. The main text ends on page 8 ("biased H1 against steering"), and Limitations starts on page 9 after Tables 8–10, as before the change.
+- **Test.** The build check above. Full `pytest -q -m "not gpu"`: 836 passed.
