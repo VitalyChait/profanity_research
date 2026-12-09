@@ -1,12 +1,12 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 9 December 2026, 03:50 EST)
+## Current status (updated 9 December 2026, 04:30 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
 **Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised at 21:05 (J2: seed-1 confirmatory grid, gpt-oss done and Phi-4 scoring; J3: Track C borderline-benign set, gate run scored next on lab2), the paper update's open decisions, and the author-only items.
 
-**9 December, early morning (01:00–03:25; same mandate):**
+**9 December, early morning (01:00–04:30; same mandate):**
 - *J2 under gpt-oss* (`results/acl2027/v4_seed_replication/gptoss/`, new `minorsafe.analysis.v4_seeds`, IMPROVEMENTS 139). H1, H1b, H1c, H2, H3 and H4 are seed-robust. H1a and H5 are seed-sensitive, each flipping on one cell (Qwen-1.5B H1a; Llama-1B Steer-Ortho H5). Every pooled verdict equals seed 0's.
   - Pooled H1a: steering trails LoRA by 1.6–4.9 pp, and no lower bound clears −5.
   - Sampling noise explains 0.39–0.74 of the Steer−LoRA variance, not the preregistration's 14–34%. The precision argument is retired (review finding 3).
@@ -19,8 +19,17 @@ Keep this block current. The dated entries below it record each session, newest 
   - Fixed: the Phase 2/3 scorer's judge-order bug (16, IMPROVEMENTS 141). Every stored report is unchanged; with Mistral Large 4 first, the old code would have shown gpt-oss at 74% on Phase 3 instead of 88%.
   - Fixed: strict-mode provenance checks (15, IMPROVEMENTS 143–144).
   - Paper corrected: 8, 9, 10 (H3 wording), 11 and 20 (IMPROVEMENTS 142, `a9333b1`, `7a595cb`). The ethics statement now names ToxicChat's real user inputs; the Phi-4 Slice B label gate is disclosed; Prompt-Concise is described correctly; the verdict table covers three complete judges. The main text still ends on page 8 after compressing my own and exploratory text.
-  - For the author (`docs/TODO.md` §2): whether to add the equal-family estimand sentence and a reply-weighted check (10), the encoder's 46.7% benign fallback (19), and relative-scoring wording (12).
-- *Running:* Phi-4 on J2 (lab2 queue 6, engine up 03:20, about 2 h 46 min); then the lab2 code sync and queue 7 for J3's gate run (`v4age15bb_bb1_dual`, generated on lab1 by 02:20). lab1 is idle and synced to `5792c88`.
+  - Every finding 8–20 has now been checked. Further fixes since 03:50 (IMPROVEMENTS 145–150):
+    - H1's conditions are judged on their own inputs (15): a missing cost record had made all three read SUPPORTED in a test grid.
+    - A reply-weighted sensitivity check changes no H1a or H2 cell (10).
+    - Parse failures: 0 of 17,100 under every complete judge, now in the preregistration appendix with the 8–9 December analysis checks (17).
+    - A v4 test-set release (`minorsafe.testset_release`): on lab1 its rebuild reproduces digest `e27e55ec7b45f859` from corpus v3, and its manifest pins 56 files and three score versions (17).
+    - The Guards paragraph now gives the encoder's 46.7% benign test fallback beside the 5% calibration cap, with every guard's rates in Appendix C (19).
+    - Track C's executed gates are recorded as deviations in its spec (14).
+    - Tuned-LoRA setup tokens: confirmed and deferred (18).
+  - Regenerated tables match the committed ones byte for byte apart from new macros. The main text still ends on page 8, but Tables 8–10 still float onto page 9 (`docs/TODO.md` §3, decision 2).
+  - For the author (`docs/TODO.md` §2): the estimand sentence (10), moving the fallback rate beside H2 (19), relative-scoring wording (12), and what the release may redistribute (17).
+- *Running:* Phi-4 on J2 (lab2 queue 6, engine up 03:20, about 2 h 46 min); then the lab2 code sync and queue 7 for J3's gate run (`v4age15bb_bb1_dual`, generated on lab1 by 02:20). lab1 is idle and synced to `0a062a3`.
 
 **8 December, late evening (22:10–23:45; author: "Do what you think I should do. The machine can run"):**
 - *High-effort judge, full grid* (`f800561402bf`, 36 of 36 shards, `results/acl2027/v4_analysis_gptoss_high/`): the same verdicts as the primary judge except H5, which is PARTIAL (2 of 12) against NOT_SUPPORTED. Under a Phase-2 refit of the helpfulness bar, steering is non-inferior to LoRA on all 4 backbones. H1 fails on cost under every judge and rule.
