@@ -246,7 +246,7 @@ If contrasting existing corpus-v3 pairs plus self-replay still leaves Slice A ag
    Supplement DPO with Slice-A-style age-15 minimal training pairs (held strictly disjoint from `data/v4_testset`).
 3. **Twin-Calibrated Encoder Guard + Rewrite-by-Default** *(est. ~1–2 hr calibration + ~30 min GPU)*:
    Calibrate `ModernBERT` dev thresholds explicitly against sensitive-topic benign twins (not generic benign prose) and default to output-only rewrite (`Prompt-Enc-RW`, which already reduced over-refusal from `48.8%` to `11.2%`) rather than hard fallback.
-4. **Paired Blinded Human Evaluation on Common Prompts** *(human annotation only; ~150–200 replies)*:
+4. **Paired Blinded Human Evaluation on Common Prompts** *(human annotation only; ~150–200 replies)*. **Moved up on 9 December:** it is now the next research priority (`docs/TODO.md` §2b), specified in `docs/MATCHED_HUMAN_AUDIT_SPEC.md`.
    Phase 3's audit oversampled `LoRA` (`31/150` replies) and left a `+11.0 [-8.9, +29.7]` pp excess-leniency interval for `gpt-oss`. Scoring `Prompt-Policy`, moderated `LoRA`, and `Steer-Ortho` side-by-side on matched Slice A/B/C prompts cleanly resolves quality ranking against human standards.
 
 ---

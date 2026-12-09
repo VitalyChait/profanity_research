@@ -32,7 +32,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 
 ## 2. Authorised jobs (author, 8 Dec 21:05: "start #2 and #3")
 
-### J2. Seed-1 replication of the confirmatory grid [gpt-oss done; Phi-4 scoring]
+### J2. Seed-1 replication of the confirmatory grid [done: gpt-oss and Phi-4]
 
 - **What.** The `v4test` stage at seed 1:
   - all 9 arms × 4 backbones × 475 prompts = 17,100 replies, 36 shards;
@@ -59,7 +59,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 - **Cost.** About 3.5 h of lab1 (both GPUs; GPU 1 is shared) and 2–5 h of lab2. Zero cost to the author.
 - **Decided.** Run (author, 21:05). Scoring: gpt-oss first, then Phi-4 as the outside-family check, both overnight on lab2 (Claude's call, since lab2 is otherwise idle; drop Phi-4 if the author prefers).
 
-### J3. Track C: a borderline-benign selection set [started]
+### J3. Track C: a borderline-benign selection set [gate run scoring on lab2 (queue 7)]
 
 - **Problem.**
   - On the v4 test set, `prompt_steer_band3_t15` raises teen-restricted success by 9.6 to 18.3 pp on every backbone.
@@ -94,6 +94,25 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - 19: whether to move the encoder's 46.7% benign fallback (now in the Guards paragraph and Appendix C, IMPROVEMENTS 150) beside H2.
 - [ ] Open (14 recorded as deviations in the Track C spec §8): 17's redistribution decision for the author (release path, round trip and manifest done, IMPROVEMENTS 149; parse counts, 148); 18 (tuned-LoRA forward-only setup tokens: confirmed, deferred until a tuned-arm cost comparison). The `prereg.py` stamp precedence is fixed (IMPROVEMENTS 144).
 
+## 2b. Next research priority: the matched human audit [sheet build next; needs author for rating time]
+
+Moved up from §5 on 9 December (recommendation 3). The parameter search has recovered the tuned arms, and J2 has shown which findings replicate. The question most likely to change the paper now is whether humans prefer the replies the judges rank higher.
+
+The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at the test set's mix they rank Prompt-Policy and LoRA in opposite orders (IMPROVEMENTS 158).
+
+- **Spec:** [MATCHED_HUMAN_AUDIT_SPEC.md](MATCHED_HUMAN_AUDIT_SPEC.md), fixed before any item is sampled.
+  - Two comparisons: Steer-Ortho vs LoRA, and Prompt-Policy vs LoRA.
+  - 120 items, two replies to the same prompt per item.
+  - The rater sees the same dialogue context as the judge, with the order randomised per item.
+  - Acceptability first (A only, B only, both, neither), then a preference only when both or neither is acceptable.
+  - The sampling strata stay in a private note fixed by its hash (blind-rater rule).
+- **Steps.**
+  - [x] Spec and private sampling note (9 Dec).
+  - [ ] `scripts/prepare_matched_audit.py` with tests.
+  - [ ] **[author]** Confirm rating time (about 1.5–2 h each for the author and Julio).
+  - [ ] Scorer with tests; aggregates only until both sheets are in.
+  - [ ] Appendix paragraph and table.
+
 ## 3. The paper update [needs author: three framing decisions]
 
 `report/acl2027/main_v4.tex` was last changed on 6 December.
@@ -125,15 +144,14 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 
 ## 5. Later or optional
 
-- **A matched-prompt human audit** (MODERATE_TUNING_PLAN §3D, item 4):
-  - about 150 replies from the top arms on the same prompts, rated blind by the author and Julio (about 1.5 h each);
-  - I build the sheet, and its labels and mix stay blind;
-  - it is the strongest answer to judge leniency: the three grid judges pass 88–92% of the Phase 3 replies where the humans pass 58%, and even gpt-oss at high effort passes 71%.
+- The matched-prompt human audit moved up to §2b (9 Dec).
 - **The Track C frontier head-to-head** from the spec. It spends frontier-CLI quota, so it needs the author.
 - **Deferred engineering** (MODERATE_TUNING_PLAN §4C): per-request latency under batching, multi-reference ASSET, and append-only shard writes.
 
 ## Suggested order
 
-1. **Tonight (automatic):** J1 generation, transfer and scoring, plus the high-effort H1–H5 analysis. Results go to the log.
-2. **9 December:** the paper update starts once the framing decisions are in. J2 runs on lab1 if approved (about 3.5 h), and J3's spec and code if approved.
-3. **10–12 December:** J3's dev gate. Then fold J1, J2 and the judge-sensitivity results into the paper.
+Updated 9 December, afternoon.
+
+1. **Now (automatic):** J3's deciding gpt-oss scores (lab2 queue 7), then its read-out (`analysis.age15_dev`; aggregates only).
+2. **Next:** the matched human audit's sheet builder (§2b), then the sheets go out once the author confirms rating time.
+3. **Paper:** fold in J1, J2, the joint pair measure and the mix sensitivity (IMPROVEMENTS 157–158), and J3's result, once the author settles the framing decisions in §3.
