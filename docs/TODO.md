@@ -93,7 +93,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - 10: an up-front sentence on the equal-family estimand, and a reply-weighted sensitivity check;
   - 19: the encoder's end-to-end benign fallback (46.7%) beside H2;
   - 12: the teacher-family contrast as relative scoring.
-- [ ] Not yet checked: 14 (Track C gates; Track C stays out of the paper), 17 (release manifest), 18 (tuned-LoRA forward-only setup tokens), and the `prereg.py` source-stamp precedence (rest of 15).
+- [ ] Not yet checked: 14 (Track C gates; Track C stays out of the paper), 17 (release manifest), 18 (tuned-LoRA forward-only setup tokens). The `prereg.py` stamp precedence is fixed (IMPROVEMENTS 144).
 
 ## 3. The paper update [needs author: three framing decisions]
 

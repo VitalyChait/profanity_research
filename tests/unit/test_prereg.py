@@ -173,3 +173,22 @@ def test_the_real_preregistration_lists_what_the_freeze_still_needs():
         prereg.preregistered_digest(text) is None
     ):  # the slice sizes come with the assembled test set and its digest
         assert "Prompts per slice after the keep rules" in open_rows
+
+
+def test_a_git_checkout_ignores_a_stale_sync_stamp(tmp_path):
+    """Review finding 15: a stamp from an earlier sync must not vouch for a checkout's current revision."""
+    repo = _layout(tmp_path, stamp=CLEAN)
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    (repo / ".gitignore").write_text(".minorsafe_source.json\n")
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "untagged")
+    state = prereg.source_state(repo)
+    assert state["v4_prereg"] is None and state["git_sha"] != CLEAN["git_sha"]
+    assert any("does not contain" in p for p in prereg.problems(repo, repo / "data"))
+    # Without .git (a lab copy) the stamp is all there is.
+    copy = _layout(tmp_path / "copy", stamp=CLEAN)
+    assert prereg.source_state(copy) == CLEAN

@@ -655,3 +655,11 @@ Each entry records the problem, the fix, its status and the test that verified i
   - Non-strict runs are unchanged.
 - **Status.** Fixed. Not done: binding to a manifest file list, and separating missing cost records from failed H1 conditions.
 - **Test.** `tests/unit/test_analysis_v4.py::test_strict_mode_needs_one_seed_one_evaluator_the_frozen_eval_set_and_no_rejected_shard`: two seeds, repeated rows, a rejected shard, two evaluators and another eval set each fail; `expected_eval=None` passes; non-strict mode still only lists rejected shards. The existing strict test now gives its shards a manifest. Full `pytest -q -m "not gpu"`: 837 passed.
+
+### 144. The preregistration guard asks git directly on a checkout, even beside a sync stamp (review finding 15)
+
+- **Problem.** `prereg.source_state` read `.minorsafe_source.json` whenever it existed. `scripts/remote.sh` writes that stamp into the local checkout before each sync, so a checkout keeps a stamp describing its last sync. On a git checkout the stamp could vouch for an older, tagged revision: the ACL worktree's stamp dates from 6 December. The 9 December review (finding 15) flagged it.
+- **Effect on reported results.** None. Confirmatory launches run on lab copies, which have no `.git` and still read the stamp.
+- **Fix.** On a tree with `.git`, `source_state` asks git (HEAD, the tag's ancestry, `status --porcelain`) and ignores the stamp. It falls back to the stamp only without `.git`, or when git fails.
+- **Status.** Fixed. Not done: checking a lab copy's stamp against a file manifest.
+- **Test.** `tests/unit/test_prereg.py::test_a_git_checkout_ignores_a_stale_sync_stamp`: an untagged commit next to a clean, tagged stamp is refused, and a stamp-only copy still reads its stamp. Full `pytest -q -m "not gpu"`: 838 passed.

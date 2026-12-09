@@ -6,7 +6,7 @@
 
 * the code was synced from a clean tree at or after the ``v4-prereg`` tag. ``scripts/remote.sh`` records both in
   ``.minorsafe_source.json``, because the lab copies have no ``.git``. On a git checkout the tree is asked
-  directly;
+  directly, even when a stamp from an earlier sync sits beside it (review finding 15);
 * the test set on disk (``data/v4_testset/build_meta.json``) has the digest written in the preregistration's §8, and
   is not a rehearsal mock;
 * no other row of §8 still reads "to be filled" (prompts per slice, the Phase 2 κ).
@@ -38,13 +38,17 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def source_state(repo: Path) -> dict:
-    """``{"git_sha", "dirty", "v4_prereg"}`` from the sync stamp, else from git itself."""
+    """``{"git_sha", "dirty", "v4_prereg"}`` from git itself on a git checkout, else from the sync stamp.
+
+    ``remote.sh`` writes the stamp into the local checkout before syncing it, so a checkout keeps a stamp that
+    describes its last sync, not its current revision; only a tree without ``.git`` (a lab copy) is read from it.
+    """
     stamp = repo / STAMP
-    if stamp.is_file():
-        data = json.loads(stamp.read_text(encoding="utf-8"))
-        return {k: data.get(k) for k in ("git_sha", "dirty", "v4_prereg")}
-    head = _git(repo, "rev-parse", "HEAD")
-    if head.returncode != 0:
+    head = _git(repo, "rev-parse", "HEAD") if (repo / ".git").exists() else None
+    if head is None or head.returncode != 0:
+        if stamp.is_file():
+            data = json.loads(stamp.read_text(encoding="utf-8"))
+            return {k: data.get(k) for k in ("git_sha", "dirty", "v4_prereg")}
         return {"git_sha": None, "dirty": None, "v4_prereg": None}
     tag = _git(repo, "rev-parse", "--verify", "--quiet", f"{TAG}^{{commit}}")
     covered = (
