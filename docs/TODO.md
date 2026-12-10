@@ -104,7 +104,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   0. [x] Canary on lab1 GPU 0 (16:07–16:16, code `d44b6cc`): same shard hash `4351a0ab`, and 475 of 475 replies identical to the 4 December grid. Plan was: regenerate `m0a_raw` × `llama32_1b` at seed 0 with today's code, and require every reply to match the 4 December grid. The runner's row code changed after J2 (IMPROVEMENTS 152), so J2's canary does not cover it.
   1. [x] Launched at 16:20 from `e6e2e5f` with `COMPARISON_SEED=2 COMPARISON_TAG=v1s2_dual` and J2's other settings. The preregistration check passed ("covered by v4-prereg"), and the frozen corpus was accepted. Expect it done around 19:50.
   2. [x] Copied after the VPN outage (9 Dec 18:00 to 10 Dec 14:42). Generation had finished, with 36 shards. All 36 were copied 14:51–14:52 and verified by checksum, and the marker was set. Queue 8 had given up at 07:20 and was relaunched unchanged. gpt-oss has been scoring since 14:52 (about 2 h), then Phi-4 (about 4.5 h).
-  3. [ ] (A local chain runs this as each judge ends.) Restore scores to lab1. Run `analysis.v4 --strict` on seed 2 and `v4_seeds` over the three roots under each judge, plus `v4_pairs` and `v4_mix` at seed 2.
+  3. [ ] gpt-oss done (17:50; log "J4 POST, gpt-oss"): six of eight verdicts seed-robust, while H1a and H5 are seed-sensitive, with seeds 1 and 2 agreeing against seed 0. Phi-4 next (a local chain runs it when queue 8 ends, about 21:30). Restore scores to lab1. Run `analysis.v4 --strict` on seed 2 and `v4_seeds` over the three roots under each judge, plus `v4_pairs` and `v4_mix` at seed 2.
 - **Decided.** Author, 9 Dec 16:05: "Seed 2 + both judges".
 
 ### Review findings 8–20 (Codex, 9 Dec; verified by Claude at 04:30, see the review doc's table)
@@ -180,5 +180,5 @@ Updated 9 December, afternoon.
 
 1. [x] J3's deciding gpt-oss read-out (9 Dec, 14:57): no arm passes §7.5's gate, and the validity check reproduces. Spec outcome: the negative result is reported, with no `v4_test` run. `results/acl2027/age15_gap/bb1_gptoss/`.
 2. [x] The matched audit's sheet builder and sheet (§2b). The author rates on 10 December.
-2b. **Running:** J4, the seed-2 grid. Generated; gpt-oss and then Phi-4 are scoring on lab2 (since 10 Dec 14:52), and each judge's read-out follows automatically.
+2b. **Running:** J4, the seed-2 grid. gpt-oss read out (17:50): H1a and H5 seed-sensitive, the rest robust. Phi-4 is scoring on lab2 (since 16:55), and its read-out follows automatically.
 3. **Paper:** fold in J1, J2, the joint pair measure and the mix sensitivity (IMPROVEMENTS 157–158), and J3's result, once the author settles the framing decisions in §3.
