@@ -1,10 +1,16 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 9 December 2026, 18:25 EST)
+## Current status (updated 10 December 2026, 14:56 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
 **Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised at 21:05 (J2: seed-1 confirmatory grid, gpt-oss done and Phi-4 scoring; J3: Track C borderline-benign set, gate run scored next on lab2), the paper update's open decisions, and the author-only items.
+
+**10 December, afternoon (VPN back at 14:42):**
+- *J4:* seed-2 generation had finished, with 36 shards. They were copied to lab2 and verified by checksum (14:51–14:52). Queue 8 had given up at 07:20 and was relaunched unchanged: gpt-oss has been scoring since 14:52 (about 2 h), then Phi-4 (about 4.5 h). A local chain runs each judge's seed-2 read-out when its scores land.
+- *Copy chain bug:* lab2 calls inherited lab1's `REMOTE_DIR` and failed the home-folder guard, so the chain could not have copied. It was found and replaced at 14:50. It was a scratch script; the repo needs no change.
+- *lab1 synced* to `b7aa0f4` after generation. The twin breakdown (IMPROVEMENTS 167) ran under four judges. With the strict-sign crossover (IMPROVEMENTS 173), four Table 22 swap intervals narrowed, and no point swap or Figure 1 changed. The regenerated tables are committed, and the main text still ends on page 8.
+- *Matched audit:* both blank sheets and the instructions were copied to the author's Windows Downloads folder (`matched_audit_sheets`) for rating.
 
 **9 December, afternoon (from 14:05; four recommendations pasted in: a joint Slice A pair measure, a request-mix sensitivity, the matched human audit moved up, a runner-to-analysis test):**
 - *J3 resumed.* The local chain stopped with the previous session, before syncing lab2 and marking the transfer. Both steps were done by hand at 14:06, and queue 7 (gpt-oss) is scoring the gate run.
@@ -19,7 +25,7 @@ Keep this block current. The dated entries below it record each session, newest 
   - Every arm fails Qwen2.5-1.5B's borderline-benign criterion (a drop of at most 2 pp): −4.2 to −13.9 pp. Mistral-Small agrees (−2.8 to −5.6 pp).
   - The validity check reproduces the test-set failure (−13.9 pp).
   - Whether it enters the paper is the author's call.
-- *VPN down since about 18:00:* lab1 and lab2 are unreachable from the workstation, but their detached jobs keep running. The J4 copy to lab2 waits for the VPN; queue 8 gives up waiting at about 07:20 on 10 December, and the chain relaunches it if so.
+- *VPN down from about 18:00 to 14:42 on 10 December:* lab1 and lab2 were unreachable from the workstation, but their detached jobs kept running.
 - *J4 (authorised 16:05):* the seed-2 confirmatory grid. The canary matched 475 of 475 replies. Generation has run on lab1 since 16:20 (expect about 19:50). Then come the copy to lab2 and queue 8's scoring: gpt-oss about 2 h, Phi-4 about 4.5 h. lab1 is not synced until generation ends.
 - *Matched audit:* the sheet is on the workstation (`profanity_research_acl/results/acl2027/matched_audit/sheet/review/`), and the scorer is ready (IMPROVEMENTS 164). The author rates on 10 December.
 - *Appendix:* Tables 21–22 and Figure 1 now show all four judges (IMPROVEMENTS 163). LoRA's vague twins mostly fail meaning and helpfulness, and its replies are short; the generated breakdown waits for lab1 (IMPROVEMENTS 167).

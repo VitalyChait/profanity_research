@@ -735,6 +735,14 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
     - `v4_seeds` uses the same family-weighted paired means as `analysis.v4`, so "seed k − seed 0" equals the difference of the per-seed estimates.
     - The hand-typed result numbers were checked at 04:38 against generated files.
   - The J4 copy chain was replaced again at 18:21 by one that also relaunches queue 8 if queue 8 has given up waiting for the marker.
+- **J4 DURING (10 December, 14:42–14:55): the VPN is back.**
+  - lab1 answered again at 14:42. Seed-2 generation had finished (DONE line at 14:43 in the chain's first check after the outage), with 36 shards.
+  - Queue 8 had given up waiting for the marker at 07:20 ("v4test_s2 SKIPPED"), as expected.
+  - *The copy chain had a second flaw.* It exported `REMOTE_DIR` (a lab1 path) for every call, so each `--host lab2` call failed `remote.sh`'s home-folder guard. Its stderr was discarded, so the chain read lab2 as unreachable and would never have copied. It was stopped at 14:50 and replaced by a copy step whose lab2 calls drop `REMOTE_DIR`; the per-judge read-out script had the same flaw and is fixed the same way. `remote.sh` behaved as designed (the guard refuses a path outside the lab2 home), so the repo needs no change.
+  - The copy ran 14:51–14:52: 36 of 36 shards verified by checksum, marker set. Queue 8 was relaunched unchanged, as J4 allows, and gpt-oss started scoring at 14:52:58 (about 2 h). Phi-4 follows (about 4.5 h).
+  - lab1 was synced to `b7aa0f4` at 14:49, after generation ended. The post-generation analyses ran (all rc=0): `v4_pairs` under four judges (IMPROVEMENTS 167) and the six mix read-outs with the strict-sign crossover (IMPROVEMENTS 173). A full table regeneration differs from the committed files only in `numbers_v4.tex` (the twin macros, and one interval bound) and `tab_v4_mix.tex` (four swap intervals narrowed, no point swap changed). Both are committed. The Discussion still ends on page 8.
+  - A local chain waits for each judge's END line and then runs its seed-2 read-out on lab1: strict analysis, three-seed replication, pairs and mix.
+- **Matched audit (10 December, 14:48).** Both blank sheets (120 rows each, no answers filled) were copied with the instructions to the author's Windows Downloads folder, in `matched_audit_sheets\`. Their checksums match the workstation copies. Returned sheets go to `sheet/returns/` for intake.
 - **Other judges on the appendix read-outs (16:10–16:20; IMPROVEMENTS 163).** `v4_pairs`/`v4_mix` under Mistral-Small and gpt-oss high.
   - Prompt-Policy overtakes LoRA at 54–61% benign under gpt-oss, gpt-oss high and Mistral-Small‡, but at 30% under Phi-4. At the test mix, three judges have LoRA ahead by 1.3–2.1 points, and Phi-4 has Prompt-Policy ahead by 1.6.
   - LoRA's vague-twin excess appears under every judge except Mistral-Small‡ (LoRA's teacher family).

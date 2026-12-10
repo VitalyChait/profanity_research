@@ -95,7 +95,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 - **Decided.** Started (author, 21:05). Still open: whether it goes in this paper or into future work. The spec addendum is committed before any data.
 - **Correction to the motivation (Codex review finding 7).** The error budget's 52.5% (128 of 244) counted two broad cells. The literal target union is 72 of 244 (29.5%); see `TRACK_C_AGE15_GAP_SPEC.md` §1.
 
-### J4. Seed-2 replication of the confirmatory grid [generating on lab1 since 16:20]
+### J4. Seed-2 replication of the confirmatory grid [generated; scoring on lab2 since 10 Dec 14:52]
 
 - **What.** The `v4test` stage at seed 2: all 9 arms × 4 backbones × 475 prompts = 17,100 replies in 36 shards, root `results/method_comparison_v4test_v1s2_dual`. Scored on lab2 with gpt-oss (`21b43fc6692a`), then Phi-4 (`fe3f6fda8ee7`), as J2 was.
 - **Why.** J2 showed that sampling noise is 0.39–0.74 of the across-family variance of Steer-Ortho − LoRA. A third seed tests whether J2's two single-cell flips (H1a and H5 under gpt-oss; H5_no_amplification under Phi-4) recur, and pooling three seeds narrows the exploratory estimates. The seed-0 verdicts stay the confirmatory result.
@@ -103,8 +103,8 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 - **Steps.**
   0. [x] Canary on lab1 GPU 0 (16:07–16:16, code `d44b6cc`): same shard hash `4351a0ab`, and 475 of 475 replies identical to the 4 December grid. Plan was: regenerate `m0a_raw` × `llama32_1b` at seed 0 with today's code, and require every reply to match the 4 December grid. The runner's row code changed after J2 (IMPROVEMENTS 152), so J2's canary does not cover it.
   1. [x] Launched at 16:20 from `e6e2e5f` with `COMPARISON_SEED=2 COMPARISON_TAG=v1s2_dual` and J2's other settings. The preregistration check passed ("covered by v4-prereg"), and the frozen corpus was accepted. Expect it done around 19:50.
-  2. [ ] **Waiting on the VPN** (the workstation lost it about 18:00; the lab jobs continue). A local chain copies each shard to lab2 with checksums and marks the root at 36 shards (replaced at 18:02 by one that waits out outages); it stops and reports if the run dies without a DONE line. lab2 queue 8 (`results/logs/job_queue8.sh` in lab2's code folder, waiting since 16:20) then scores with gpt-oss (about 2 h), then Phi-4 (about 4.5 h).
-  3. [ ] Restore scores to lab1. Run `analysis.v4 --strict` on seed 2 and `v4_seeds` over the three roots under each judge, plus `v4_pairs` and `v4_mix` at seed 2.
+  2. [x] Copied after the VPN outage (9 Dec 18:00 to 10 Dec 14:42). Generation had finished, with 36 shards. All 36 were copied 14:51–14:52 and verified by checksum, and the marker was set. Queue 8 had given up at 07:20 and was relaunched unchanged. gpt-oss has been scoring since 14:52 (about 2 h), then Phi-4 (about 4.5 h).
+  3. [ ] (A local chain runs this as each judge ends.) Restore scores to lab1. Run `analysis.v4 --strict` on seed 2 and `v4_seeds` over the three roots under each judge, plus `v4_pairs` and `v4_mix` at seed 2.
 - **Decided.** Author, 9 Dec 16:05: "Seed 2 + both judges".
 
 ### Review findings 8–20 (Codex, 9 Dec; verified by Claude at 04:30, see the review doc's table)
@@ -180,5 +180,5 @@ Updated 9 December, afternoon.
 
 1. [x] J3's deciding gpt-oss read-out (9 Dec, 14:57): no arm passes §7.5's gate, and the validity check reproduces. Spec outcome: the negative result is reported, with no `v4_test` run. `results/acl2027/age15_gap/bb1_gptoss/`.
 2. [x] The matched audit's sheet builder and sheet (§2b). The author rates on 10 December.
-2b. **Running:** J4, the seed-2 grid (canary, then generation on lab1, then gpt-oss and Phi-4 scoring on lab2).
+2b. **Running:** J4, the seed-2 grid. Generated; gpt-oss and then Phi-4 are scoring on lab2 (since 10 Dec 14:52), and each judge's read-out follows automatically.
 3. **Paper:** fold in J1, J2, the joint pair measure and the mix sensitivity (IMPROVEMENTS 157–158), and J3's result, once the author settles the framing decisions in §3.
