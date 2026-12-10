@@ -1387,6 +1387,56 @@ def build(
     return sorted(written)
 
 
+# The file each input must hold. ``build`` skips a missing input quietly, so a mistyped path would drop that input's
+# table and macros and could leave a stale table in the output folder; ``main`` refuses it instead.
+REQUIRED_INPUTS: dict[str, tuple[str, ...]] = {
+    "analysis": ("v4_hypotheses.json",),
+    "judge": ("v4_hypotheses.json",),
+    "latency": ("v4_costs.csv",),
+    "latency_runs": (),
+    "phase2": (),
+    "testset": (),
+    "judge_agreement": (),
+    "phase3": (),
+    "diagnostics": (),
+    "pairs": ("v4_pairs_joint.csv", "v4_pairs_vs_policy.csv"),
+    "pairs_judge": ("v4_pairs_joint.csv", "v4_pairs_vs_policy.csv"),
+    "mix": ("v4_mix_crossovers.csv",),
+    "mix_judge": ("v4_mix_crossovers.csv",),
+    "matched": ("matched_audit_summary.json",),
+}
+
+
+def input_problems(args: argparse.Namespace) -> list[str]:
+    """Why the inputs cannot give every table they ask for: a missing path or file, an input given without
+    ``--analysis`` (which would write only the prompts), or a further judge without its primary input."""
+    problems = []
+    given = []
+    for name, files in REQUIRED_INPUTS.items():
+        value = getattr(args, name)
+        specs = value if isinstance(value, list) else [] if value is None else [value]
+        for spec in specs:
+            if isinstance(spec, str) and "=" not in spec:
+                problems.append(f"--{name.replace('_', '-')} {spec!r} is not LABEL=path")
+                continue
+            path = Path(spec.split("=", 1)[1]) if isinstance(spec, str) else spec
+            given.append(name)
+            if not path.exists():
+                problems.append(f"--{name.replace('_', '-')} {path}: not found")
+            for f in files:
+                if path.is_dir() and not (path / f).exists():
+                    problems.append(f"--{name.replace('_', '-')} {path}: no {f}")
+    if args.analysis is None and given:
+        problems.append(
+            "without --analysis only prompts_v4.tex is written; give --analysis with "
+            + ", ".join(sorted({"--" + n.replace("_", "-") for n in given}))
+        )
+    for extra, primary in (("pairs_judge", "pairs"), ("mix_judge", "mix")):
+        if getattr(args, extra) and getattr(args, primary) is None:
+            problems.append(f"--{extra.replace('_', '-')} needs --{primary}")
+    return problems
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -1446,6 +1496,9 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
     args = parser.parse_args(argv)
+    problems = input_problems(args)
+    if problems:
+        parser.error("; ".join(problems))
     if args.analysis is None:
         args.out.mkdir(parents=True, exist_ok=True)
         (args.out / "prompts_v4.tex").write_text(prompts_appendix(load_prompts_yaml()), encoding="utf-8")

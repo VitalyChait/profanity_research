@@ -183,6 +183,34 @@ def test_without_an_analysis_only_the_prompts_are_written(tmp_path):
     assert sorted(p.name for p in (tmp_path / "gen").iterdir()) == ["prompts_v4.tex"]
 
 
+def test_an_input_that_would_be_skipped_is_refused(tmp_path, capsys):
+    """A missing or mistyped input used to drop its table without a word, and an input given without --analysis
+    wrote only the prompts (the matched audit spec's step 4 read that way)."""
+    analysis = tmp_path / "analysis"
+    analysis.mkdir()
+    (analysis / "v4_hypotheses.json").write_text("{}")
+    scores = tmp_path / "scores"
+    scores.mkdir()
+    (scores / "matched_audit_summary.json").write_text("{}")
+    pairs = tmp_path / "pairs"
+    pairs.mkdir()
+    (pairs / "v4_pairs_joint.csv").write_text("a\n")
+    out = ["--out", str(tmp_path / "gen")]
+    cases = {
+        "only prompts_v4.tex is written": ["--matched", str(scores)],
+        "phase3.json: not found": ["--analysis", str(analysis), "--phase3", str(tmp_path / "phase3.json")],
+        "no v4_pairs_vs_policy.csv": ["--analysis", str(analysis), "--pairs", str(pairs)],
+        "--mix-judge needs --mix": ["--analysis", str(analysis), "--mix-judge", f"Phi-4={tmp_path}"],
+        "is not LABEL=path": ["--analysis", str(analysis), "--judge", str(analysis)],
+        "no matched_audit_summary.json": ["--analysis", str(analysis), "--matched", str(pairs)],
+    }
+    for expected, argv in cases.items():
+        with pytest.raises(SystemExit):
+            tables.main([*argv, *out])
+        assert expected in capsys.readouterr().err, expected
+    assert not (tmp_path / "gen").exists()
+
+
 def test_the_h5_table_shows_the_success_gap_and_the_context_rates(tmp_path):
     """Steer-Ortho fails the abusive Slice B prompts on one backbone; Raw insults on every backbone."""
     worse = MODELS[0]

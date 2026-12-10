@@ -1145,3 +1145,21 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `excel_safe` puts a space before a dialogue, reference or reply cell that starts with one of them. The text otherwise reads the same, and the intake's text check (IMPROVEMENTS 172) ignores it.
 - **Status.** Done.
 - **Test.** `tests/unit/test_prepare_matched_audit.py::test_no_sheet_cell_opens_as_an_excel_formula`: replies opening with each of the four characters are written so that no text cell starts with one, and their text is otherwise unchanged.
+
+### 175. The table generator refuses an input it would skip
+
+- **Problem.** `make_v4_tables.py` skipped an input it could not read without saying so:
+  - A missing path or file (`--phase3`, `--pairs`, `--mix`, `--matched`, …) dropped that input's table and macros. The old table stayed in `generated_v4/`, beside a `numbers_v4.tex` without its macros.
+  - Any input given without `--analysis` was ignored, and only `prompts_v4.tex` was written.
+  - `--pairs-judge` and `--mix-judge` were ignored without `--pairs` and `--mix`.
+- **How it was found.** A rehearsal of today's audit path on lab1 used fake answers for both sheets with the real key, printing status lines only. The intake and the scorer worked with one sheet and with two. `make_v4_tables.py --matched <scores>` exited 0 and wrote no audit table. The spec's step 4 named exactly that command.
+- **Effect on reported results.** None. The regeneration on lab1 at 14:50 gave every input. Its output differed from the committed folder only in the two expected files, with no table missing.
+- **Fix.** `main` checks every input before building. It refuses:
+  - a missing path, or a directory without the file its table reads;
+  - a `--judge`-style input that is not `LABEL=path`;
+  - an input without `--analysis`;
+  - a further judge without its primary input.
+
+  The spec's step 4 now says to add `--matched` to the full regeneration command in `report/acl2027/README.md`.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_an_input_that_would_be_skipped_is_refused` covers six such inputs; each exits with the reason and writes nothing. It fails on the previous generator.

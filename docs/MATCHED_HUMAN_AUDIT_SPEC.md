@@ -86,4 +86,4 @@ Every result is exploratory and is labelled so in the paper. It never changes a 
      --judge "Mistral-Small=primary@results/method_comparison_v4test_v1_dual/runs/main_grid" \
      --out results/acl2027/matched_audit/scores
    ```
-4. Paper: an appendix paragraph and table, and a main-text sentence if the author wants one. The table and macros come from `make_v4_tables.py --matched results/acl2027/matched_audit/scores` (`tab_v4_matched.tex`, `\vfourMatched…`; IMPROVEMENTS 171). They use the raters' joint ordering, or the one rater's while a sheet is missing, marked provisional.
+4. Paper: an appendix paragraph and table, and a main-text sentence if the author wants one. The table and macros come from adding `--matched results/acl2027/matched_audit/scores` to the full regeneration command in `report/acl2027/README.md` (`tab_v4_matched.tex`, `\vfourMatched…`; IMPROVEMENTS 171). On its own, without `--analysis`, the flag is refused (IMPROVEMENTS 175). They use the raters' joint ordering, or the one rater's while a sheet is missing, marked provisional.
