@@ -1181,3 +1181,12 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Found while writing it.** The first draft put the raw key `H5_no_amplification` into the `Sensitive` macro, and pdflatex stopped on the underscore. A compile check of the generated table caught it, and the macro now uses the table's name.
 - **Status.** Done. Checked on lab1 against J2's real outputs (see the log).
 - **Test.** `tests/unit/test_make_v4_tables.py::test_seed_table_and_macros_mark_a_verdict_that_differs_from_the_first_seed`. Its inputs come from `v4_seeds.write_replication` on three synthetic seeds for two judges, one of them with a seed-2 shift. The test checks the header, the marked cells, the macro values and the command line, and that no underscore reaches the table or a macro.
+
+### 177. A score file without its record is rejected for that reason
+
+- **Problem.** `runner.shards.check_shard` read a missing `scores/<digest>.json` as empty metadata. The shard was then rejected as "scores were computed on different generations", since no input digest matched. That reason is wrong: the scores may be exactly right, and only their record is absent.
+- **How it was found.** J4's first gpt-oss read-out on lab1 (10 December) restored each `scores/<digest>.parquet` from lab2 without its `.json`, and all 36 shards were rejected. The stated reason pointed at the generations rather than at the copy.
+- **Effect on results.** None. Such a shard was rejected before and is rejected now; only the reason changes. Every result came from shards with both files.
+- **Fix.** A score version without its record is rejected as `score metadata scores/<digest>.json is missing (copy it with <digest>.parquet)`.
+- **Status.** Done. lab2 is not synced while queue 8 scores J4.
+- **Test.** `tests/unit/test_run_identity.py::test_a_score_file_without_its_record_is_rejected_for_that_reason`. A real score version is admitted, then rejected with exactly that reason once its record is removed, by `check_shard` and by `load_shards`. The test fails on the previous loader.

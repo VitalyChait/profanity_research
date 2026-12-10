@@ -166,6 +166,32 @@ def test_standalone_eval_with_another_evaluator_never_replaces_primary_scores(
     assert sh.check_shard(rd).ok and sh.check_shard(rd, scores=first).ok
 
 
+def test_a_score_file_without_its_record_is_rejected_for_that_reason(
+    data_dir: Path, tmp_path: Path, monkeypatch
+):
+    """A restore that copied scores/<digest>.parquet but not scores/<digest>.json (J4, 10 Dec) was reported as
+    "scores were computed on different generations"; the reason now names the missing record."""
+    import minorsafe.cli as cli
+
+    runs = tmp_path / "runs"
+    (rd,) = _run(data_dir, runs)
+    other = load_hardware("cpu_debug")
+    other.eval.judge_max_model_len = 1234  # another evaluator, so the scores become a score version
+    monkeypatch.setattr(cli, "load_hardware", lambda _name: other)
+    res = CliRunner().invoke(cli.app, ["eval", "-e", "smoke", "--runs", str(runs), "-p", "cpu_debug"])
+    assert res.exit_code == 0, res.output
+    (version,) = (rd / "scores").glob("*.parquet")
+    assert sh.check_shard(rd, scores=version.stem).ok
+    version.with_suffix(".json").unlink()
+    chk = sh.check_shard(rd, scores=version.stem)
+    assert not chk.ok and chk.evaluator_digest == version.stem
+    assert chk.reasons == [
+        f"score metadata scores/{version.stem}.json is missing (copy it with {version.name})"
+    ]
+    admitted, rejected = sh.load_shards(runs, scores=version.stem)
+    assert not admitted and [c.reasons for c in rejected] == [chk.reasons]
+
+
 # --------------------------------------------------------------------------- R5 / V3
 def test_analysis_admits_only_valid_shards_and_publishes_nothing_when_empty(
     data_dir: Path, tmp_path: Path, monkeypatch

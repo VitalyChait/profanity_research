@@ -488,7 +488,13 @@ def check_shard(run_dir: Path, *, scores: str = PRIMARY, require_scores: bool = 
                     chk.reasons.append(f"score metadata {meta_path.name} is unreadable: {exc}")
                     return chk
             else:
-                meta = {}
+                # Without its record a score file cannot show which generation it scored. Say so, rather than
+                # "computed on different generations", which sent a partial restore's diagnosis astray (10 Dec).
+                chk.evaluator_digest = scores
+                chk.reasons.append(
+                    f"score metadata {SCORES_DIR}/{meta_path.name} is missing (copy it with {path.name})"
+                )
+                return chk
             evaluator = meta.get("evaluator")
             chk.evaluator_digest = meta.get("evaluator_digest") or scores
             input_digest = meta.get("input_digest")
