@@ -1042,6 +1042,7 @@ Each entry records the problem, the fix, its status and the test that verified i
     It writes counts and lengths only. A missing score counts as unscored, so it cannot pass silently.
   - `make_v4_tables.py --pairs` turns it into `\vfourTwins…` macros (primary judge, pooled): LoRA's vague count and its failure counts; the median lengths for LoRA, Prompt-Policy, Steer-Ortho and Prompt-Concise; Prompt-Concise's vague count; and the backbone with the most LoRA vague twins. Prompt-Concise is the paper's brevity control: told to answer in 2–4 sentences, its twins are vague only 2.8% of the time (gpt-oss), so brevity alone does not explain LoRA's 13.6%.
 - **Status.** Done on lab1 (10 December, 14:50, after J4's generation ended): `v4_pairs` ran under all four judges, and the `\vfourTwins…` macros are in `numbers_v4.tex`. They reproduce the ad-hoc tally (49 vague; 45, 42, 5 and 0 failing; 26 on Qwen2.5-1.5B). The only difference is LoRA's median length: 185.5 characters, written as 186 where the tally said 185. Prompt-Concise: 10 vague twins, median 346 characters. No macro is used in the text yet; an appendix sentence is the author's call.
+- **Across seeds (10 December, 17:50; log "J4 POST, gpt-oss").** Under gpt-oss, LoRA's vague twins are 49, 52 and 56 of 360 at seeds 0, 1 and 2, the most at every seed. Prompt-Concise's are 10, 18 and 31, so its 2.8% holds at seed 0 only. Any sentence built on `\vfourTwinsConciseVagueN` should say "at seed 0", or use the seed range. Seed 2 is vaguer across arms under gpt-oss and under the in-line Mistral-Small, so the shift is in the replies.
 - **Test.**
   - `tests/unit/test_v4_pairs.py::test_twin_breakdown_counts_why_vague_twins_fail_and_their_length`: per-backbone and pooled counts, lengths, and unscored counting.
   - `tests/unit/test_make_v4_tables.py::test_twin_numbers_give_counts_lengths_and_the_worst_backbone`, plus the fixture assertion that the macros are written once, for the primary judge.
@@ -1163,3 +1164,20 @@ Each entry records the problem, the fix, its status and the test that verified i
   The spec's step 4 now says to add `--matched` to the full regeneration command in `report/acl2027/README.md`.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_an_input_that_would_be_skipped_is_refused` covers six such inputs; each exits with the reason and writes nothing. It fails on the previous generator.
+
+### 176. The seed replication has a generated table and macros
+
+- **Problem.** J2's seed-1 results, and J4's seed-2 results once they are scored, exist only as `minorsafe.analysis.v4_seeds` outputs on lab1 and as log text. Paper numbers must come from generated files, so `make_v4_tables.py` needs an input for them before the paper can report a seed check (TODO §3: "fold in J1, J2").
+- **Fix.** `make_v4_tables.py --seeds LABEL=<v4_seeds output>` takes one input per judge, the primary judge first.
+  - `tab_v4_seeds.tex` shows each hypothesis's verdict at each seed and pooled, per judge. A cell is the verdict's initial (S, P, N) with the passing cells. `$^\circ$` marks a verdict that differs from the first seed's. H5's post hoc strict-success check is the last row, "H5 (strict)".
+  - The `\vfourSeeds…` macros give the seeds (`N`, `List`). Per judge, with the primary judge untagged and the others tagged as in the other macros, they give:
+    - the robust and preregistered verdict counts (`Robust`, `Verdicts`) and the seed-sensitive hypotheses (`Sensitive`);
+    - how many pooled verdicts equal the first seed's (`PooledSame`);
+    - cell pass flips (`PassFlips`, `Cells`).
+
+    Per later seed they give the mean and largest |difference| (`MeanAbsDiff`, `MaxAbsDiff`), the intervals that exclude zero (`ExcludeZero`), and sampling noise's share of the variance: the median over paired cells (`Share`) and the range over backbones for Steer-Ortho − LoRA (`ShareSteerLora`).
+  - The input check of IMPROVEMENTS 175 covers `--seeds`.
+  - The paper does not use the table yet; where it goes is part of the author's decision 2.
+- **Found while writing it.** The first draft put the raw key `H5_no_amplification` into the `Sensitive` macro, and pdflatex stopped on the underscore. A compile check of the generated table caught it, and the macro now uses the table's name.
+- **Status.** Done. Checked on lab1 against J2's real outputs (see the log).
+- **Test.** `tests/unit/test_make_v4_tables.py::test_seed_table_and_macros_mark_a_verdict_that_differs_from_the_first_seed`. Its inputs come from `v4_seeds.write_replication` on three synthetic seeds for two judges, one of them with a seed-2 shift. The test checks the header, the marked cells, the macro values and the command line, and that no underscore reaches the table or a macro.

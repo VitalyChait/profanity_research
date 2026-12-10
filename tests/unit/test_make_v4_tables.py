@@ -662,3 +662,67 @@ def test_a_one_sheet_matched_summary_is_marked_provisional_and_never_joint():
     assert rf"\newcommand{{\vfourMatchedSteerLoraNet}}{{{net}}}" in nums and "OrderKappa" not in nums
     all_row = [ln for ln in tables.matched_table(summary).splitlines() if " & All & " in ln][0]
     assert all_row.split(" & ")[4] == "--"  # no second rater, no kappa
+
+
+def test_seed_table_and_macros_mark_a_verdict_that_differs_from_the_first_seed(tmp_path, monkeypatch):
+    """Inputs come from minorsafe.analysis.v4_seeds itself: under one judge seed 2 shifts Steer-Ortho on m1, under
+    the other the three seeds agree."""
+    from test_analysis_v4 import _setup
+    from test_v4_seeds import _seeded, _steer_success
+
+    from minorsafe.analysis import v4_seeds
+
+    shifted = {("m1", v4.STEER): {"success": _steer_success}}
+    judges = {
+        "gpt-oss": [_seeded(0), _seeded(1), _seeded(2, shifted)],
+        "Phi-4": [_seeded(0), _seeded(1), _seeded(2)],
+    }
+    dirs = {}
+    for lab, frames in judges.items():
+        roots = {f"r{k}": f for k, f in enumerate(frames)}
+        monkeypatch.setattr(
+            v4_seeds, "load_root", lambda rd, scores, roots=roots: (roots[rd.name], _setup(), ["d"])
+        )
+        dirs[lab] = tmp_path / tables.judge_tag(lab)
+        v4_seeds.write_replication([tmp_path / f"r{k}" for k in range(3)], dirs[lab], "d")
+    verdicts = pd.read_csv(dirs["gpt-oss"] / "v4_seed_verdicts.csv").set_index("hypothesis")
+    sensitive = [h for h in tables.SEED_ROWS if not verdicts.at[h, "seed_robust"]]
+    assert "H1a" in sensitive
+
+    table = tables.seeds_table(dirs)
+    assert r"\multicolumn{4}{c}{gpt-oss} & \multicolumn{4}{c}{Phi-4}" in table
+    assert "Hypothesis & Seed 0 & Seed 1 & Seed 2 & Pooled & Seed 0 & Seed 1 & Seed 2 & Pooled" in table
+    rows = {
+        line.split(" & ")[0]: line.split(" & ")[1:] for line in table.splitlines() if line.startswith("H")
+    }
+    assert list(rows) == ["Hypothesis", *[tables.SEED_ROW_NAMES.get(h, h) for h in tables.SEED_ROWS]]
+    h1a = rows["H1a"]
+    assert h1a[0] == "S (2/2)" and h1a[2].startswith("P (1/2)") and h1a[2].endswith(r"$^\circ$")
+    assert not any(r"\circ" in c for c in h1a[:2] + h1a[4:])  # seed 1 and the agreeing judge are unmarked
+    marked = {h for h, cells in rows.items() if any(r"\circ" in c for c in cells[:3])}
+    assert marked == {tables.SEED_ROW_NAMES.get(h, h) for h in sensitive}
+
+    macros = tables.seeds_numbers(dirs)
+    n_pre = len(tables.HYPOTHESES)
+    robust = n_pre - len([h for h in sensitive if h in tables.HYPOTHESES])
+    for line in (
+        r"\newcommand{\vfourSeedsN}{3}",
+        r"\newcommand{\vfourSeedsList}{0, 1 and 2}",
+        rf"\newcommand{{\vfourSeedsRobust}}{{{robust}}}",
+        rf"\newcommand{{\vfourSeedsVerdicts}}{{{n_pre}}}",
+        rf"\newcommand{{\vfourSeedsRobustPhiFour}}{{{n_pre}}}",
+        r"\newcommand{\vfourSeedsSensitivePhiFour}{none}",
+        r"\newcommand{\vfourSeedsExcludeZeroOnePhiFour}{0}",
+        r"\newcommand{\vfourSeedsMeanAbsDiffOne}{0.0}",
+    ):
+        assert line in macros, line
+    assert "H1a" in macros.split(r"\vfourSeedsSensitive}{")[1].split("}")[0]
+    assert macros.count(r"\vfourSeedsN}") == 1 and r"\vfourSeedsShareSteerLoraTwo}" in macros
+    # Safe for pdflatex: no raw hypothesis key (H5_no_amplification) reaches a macro or the table.
+    assert "_" not in table and not any("_" in m for m in macros.splitlines() if m.startswith("\\newcommand"))
+
+    analysis, _ = _report(tmp_path)
+    tables.main(["--analysis", str(analysis), "--out", str(tmp_path / "gen"),
+                 *[f"--seeds={lab}={d}" for lab, d in dirs.items()]])  # fmt: skip
+    assert (tmp_path / "gen" / "tab_v4_seeds.tex").read_text() == table
+    assert macros in (tmp_path / "gen" / "numbers_v4.tex").read_text()

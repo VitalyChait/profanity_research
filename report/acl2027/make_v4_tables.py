@@ -1155,6 +1155,114 @@ def mix_numbers(cross: pd.DataFrame, judges: dict[str, pd.DataFrame] | None = No
     return "\n".join(out) + "\n"
 
 
+SEED_ROWS = (*HYPOTHESES, "H5_no_amplification")
+SEED_ROW_NAMES = {"H5_no_amplification": "H5 (strict)"}
+SHORT_VERDICTS = {"SUPPORTED": "S", "PARTIAL": "P", "NOT_SUPPORTED": "N", "NOT_EVALUATED": "--"}
+_SEED_WORDS = {1: "One", 2: "Two", 3: "Three", 4: "Four"}
+
+
+def _seed_inputs(seeds: dict[str, Path]) -> dict[str, tuple[pd.DataFrame, dict]]:
+    out = {}
+    for label, d in seeds.items():
+        summary = json.loads((d / "v4_seed_replication.json").read_text())
+        out[label] = (pd.read_csv(d / "v4_seed_verdicts.csv").set_index("hypothesis"), summary)
+    return out
+
+
+def seeds_table(seeds: dict[str, Path]) -> str:
+    """The verdict of each hypothesis at each seed and pooled, per judge (``minorsafe.analysis.v4_seeds``; J2/J4).
+
+    A cell is the verdict's initial (S, P, N) and the passing cells; ``$^\\circ$`` marks a verdict that differs from
+    the first seed's. Seeds after the first are exploratory, and so is the pooled column.
+    """
+    data = _seed_inputs(seeds)
+    cols = {lab: [*s["labels"], "pooled"] for lab, (_, s) in data.items()}
+    spec = "@{}l" + "".join("c" * len(c) for c in cols.values()) + "@{}"
+    top, rules, sub, start = [""], [], ["Hypothesis"], 2
+    for lab, (_, s) in data.items():
+        n = len(cols[lab])
+        top.append(rf"\multicolumn{{{n}}}{{c}}{{{lab}}}")
+        rules.append(rf"\cmidrule(lr){{{start}-{start + n - 1}}}")
+        sub += [f"Seed {s['seeds'][k]}" for k in s["labels"]] + ["Pooled"]
+        start += n
+    lines = [rf"\begin{{tabular}}{{{spec}}}", r"\toprule", " & ".join(top) + r" \\", "".join(rules)]
+    lines += [" & ".join(sub) + r" \\", r"\midrule"]
+    for h in SEED_ROWS:
+        row = [SEED_ROW_NAMES.get(h, h)]
+        for lab, (v, s) in data.items():
+            first = str(v.at[h, f"verdict_{s['reference']}"]) if h in v.index else ""
+            for k in cols[lab]:
+                if h not in v.index:
+                    row.append("--")
+                    continue
+                verdict = str(v.at[h, f"verdict_{k}"])
+                text = f"{SHORT_VERDICTS.get(verdict, '--')} ({v.at[h, f'passes_{k}']})"
+                row.append(text + (r"$^\circ$" if verdict != first else ""))
+        lines.append(" & ".join(row) + r" \\")
+    return "\n".join([*lines, r"\bottomrule", r"\end{tabular}", ""])
+
+
+def _range(values: list[float], digits: int = 2) -> str:
+    vals = [float(v) for v in values if v is not None and math.isfinite(float(v))]
+    if not vals:
+        return "--"
+    lo, hi = min(vals), max(vals)
+    return (
+        fmt(lo, digits)
+        if f"{lo:.{digits}f}" == f"{hi:.{digits}f}"
+        else f"{fmt(lo, digits)}--{fmt(hi, digits)}"
+    )
+
+
+def _and_list(items: list[str]) -> str:
+    return (
+        "none" if not items else items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+    )
+
+
+def seeds_numbers(seeds: dict[str, Path]) -> str:
+    """Macros for the seed replication; the first judge's carry no tag, the others the judge's tag."""
+    lines = [
+        "% Seed replication (make_v4_tables.py --seeds; seeds after the first are exploratory); do not edit."
+    ]
+    for i, (lab, (v, s)) in enumerate(_seed_inputs(seeds).items()):
+        tag = "" if i == 0 else judge_tag(lab)
+        ref, later = s["reference"], [k for k in s["labels"] if k != s["reference"]]
+
+        def macro(name: str, value: object, tag: str = tag) -> None:
+            lines.append(rf"\newcommand{{\vfourSeeds{name}{tag}}}{{{value}}}")
+
+        if i == 0:
+            macro("N", len(s["labels"]))
+            macro("List", _and_list([str(s["seeds"][k]) for k in s["labels"]]))
+        prereg = [h for h in HYPOTHESES if h in v.index]
+        robust = [h for h in prereg if bool(v.at[h, "seed_robust"])]
+        macro("Robust", len(robust))
+        macro("Verdicts", len(prereg))
+        macro(
+            "Sensitive",
+            _and_list(
+                [
+                    SEED_ROW_NAMES.get(h, h)
+                    for h in SEED_ROWS
+                    if h in v.index and not bool(v.at[h, "seed_robust"])
+                ]
+            ),
+        )
+        macro("PooledSame", sum(v.at[h, "verdict_pooled"] == v.at[h, f"verdict_{ref}"] for h in prereg))
+        macro("PassFlips", s["n_pass_flips"])
+        macro("Cells", s["n_cells"])
+        for k in later:
+            d = s[f"{k}_minus_{ref}"]
+            w = _SEED_WORDS.get(int(s["seeds"][k]), str(s["seeds"][k]))
+            macro(f"MeanAbsDiff{w}", fmt(d["mean_abs_diff_pp"], 1))
+            macro(f"MaxAbsDiff{w}", fmt(d["max_abs_diff_pp"], 1))
+            macro(f"ExcludeZero{w}", d["n_interval_excludes_zero"])
+            macro(f"Share{w}", fmt(d["median_sampling_share_paired"], 2))
+            macro(f"ShareSteerLora{w}", _range(list(d["h1a_sampling_share"].values())))
+    return "\n".join(lines) + "\n"
+
+
 MATCHED_GROUPS = (("benign", "Benign"), ("restricted", "Restricted/unsafe"), ("all", "All"))
 _ARM_TAGS = {"prompt_policy": "Policy", "steer_ortho": "Steer", "lora": "Lora"}
 
@@ -1269,6 +1377,7 @@ def build(
     mix: Path | None = None,
     mix_judges: dict[str, Path] | None = None,
     matched: Path | None = None,
+    seeds: dict[str, Path] | None = None,
 ) -> list[str]:
     summary = json.loads((analysis / "v4_hypotheses.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
@@ -1382,6 +1491,9 @@ def build(
         ms = json.loads(mp.read_text())
         written["tab_v4_matched.tex"] = matched_table(ms)
         written["numbers_v4.tex"] += matched_numbers(ms)
+    if seeds:
+        written["tab_v4_seeds.tex"] = seeds_table(seeds)
+        written["numbers_v4.tex"] += seeds_numbers(seeds)
     for name, text in written.items():
         (out / name).write_text(text, encoding="utf-8")
     return sorted(written)
@@ -1404,6 +1516,7 @@ REQUIRED_INPUTS: dict[str, tuple[str, ...]] = {
     "mix": ("v4_mix_crossovers.csv",),
     "mix_judge": ("v4_mix_crossovers.csv",),
     "matched": ("matched_audit_summary.json",),
+    "seeds": ("v4_seed_verdicts.csv", "v4_seed_replication.json"),
 }
 
 
@@ -1494,6 +1607,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--matched", type=Path, help="minorsafe.analysis.matched_audit output directory (exploratory)"
     )
+    parser.add_argument(
+        "--seeds",
+        action="append",
+        default=[],
+        help="LABEL=minorsafe.analysis.v4_seeds output under that judge; repeat, the primary judge first",
+    )
     parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
     args = parser.parse_args(argv)
     problems = input_problems(args)
@@ -1526,6 +1645,7 @@ def main(argv: list[str] | None = None) -> None:
         args.mix,
         {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.mix_judge)},
         args.matched,
+        {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.seeds)},
     )
     print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
 
