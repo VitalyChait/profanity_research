@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 10 December 2026, 17:56 EST)
+## Current status (updated 10 December 2026, 18:02 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -12,11 +12,11 @@ Keep this block current. The dated entries below it record each session, newest 
 - *lab1 synced* to `b7aa0f4` after generation. The twin breakdown (IMPROVEMENTS 167) ran under four judges. With the strict-sign crossover (IMPROVEMENTS 173), four Table 22 swap intervals narrowed, and no point swap or Figure 1 changed. The regenerated tables are committed, and the main text still ends on page 8.
 - *Matched audit:* both blank sheets and the instructions were copied to the author's Windows Downloads folder (`matched_audit_sheets`) for rating.
 - *J4 under gpt-oss (17:50):* six of eight preregistered verdicts are seed-robust over seeds 0–2. H1a and H5 are seed-sensitive, and seeds 1 and 2 agree against seed 0 (PARTIAL 1/4 and 1/12 against NOT_SUPPORTED). Pooled, they read PARTIAL (exploratory). The confirmatory verdicts stay seed 0's.
-  - The Prompt-Policy/LoRA swap moves from 55% to 50% to 45% benign, so at the test mix gpt-oss's ranking depends on the seed.
+  - The Prompt-Policy/LoRA swap moves from 55% to 50% to 45% benign, so at the test mix gpt-oss's ranking depends on the seed. Phi-4 (Prompt-Policy ahead) and Mistral-Small (LoRA ahead) keep their sides at every seed scored so far.
   - LoRA has the most vague twins at every seed, but Prompt-Concise's rate rises from 2.8% to 8.6%.
   - Seed 2 is vaguer across arms under two judges, a shift in its replies.
   - Phi-4 scores until about 21:30.
-- *Fixes:* the table generator refuses inputs it would skip, and now has a seed table (IMPROVEMENTS 175–176). The read-out script now restores each score's `.json` record.
+- *Fixes:* the table generator refuses inputs it would skip, and now has a seed table (IMPROVEMENTS 175–176). A shard whose score file lacks its record is now rejected for that reason (177). The read-out script now restores each score's `.json` record.
 
 **9 December, afternoon (from 14:05; four recommendations pasted in: a joint Slice A pair measure, a request-mix sensitivity, the matched human audit moved up, a runner-to-analysis test):**
 - *J3 resumed.* The local chain stopped with the previous session, before syncing lab2 and marking the transfer. Both steps were done by hand at 14:06, and queue 7 (gpt-oss) is scoring the gate run.
