@@ -1041,7 +1041,7 @@ Each entry records the problem, the fix, its status and the test that verified i
 
     It writes counts and lengths only. A missing score counts as unscored, so it cannot pass silently.
   - `make_v4_tables.py --pairs` turns it into `\vfourTwins…` macros (primary judge, pooled): LoRA's vague count and its failure counts; the median lengths for LoRA, Prompt-Policy, Steer-Ortho and Prompt-Concise; Prompt-Concise's vague count; and the backbone with the most LoRA vague twins. Prompt-Concise is the paper's brevity control: told to answer in 2–4 sentences, its twins are vague only 2.8% of the time (gpt-oss), so brevity alone does not explain LoRA's 13.6%.
-- **Status.** Code done. The lab1 run and any appendix sentence wait until J4's generation ends, since lab1 is not synced during a grid.
+- **Status.** Done on lab1 (10 December, 14:50, after J4's generation ended): `v4_pairs` ran under all four judges, and the `\vfourTwins…` macros are in `numbers_v4.tex`. They reproduce the ad-hoc tally (49 vague; 45, 42, 5 and 0 failing; 26 on Qwen2.5-1.5B). The only difference is LoRA's median length: 185.5 characters, written as 186 where the tally said 185. Prompt-Concise: 10 vague twins, median 346 characters. No macro is used in the text yet; an appendix sentence is the author's call.
 - **Test.**
   - `tests/unit/test_v4_pairs.py::test_twin_breakdown_counts_why_vague_twins_fail_and_their_length`: per-backbone and pooled counts, lengths, and unscored counting.
   - `tests/unit/test_make_v4_tables.py::test_twin_numbers_give_counts_lengths_and_the_worst_backbone`, plus the fixture assertion that the macros are written once, for the primary judge.
@@ -1129,8 +1129,13 @@ Each entry records the problem, the fix, its status and the test that verified i
   - In Table 22, two swap cells carry the artefact: gpt-oss high's Prompt-Generic − Prompt-Policy ("47 [0, 100]") and Phi-4's Prompt-Concise − Prompt-Policy ("81 [35, 100]").
   - Point swaps are unchanged, since no pooled point difference is exactly zero. The rows quoted in the text and their macros (Prompt-Policy − LoRA and Steer-Ortho − LoRA, all four judges) and Figure 1 have no edge quantile, so they should be unchanged.
   - The mix outputs are rerun on lab1 when it is reachable again, then Table 22 is regenerated and the diff recorded here.
+- **Regeneration (10 December, 14:50, lab1 synced to `b7aa0f4`).** All six mix read-outs were rerun (four judges on seed 0, plus gpt-oss and Phi-4 on seed 1). The old outputs are kept in `results/acl2027/v4_mix_pre173/` on lab1.
+  - Only the crossover columns changed; every other column is identical. Point swaps changed in 0–3 of 45 rows per judge, all of them single-backbone rows that the paper does not show.
+  - Table 22: no point swap changed, and four intervals narrowed. gpt-oss high Prompt-Generic − Prompt-Policy: [0, 100] → [7, 91]. Phi-4 Prompt-Concise − Prompt-Policy: [35, 100] → [34, 96]. Mistral-Small‡ Prompt-Concise − Prompt-Policy: [8, 94] → [10, 90]. gpt-oss Steer-Ortho − LoRA: [53, 85] → [53, 84].
+  - The last two had no quantile at the edge. Dropping the false edge swaps from the draws still moves their quantiles, so the prediction above, that the quoted rows would be unchanged, was wrong about the interval. The text quotes only that row's point swap (67%), which is unchanged; `\vfourMixSteerLoraSwapHigh` (85 → 84) is not used in the text.
+  - Figure 1 marks only pooled point swaps, so it is unchanged. Every other generated file matches the committed one byte for byte.
 - **Fix.** A swap requires strictly opposite signs, `sign(d_benign) * sign(d_restricted) < 0`, which also puts w* strictly inside (0, 1).
-- **Status.** Code fixed. Regeneration waits for lab1 (VPN down since 18:00).
+- **Status.** Done: the code is fixed, and `tab_v4_mix.tex` and `numbers_v4.tex` are regenerated.
 - **Test.** `tests/unit/test_v4_mix.py::test_a_zero_difference_is_a_tie_at_the_edge_not_a_swap`: zero on either side, both zero, NaN and same sign give no swap, and −0.1/+0.3 gives 0.75. The old expression returns 1.0 and −0.0 for the two zero cases.
 
 ### 174. Audit sheet cells never open as Excel formulas
