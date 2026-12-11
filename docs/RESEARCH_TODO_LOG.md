@@ -815,7 +815,7 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
     - At the test mix: Steer-Ortho −16.3 [−49.4, +19.1]; Prompt-Policy −9.4 [−48.3, +29.5].
   - *Acceptability, weighted, range over raters:* LoRA 61–75% and 78–93% of replies (its two comparisons); Steer-Ortho 46–67%; Prompt-Policy 51–65%.
   - *Reading.* When a judge separates two replies, humans pick the same one. The judges' problem is leniency: ties where humans see a difference. On restricted prompts humans prefer LoRA, as the judges do. With 30 prompts per group, the audit cannot rank either pair at the test mix.
-- **Audit fixes (IMPROVEMENTS 183–188; 11 December, 15:36–16:05).**
+- **Audit fixes (IMPROVEMENTS 183–188; 11 December, 15:36–16:01).**
   - The intake can check a sheet against another rater's blank (183).
   - Agreement is reported for every pair of raters (184), and on the pairs a judge separates (185).
   - The audit table cells read "human split / judge split", with new macros for pairwise κ, acceptability and per-rater nets (186–188); acceptability is weighted (187).
@@ -831,3 +831,8 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
     - The released file has no reference responses or labels; those columns are empty.
     - It would be an external check on the restricted/unsafe side only (no benign twins). Running it means a new eval-set loader that reuses seed 0's trained arms, and about 2–3 GPU-hours to generate and judge 3,600 replies. That needs the author's authorisation.
   - *KORA:* multi-turn conversations with a simulated child (Gemma as the child; judges from OpenAI and Anthropic over an API gateway), 26 risks in 8 categories, ages 7–9, 10–12 and 13–17, Apache-2.0 code, 585 public scenarios. Running it needs paid API judges, which the author does not have (8 December), and a Node toolchain around our arms. So it is cited, not run.
+- **Rater-facing instruction copy (11 December, checked 16:05).**
+  - The `RATING_INSTRUCTIONS.md` in the Windows `matched_audit_sheets\` folder was saved at 14:29 on 11 December. That is after sheets 1 and 3 (14:27, 14:28) and before sheet 2 (15:32).
+  - It differs from the canonical `report/acl2027/review/matched_rater.md` by one deleted sentence: "Rate on your own, without AI tools, and do not compare notes until both sheets are returned." The codebook copy is unchanged.
+  - The copy is snapshotted beside the sheets as `RATING_INSTRUCTIONS.downloads_edited_2026-12-11.59ee3ce015da.md`, mode 600.
+  - The author has stated that no rater saw another rater's sheet, before or after rating. The canonical instructions are unchanged.
