@@ -25,6 +25,9 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 PROMPTS_YAML = HERE.parents[1] / "configs" / "prompts.yaml"
+# The paper's generated folder. Tests point it elsewhere (tests/unit/test_make_v4_tables.py), so a CLI test whose
+# expected refusal does not happen cannot overwrite the committed tables, as one did on 11 December 2026.
+DEFAULT_OUT = HERE / "generated_v4"
 
 
 def load_prompts_yaml(path: Path = PROMPTS_YAML) -> dict:
@@ -2152,7 +2155,7 @@ def main(argv: list[str] | None = None) -> None:
         default=[],
         help="LABEL=scripts/v4_rethreshold.py output (exploratory); macros \\vfourRefit<LABEL>...",
     )
-    parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
     problems = input_problems(args)
     if problems:

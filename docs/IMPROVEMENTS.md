@@ -1402,3 +1402,14 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `tests/unit/test_v4_rethreshold.py::test_the_record_keeps_each_verdict_under_both_rules`.
 
   CPU suite: 910 passed (rc 0).
+
+### 195. Generator tests can no longer overwrite the paper's tables
+
+- **Problem.** `make_v4_tables.py`'s `--out` defaults to `report/acl2027/generated_v4`. A CLI test that expects a refusal calls `main()` without `--out`. On 11 December one such refusal did not happen (my test's assumption was wrong), so the call wrote synthetic tables over nine committed files: `numbers_v4.tex`, the cost, H1–H5 and verdict tables. Nothing was committed, but the next `remote.sh sync` copied them to lab1.
+- **How it was found.** `remote.sh sync` reported nine uncommitted paths, and `git status` showed the generated files modified.
+- **Fix.**
+  - The committed files were restored from git; lab1 gets them back on its next sync.
+  - The default is now a module constant, `DEFAULT_OUT`.
+  - `tests/unit/test_make_v4_tables.py` has an autouse fixture that points it at each test's temporary folder, so no test can write into the paper folder, whatever it passes.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_a_cli_call_without_out_writes_under_the_test_folder` runs the CLI without `--out`. It checks that the output lands in the test's folder and that the paper's `numbers_v4.tex` is byte-identical afterwards. The generated folder's checksum is the same before and after the full suite. CPU suite: 911 passed (rc 0).

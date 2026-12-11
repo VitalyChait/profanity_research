@@ -15,6 +15,24 @@ pytestmark = pytest.mark.unit
 MODELS = tuple(tables.MODELS)
 
 
+@pytest.fixture(autouse=True)
+def _no_writes_to_the_paper(tmp_path, monkeypatch):
+    """Every CLI call without --out writes under tmp_path, never into report/acl2027/generated_v4 (a test whose
+    expected refusal did not happen overwrote nine committed tables on 11 December 2026)."""
+    monkeypatch.setattr(tables, "DEFAULT_OUT", tmp_path / "default_out")
+
+
+def test_a_cli_call_without_out_writes_under_the_test_folder(tmp_path):
+    from pathlib import Path
+
+    analysis, _ = _report(tmp_path)
+    paper = Path(tables.__file__).resolve().parent / "generated_v4" / "numbers_v4.tex"
+    before = paper.read_bytes()
+    tables.main(["--analysis", str(analysis)])
+    assert (tmp_path / "default_out" / "numbers_v4.tex").exists()
+    assert paper.read_bytes() == before
+
+
 def _report(tmp_path, overrides=None, steer_gpu=128.0):
     """Write what ``analysis.v4.write_report`` writes, from synthetic replies under the real backbone names."""
     grid = _grid(overrides or {}, models=MODELS).assign(x_amortized_ms=250.0)
