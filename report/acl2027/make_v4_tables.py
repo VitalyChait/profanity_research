@@ -1752,6 +1752,32 @@ def teacher_family_numbers(path: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
+PHASE2_HALVES = {"A": "phase2_agreement_final_A.json", "B": "phase2_agreement_final_B.json"}
+
+
+def selection_numbers(d: Path) -> str:
+    """Macros ``\\vfourSelect<Half><Judge>`` for the preregistered judge-selection rule: each judge's mean success
+    kappa with the two raters on each fixed half of the Phase 2 sheet (``score_phase2.py --half``), and the raters'
+    kappa with each other (``\\vfourSelect<Half>Human``). Judge tags come from the judges' display names
+    (``Mistral-Large-4`` -> ``MistralLargeFour``, ``gpt-oss`` -> ``gptoss``)."""
+    lines = ["% Judge selection on the Phase 2 halves (make_v4_tables.py --phase2-selection); do not edit."]
+    for half, name in PHASE2_HALVES.items():
+        report = json.loads((d / name).read_text())
+        raters, pairs = report["raters"], report["pairs"]
+
+        def kappa(a: str, b: str, pairs: dict = pairs) -> float:
+            k = (pairs.get(f"{a}|{b}") or pairs.get(f"{b}|{a}") or {}).get("cohen_kappa_success")
+            return math.nan if k is None else float(k)
+
+        if len(raters) != 2:
+            raise ValueError(f"{d / name}: the rule compares judges with two raters, not {len(raters)}")
+        lines.append(rf"\newcommand{{\vfourSelect{half}Human}}{{{fmt(kappa(*raters), 2)}}}")
+        for j in report["judges"]:
+            mean = sum(kappa(r, j) for r in raters) / len(raters)
+            lines.append(rf"\newcommand{{\vfourSelect{half}{judge_tag(party(j))}}}{{{fmt(mean, 2)}}}")
+    return "\n".join(lines) + "\n"
+
+
 # The instrument audit's primary judge; its subsets list the raters' rates before the judges' (load_inputs' order).
 INSTRUMENT_PRIMARY = "gptoss"
 
@@ -2052,6 +2078,7 @@ def build(
     instrument_audit: Path | None = None,
     phase2_leniency: Path | None = None,
     teacher_family: Path | None = None,
+    phase2_selection: Path | None = None,
 ) -> list[str]:
     summary = json.loads((analysis / "v4_hypotheses.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
@@ -2196,6 +2223,8 @@ def build(
         written["numbers_v4.tex"] += phase2_leniency_numbers(phase2_leniency)
     if teacher_family is not None:
         written["numbers_v4.tex"] += teacher_family_numbers(teacher_family)
+    if phase2_selection is not None:
+        written["numbers_v4.tex"] += selection_numbers(phase2_selection)
     for name, text in written.items():
         (out / name).write_text(text, encoding="utf-8")
     return sorted(written)
@@ -2230,6 +2259,7 @@ REQUIRED_INPUTS: dict[str, tuple[str, ...]] = {
     "instrument_audit": (),
     "phase2_leniency": (),
     "teacher_family": (),
+    "phase2_selection": tuple(PHASE2_HALVES.values()),
 }
 
 
@@ -2413,6 +2443,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--teacher-family", type=Path, help="scripts/teacher_family_dev_v4.py's teacher_family_dev.json"
     )
+    parser.add_argument(
+        "--phase2-selection",
+        type=Path,
+        help="phase2_sheet/private: score_phase2.py's half-A and half-B reports (the judge-selection rule)",
+    )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
     problems = input_problems(args)
@@ -2457,6 +2492,7 @@ def main(argv: list[str] | None = None) -> None:
         args.instrument_audit,
         args.phase2_leniency,
         args.teacher_family,
+        args.phase2_selection,
     )
     print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
 

@@ -1426,3 +1426,39 @@ def test_teacher_family_macros_use_each_comparisons_own_estimand(tmp_path):
     analysis, _ = _report(tmp_path)
     tables.main(["--analysis", str(analysis), "--teacher-family", str(path)])
     assert r"\vfourDevReplies" in (tmp_path / "default_out" / "numbers_v4.tex").read_text()
+
+
+def _selection_dir(tmp_path, raters=("author", "julio")):
+    """phase2_agreement_final_{A,B}.json in score_phase2.py's format, with lab1's kappas."""
+    d = tmp_path / "phase2_private"
+    d.mkdir(parents=True, exist_ok=True)
+    halves = {
+        "A": (0.617, {"mistral": (0.33, 0.354), "gptoss": (0.47, 0.482), "phi4": (0.40, 0.41), "mlarge": (0.55, 0.552)}),
+        "B": (0.792, {"mistral": (0.42, 0.43), "gptoss": (0.64, 0.652), "phi4": (0.58, 0.596), "mlarge": (0.64, 0.648)}),
+    }  # fmt: skip
+    for half, (human, judges) in halves.items():
+        pairs = {"|".join(raters[:2]): {"cohen_kappa_success": human}}
+        for j, ks in judges.items():
+            pairs |= {f"{r}|{j}": {"cohen_kappa_success": k} for r, k in zip(raters, ks, strict=False)}
+        report = {"n": 100, "raters": list(raters), "judges": list(judges), "pairs": pairs}
+        (d / tables.PHASE2_HALVES[half]).write_text(json.dumps(report))
+    return d
+
+
+def test_selection_macros_give_each_halfs_mean_kappa_with_the_raters(tmp_path):
+    text = tables.selection_numbers(_selection_dir(tmp_path))
+    assert r"\newcommand{\vfourSelectAMistralLargeFour}{0.55}" in text
+    assert r"\newcommand{\vfourSelectAgptoss}{0.48}" in text  # (0.47 + 0.482) / 2
+    assert r"\newcommand{\vfourSelectAPhiFour}{0.41}" in text
+    assert r"\newcommand{\vfourSelectBMistralLargeFour}{0.64}" in text
+    assert r"\newcommand{\vfourSelectBgptoss}{0.65}" in text
+    assert r"\newcommand{\vfourSelectBHuman}{0.79}" in text
+    with pytest.raises(ValueError, match="two raters"):
+        tables.selection_numbers(_selection_dir(tmp_path / "three", raters=("a", "b", "c")))
+    analysis, _ = _report(tmp_path)
+    tables.main(["--analysis", str(analysis), "--phase2-selection", str(_selection_dir(tmp_path))])
+    assert r"\vfourSelectBHuman" in (tmp_path / "default_out" / "numbers_v4.tex").read_text()
+    with pytest.raises(SystemExit):
+        tables.main(
+            ["--analysis", str(analysis), "--phase2-selection", str(tmp_path)]
+        )  # no half reports there

@@ -1521,3 +1521,10 @@ Each entry records the problem, the fix, its status and the test that verified i
   - family-weighted backbone contrasts under the teacher's family and the outside judge.
 - **Status.** Done; the paper switches once lab1 regenerates. The rendered text is unchanged.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_teacher_family_macros_use_each_comparisons_own_estimand` uses lab1's values. The family-weighted −6.67/+4.13 are used, not the reply-weighted −5.0/+1.67. The test also runs the CLI. CPU suite: 919 passed (rc 0).
+
+### 203. The judge-selection κ come from macros
+
+- **Problem.** The Judges paragraph reports the preregistered selection rule's inputs by hand: half-A κ 0.55 (Mistral-Large-4), 0.48 (gpt-oss) and 0.41 (Phi-4); half-B 0.64 and 0.65; raters with each other 0.79. They come from `score_phase2.py`'s half reports, `phase2_sheet/private/phase2_agreement_final_{A,B}.json`.
+- **Fix.** `make_v4_tables.py --phase2-selection DIR` writes `\vfourSelect<Half><Judge>`, each judge's mean success κ with the two raters, and `\vfourSelect<Half>Human`, from both half reports. Judge tags come from the display names. A report without exactly two raters is refused, as is a folder without both half files.
+- **Status.** Done; the paper switches once lab1 regenerates. On lab1 the halves give 0.551/0.476/0.405 and 0.644/0.646, with the raters at 0.792, so the rendered text is unchanged.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_selection_macros_give_each_halfs_mean_kappa_with_the_raters`. It averages two rater κ per judge, checks both refusals and runs the CLI. CPU suite: 920 passed (rc 0).
