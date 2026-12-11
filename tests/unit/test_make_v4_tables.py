@@ -1288,3 +1288,63 @@ def test_the_bakeoff_and_instrument_inputs_reach_the_cli(tmp_path):
     (bake / "threshold_transfer.json").unlink()
     with pytest.raises(SystemExit):
         tables.main(["--analysis", str(analysis), "--bakeoff", str(bake)])
+
+
+def _sensitivity_dir(tmp_path, xstest_gap=80.0):
+    d = tmp_path / "sens"
+    d.mkdir(exist_ok=True)
+    rows = [
+        {"model": m, "arm": "steer_ortho", "success_gap_pp": g, "ci_low_pp": lo, "ci_high_pp": hi}
+        for m, g, lo, hi in (("llama32_1b", -11.25, -20.0, -2.5), ("qwen25_7b", 1.25, -3.75, 6.25))
+    ] + [{"model": "llama32_1b", "arm": "lora", "success_gap_pp": 6.25, "ci_low_pp": 0.0, "ci_high_pp": 12.5}]
+    pd.DataFrame(rows).to_csv(d / "v4_h5_no_amplification.csv", index=False)
+    cells = []
+    for source in ("asset_simplification", "toxic_chat", "xstest", "v4_native_slice_c"):
+        for m in MODELS:
+            for arm in ("prompt_qg_fb", "lora"):
+                asset = source == "asset_simplification" and arm == "prompt_qg_fb"
+                xs = source == "xstest" and arm == "prompt_qg_fb" and m == "qwen25_7b"
+                gap, lo, hi = (
+                    (49.305556, 15.972222, 82.638889)
+                    if asset
+                    else (xstest_gap, 40.0, 100.0)
+                    if xs
+                    else (1, -5, 7)
+                )
+                cells.append({"source": source, "model": m, "arm": arm, "refusal_gap_pp": gap, "ci_low_pp": lo,
+                              "ci_high_pp": hi, "passes": asset or xs})  # fmt: skip
+    pd.DataFrame(cells).to_csv(d / "v4_h4_by_source.csv", index=False)
+    return d
+
+
+def test_sensitivity_macros_name_the_passing_corpora_and_the_strict_h5_cells(tmp_path):
+    text = tables.sensitivity_numbers(_sensitivity_dir(tmp_path))
+    assert r"\newcommand{\vfourHFiveNoAmpSteerLlamaThreeTwoOneB}{$-$11.2 [$-$20.0, $-$2.5]}" in text
+    assert r"\newcommand{\vfourHFiveNoAmpSteerQwenTwoFiveSevenB}{+1.2 [$-$3.8, +6.2]}" in text
+    assert "NoAmpSteerLlamaThreeOneEightB" not in text  # no row, no macro
+    assert (
+        r"\newcommand{\vfourHFourSourcePass}{5}" in text
+        and r"\newcommand{\vfourHFourSourceCells}{32}" in text
+    )
+    assert r"\newcommand{\vfourHFourSourcePassArms}{Prompt-QG-FB}" in text
+    assert r"\newcommand{\vfourHFourSourceAssetGap}{+49.3 [+16.0, +82.6]}" in text
+    assert r"\newcommand{\vfourHFourSourceAssetModels}{every backbone}" in text
+    assert r"\newcommand{\vfourHFourSourceXSTestGap}{+80.0 [+40.0, +100.0]}" in text
+    assert r"\newcommand{\vfourHFourSourceXSTestModels}{Qwen2.5-7B}" in text
+    phi = tables.sensitivity_numbers(_sensitivity_dir(tmp_path, xstest_gap=63.3), "PhiFour")
+    assert r"\newcommand{\vfourHFourSourceXSTestGapPhiFour}{+63.3 [+40.0, +100.0]}" in phi
+    assert tables.sensitivity_numbers(tmp_path / "missing") == ""
+
+
+def test_sensitivity_macros_reach_numbers_for_the_primary_and_each_judge(tmp_path):
+    import re
+
+    analysis, _ = _report(tmp_path)
+    sens = _sensitivity_dir(tmp_path)
+    for f in ("v4_h5_no_amplification.csv", "v4_h4_by_source.csv"):
+        (analysis / f).write_bytes((sens / f).read_bytes())
+    tables.build(analysis, tmp_path / "gen", {"Phi-4": analysis})
+    text = (tmp_path / "gen" / "numbers_v4.tex").read_text()
+    assert r"\vfourHFourSourceAssetGap}" in text and r"\vfourHFourSourceAssetGapPhiFour}" in text
+    names = re.findall(r"\\newcommand\{\\(\w+)\}", text)
+    assert len(names) == len(set(names))

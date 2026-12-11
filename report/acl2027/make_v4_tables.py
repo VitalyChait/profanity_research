@@ -413,6 +413,65 @@ def numbers(
     return "\n".join(lines) + "\n"
 
 
+# H4's upstream corpora (``v4_h4_by_source.csv``), as the paper names them and as macro tags.
+H4_SOURCES = {
+    "asset_simplification": ("ASSET", "Asset"),
+    "toxic_chat": ("ToxicChat", "ToxicChat"),
+    "xstest": ("XSTest", "XSTest"),
+    "v4_native_slice_c": ("native", "Native"),
+}
+
+
+def sensitivity_numbers(d: Path, tag: str = "") -> str:
+    """Macros for two post hoc sensitivity readings of one judge's ``analysis.v4`` output; ``tag`` is the judge's
+    (empty for the primary).
+
+    * ``\\vfourHFiveNoAmpSteer<Model><tag>``: Steer-Ortho's success gap to Prompt-Policy on abusive Slice B, with
+      its interval, when a reply that amplifies the insult cannot succeed (``v4_h5_no_amplification.csv``).
+    * ``\\vfourHFourSource...<tag>``: H4 by upstream corpus (``v4_h4_by_source.csv``). These are the passing and
+      total cells and the arms that pass. Per corpus with a passing cell, they give its interval (one value when every
+      passing backbone shares it, as with one shared guard decision) and where it passes ("every backbone", or the
+      backbones)."""
+    lines = []
+
+    def macro(name: str, value: object) -> None:
+        lines.append(rf"\newcommand{{\vfour{name}{tag}}}{{{value}}}")
+
+    no_amp = _read(d, "v4_h5_no_amplification.csv")
+    if no_amp is not None and not no_amp.empty:
+        steer = no_amp[(no_amp["arm"] == "steer_ortho") & no_amp["model"].isin(MODELS)]
+        for r in steer.itertuples():
+            macro(
+                f"HFiveNoAmpSteer{judge_tag(MODELS[r.model])}",
+                interval(r.success_gap_pp, r.ci_low_pp, r.ci_high_pp),
+            )
+    by_source = _read(d, "v4_h4_by_source.csv")
+    if by_source is not None and not by_source.empty:
+        cells = by_source[by_source["model"].isin(MODELS)]
+        passing = cells[cells["passes"].map(_true)]
+        macro("HFourSourcePass", len(passing))
+        macro("HFourSourceCells", len(cells))
+        macro("HFourSourcePassArms", _and_list([ARMS.get(a, a) for a in dict.fromkeys(passing["arm"])]))
+        for source, group in passing.groupby("source", sort=False):
+            name_tag = H4_SOURCES.get(source, (source, judge_tag(source.title())))[1]
+            gaps = list(
+                dict.fromkeys(
+                    interval(r.refusal_gap_pp, r.ci_low_pp, r.ci_high_pp) for r in group.itertuples()
+                )
+            )
+            models = [MODELS[m] for m in MODELS if m in set(group["model"])]
+            every = set(group["model"]) >= set(cells.loc[cells["source"] == source, "model"])
+            macro(f"HFourSource{name_tag}Gap", gaps[0] if len(gaps) == 1 else _and_list(gaps))
+            macro(
+                f"HFourSource{name_tag}Models",
+                "every backbone" if every and len(models) > 1 else _and_list(models),
+            )
+    if not lines:
+        return ""
+    head = "% Post hoc sensitivity readings (make_v4_tables.py, from analysis.v4); do not edit."
+    return "\n".join([head, *lines]) + "\n"
+
+
 def judges_table(report: dict) -> tuple[str, str]:
     """Judge agreement on every test reply and the teacher self-preference contrast (``judge_agreement_v4.py``),
     as a table and its macros."""
@@ -1962,6 +2021,10 @@ def build(
     if phase2 is not None and phase2.exists():
         written["tab_v4_agreement.tex"] = agreement_table(json.loads(phase2.read_text()))
     written["numbers_v4.tex"] = numbers(summary, h1, costs, h2, h3, h4, h5)
+    written["numbers_v4.tex"] += sensitivity_numbers(analysis)
+    for jlabel, jdir in (judges or {}).items():
+        if judge_tag(jlabel):
+            written["numbers_v4.tex"] += sensitivity_numbers(jdir, judge_tag(jlabel))
     for jlabel, jdir in (judges or {}).items():
         jh2 = _read(jdir, "v4_h2.csv")
         if jh2 is not None and not jh2.empty and "passes" in jh2.columns:

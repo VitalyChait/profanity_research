@@ -1467,3 +1467,17 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `make_v4_tables.py` writes `\vfourHOneMarginMet` (backbones whose Steer-Ortho − LoRA interval clears H1a's margin under the primary judge, after the check judge) and `\vfourHOneBackbones`, and the Discussion uses them.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_tables_and_macros_follow_the_analysis_outputs`: with Llama-8B's steering failing every prompt, the macros read 3 of 4. CPU suite: 915 passed (rc 0).
+
+### 199. Generated macros for the source-stratified H4 cells and the strict H5 cells
+
+- **Problem.** Appendix C's sensitivity paragraph typed two sets of figures by hand. One was "5 of 64 source-stratified cells pass, all of them Prompt-QG-FB: ASSET on every backbone (+49.3 [+16.0, +82.6] pp) and XSTest on Qwen2.5-7B (+80.0 [+40.0, +100.0] pp)". The other was the strict-H5 cell "−11.2 [−20.0, −2.5] pp … (−10.0 [−18.8, −1.2] under Phi-4)". Phi-4's figure appears in no generated table. The source-stratified sentence has been wrong once already (IMPROVEMENTS 134: it read "0 of 16" until the sources were regrouped).
+- **Fix.** New `sensitivity_numbers(dir, tag)` in `make_v4_tables.py`, run for the primary analysis and for each `--judge` (macros tagged by judge):
+  - `\vfourHFiveNoAmpSteer<Model>`: Steer-Ortho's interval from `v4_h5_no_amplification.csv`.
+  - `\vfourHFourSourcePass`, `…Cells` and `…PassArms`, from `v4_h4_by_source.csv`.
+  - Per corpus with a passing cell, `\vfourHFourSource<Corpus>Gap` (one interval when every passing backbone shares it, else a list) and `…Models` ("every backbone", or the backbones).
+- **Status.** Done; the paper switches once lab1 regenerates.
+- **Test.**
+  - `tests/unit/test_make_v4_tables.py::test_sensitivity_macros_name_the_passing_corpora_and_the_strict_h5_cells` uses lab1's values, a single-backbone corpus, a judge tag and a missing folder.
+  - `…::test_sensitivity_macros_reach_numbers_for_the_primary_and_each_judge` checks that each macro is defined once.
+
+  CPU suite: 917 passed (rc 0).
