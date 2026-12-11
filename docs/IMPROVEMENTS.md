@@ -1190,3 +1190,12 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** A score version without its record is rejected as `score metadata scores/<digest>.json is missing (copy it with <digest>.parquet)`.
 - **Status.** Done. lab2 is not synced while queue 8 scores J4.
 - **Test.** `tests/unit/test_run_identity.py::test_a_score_file_without_its_record_is_rejected_for_that_reason`. A real score version is admitted, then rejected with exactly that reason once its record is removed, by `check_shard` and by `load_shards`. The test fails on the previous loader.
+
+### 178. The table generator refuses a judge label it would drop or whose macros it would define twice
+
+- **Problem.** `make_v4_tables.py` keyed `--judge`, `--pairs-judge`, `--mix-judge` and `--seeds` by their `LABEL`. A label given twice kept only its last path, so a judge's column and macros vanished without a word. Two labels with one macro tag (`Phi-4` and `Phi 4` both give `PhiFour`), or a label with no letters (`$^*$`, the primary judge's untagged names), defined the same `\newcommand` twice. That error appears only when the paper is compiled on Overleaf, far from the command that caused it.
+- **How it was found.** Reviewing the generator's other options after IMPROVEMENTS 175 refused inputs it would skip.
+- **Effect on results.** None. Every committed regeneration used distinct labels with distinct tags (`Phi-4`, `Mistral-Small$^\ddagger$`, `gpt-oss high`), which pass the new check.
+- **Fix.** `label_problems`, run with `input_problems` before anything is written, refuses a label given twice in one option. For the options that name macros, it also refuses a label whose tag is empty or already used in that option. `--seeds`' first label is the primary judge's, so only later ones need a tag of their own.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_a_label_that_would_drop_a_judge_or_repeat_a_macro_is_refused`: a repeated `--judge` label, two `--mix-judge` labels with one tag, a letterless `--mix-judge` label and an empty later `--seeds` label are each refused with that reason, nothing is written, and the README's real labels give no problem. The test fails on the previous generator. CPU suite: 891 passed.

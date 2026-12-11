@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 
 import pandas as pd
@@ -209,6 +210,49 @@ def test_an_input_that_would_be_skipped_is_refused(tmp_path, capsys):
             tables.main([*argv, *out])
         assert expected in capsys.readouterr().err, expected
     assert not (tmp_path / "gen").exists()
+
+
+def test_a_label_that_would_drop_a_judge_or_repeat_a_macro_is_refused(tmp_path, capsys):
+    """A label given twice kept only its last path, and two labels with one macro tag (or none) defined the same
+    macro twice, which only compiling the paper would reveal."""
+    analysis = tmp_path / "analysis"
+    analysis.mkdir()
+    (analysis / "v4_hypotheses.json").write_text("{}")
+    mix = tmp_path / "mix"
+    mix.mkdir()
+    (mix / "v4_mix_crossovers.csv").write_text("a\n")
+    seeds = tmp_path / "seeds"
+    seeds.mkdir()
+    for f in ("v4_seed_verdicts.csv", "v4_seed_replication.json"):
+        (seeds / f).write_text("a\n")
+    base = ["--analysis", str(analysis), "--out", str(tmp_path / "gen")]
+    with_mix = [*base, "--mix", str(mix)]
+    cases = {
+        "--judge label 'Phi-4' is given twice": [*base, "--judge", f"Phi-4={analysis}", "--judge", f"Phi-4={analysis}"],
+        "--mix-judge label 'Phi 4' gives the macro names of label 'Phi-4' (tag 'PhiFour')": [
+            *with_mix, "--mix-judge", f"Phi-4={mix}", "--mix-judge", f"Phi 4={mix}",
+        ],
+        "--mix-judge label '$^*$' gives the macro names of --mix (no letters to tag them)": [
+            *with_mix, "--mix-judge", f"$^*$={mix}",
+        ],
+        "--seeds label '' gives the macro names of the first --seeds input (no letters": [
+            *base, "--seeds", f"gpt-oss={seeds}", "--seeds", f"={seeds}",
+        ],
+    }  # fmt: skip
+    for expected, argv in cases.items():
+        with pytest.raises(SystemExit):
+            tables.main(argv)
+        assert expected in capsys.readouterr().err, expected
+    assert not (tmp_path / "gen").exists()
+    ok = tables.label_problems(
+        argparse.Namespace(
+            judge=["gpt-oss=a", "Phi-4=b"],
+            pairs_judge=["Phi-4=b", "Mistral-Small=c"],
+            mix_judge=["Phi-4=b"],
+            seeds=["gpt-oss=a", "Phi-4=b"],
+        )
+    )
+    assert ok == []
 
 
 def test_the_h5_table_shows_the_success_gap_and_the_context_rates(tmp_path):

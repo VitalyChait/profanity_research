@@ -1547,6 +1547,37 @@ def input_problems(args: argparse.Namespace) -> list[str]:
     for extra, primary in (("pairs_judge", "pairs"), ("mix_judge", "mix")):
         if getattr(args, extra) and getattr(args, primary) is None:
             problems.append(f"--{extra.replace('_', '-')} needs --{primary}")
+    return problems + label_problems(args)
+
+
+# Repeated LABEL=path options: each label keys a dict, so a label given twice keeps only its last path. The tagged
+# ones also name macros by ``judge_tag``; the primary judge's (or the first seed input's) macros carry no tag.
+LABELLED_INPUTS = {"judge": False, "pairs_judge": True, "mix_judge": True, "seeds": True}
+
+
+def label_problems(args: argparse.Namespace) -> list[str]:
+    """A label given twice, which would drop a judge, or a label whose macro names are empty or another's, which
+    would define the same macro twice (a LaTeX error that would surface only on compiling the paper)."""
+    problems = []
+    for name, tagged in LABELLED_INPUTS.items():
+        flag = "--" + name.replace("_", "-")
+        labels = [spec.split("=", 1)[0] for spec in getattr(args, name) if "=" in spec]
+        for lab in sorted({lab for lab in labels if labels.count(lab) > 1}):
+            problems.append(f"{flag} label {lab!r} is given twice")
+        if not tagged:
+            continue
+        # --seeds' first label is the primary judge's (untagged); --pairs-judge and --mix-judge follow a primary
+        # input whose macros are untagged.
+        owners = {"": "the first --seeds input" if name == "seeds" else f"--{name.split('_')[0]}"}
+        for lab in dict.fromkeys(labels[1:] if name == "seeds" else labels):
+            tag = judge_tag(lab)
+            if tag in owners:
+                problems.append(
+                    f"{flag} label {lab!r} gives the macro names of {owners[tag]}"
+                    + (f" (tag {tag!r})" if tag else " (no letters to tag them)")
+                )
+            else:
+                owners[tag] = f"label {lab!r}"
     return problems
 
 
