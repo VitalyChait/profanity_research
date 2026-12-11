@@ -621,6 +621,7 @@ def run_diagnostics(
 
     ablation_df = pd.DataFrame()
     abl_digests: list[str] = []
+    abl_rej: list[Any] = []
     if ablation_runs_dir is not None:
         a_scores = ablation_scores if ablation_scores is not None else scores
         abl_adm, abl_rej = load_shards(Path(ablation_runs_dir), scores=a_scores)
@@ -674,6 +675,8 @@ def run_diagnostics(
         "ablation": {
             "runs_dir": str(ablation_runs_dir) if ablation_runs_dir else None,
             "evaluator_digests": abl_digests,
+            # As for the main root: a rejected ablation shard drops its backbone and arm from the ablation table.
+            "rejected_shards": [c.run_id for c in abl_rej],
             "arms": sorted(set(ablation_df["arm"])) if not ablation_df.empty else [],
         },
     }

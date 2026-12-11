@@ -362,6 +362,7 @@ def test_diagnostics_and_make_v4_tables_end_to_end(tmp_path: Path, seal_shard):
         ablation_scores="primary",
     )
     assert summary["evaluator_digests"] == [digest]
+    assert summary["ablation"]["rejected_shards"] == []
     assert summary["ablation"]["summary"]["steer_ortho_fixed"]["setup_gpu_ratio_min"] == pytest.approx(0.16)
     assert summary["prefix_cache"]["policy_overhead_on_min"] == pytest.approx(1.0)
     age_gaps = pd.read_csv(diag_out / "v4_slice_a_age_gaps.csv")
@@ -387,6 +388,32 @@ def test_diagnostics_and_make_v4_tables_end_to_end(tmp_path: Path, seal_shard):
     numbers = (gen / "numbers_v4.tex").read_text()
     assert r"\newcommand{\vfourSteerFixedGpuRatioMin}{0.16}" in numbers
     assert r"\newcommand{\vfourPrefixCachePolicyOnMin}{1.0}" in numbers
+
+    # A rejected ablation shard drops its backbone and arm from the ablation table; the summary now names it, as it
+    # names the main root's (it was dropped without a word).
+    real_load = v4_diagnostics.load_shards
+
+    def reject_one(path, scores):
+        admitted, rejected = real_load(path, scores=scores)
+        if Path(path) != abl_runs:
+            return admitted, rejected
+        drop = next(c for c in admitted if c.run_id.startswith(f"{v4_diagnostics.STEER_FIXED}__{models[0]}"))
+        return [c for c in admitted if c is not drop], [*rejected, drop]
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(v4_diagnostics, "load_shards", reject_one)
+        part = v4_diagnostics.run_diagnostics(
+            conf_runs,
+            tmp_path / "diag_part",
+            scores="primary",
+            ablation_runs_dir=abl_runs,
+            ablation_scores="primary",
+        )
+    assert [r.split("__")[:2] for r in part["ablation"]["rejected_shards"]] == [
+        [v4_diagnostics.STEER_FIXED, models[0]]
+    ]
+    abl = pd.read_csv(tmp_path / "diag_part" / "v4_steer_ablation.csv")
+    assert not ((abl["model"] == models[0]) & (abl["arm"] == v4_diagnostics.STEER_FIXED)).any()
 
     # Check Stage v4steerablation script wiring
     out = subprocess.run(

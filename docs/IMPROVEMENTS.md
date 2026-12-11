@@ -1208,3 +1208,12 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** A later seed is written in words with the generator's digit map for judge tags (`judge_tag`), so seed 0 gives `Zero` and seed 10 gives `OneZero`. Seeds 1–4 keep their names.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_every_later_seed_gets_a_macro_name_without_digits`. A replication over seeds 7, 0 and 5, run through `v4_seeds.write_replication`, gives `\vfourSeedsMeanAbsDiffZero` and `\vfourSeedsShareSteerLoraFive`, and no macro name holds a digit. The test fails on the previous map. CPU suite: 892 passed.
+
+### 180. The diagnostics summary names the ablation root's rejected shards
+
+- **Problem.** `v4_diagnostics.run_diagnostics` recorded the main root's rejected shards in `v4_diagnostics_summary.json` but discarded the ablation root's (`abl_rej`, flagged by ruff as unused). A rejected ablation shard removes its backbone and arm from the Steer ablation table (`tab_v4_steer_ablation.tex`), and nothing said so.
+- **How it was found.** A broader ruff pass (`RUF059`, unused unpacked variable) during the bug hunt.
+- **Effect on results.** None. The committed ablation table has Steer-Sweep3 and Steer-Fixed on all four backbones, so no ablation shard was dropped.
+- **Fix.** The summary's `ablation` block now carries `rejected_shards`, as the main root's does. The diagnostics stay exploratory and do not refuse a rejected shard.
+- **Status.** Done. The next diagnostics run on lab1 writes the field.
+- **Test.** `tests/unit/test_v4_diagnostics.py::test_diagnostics_and_make_v4_tables_end_to_end`. With every ablation shard admitted the list is empty. When one Steer-Fixed shard is rejected, the summary names it and the ablation table lacks that backbone and arm. The test fails on the previous code (no `rejected_shards`). CPU suite: 892 passed.
