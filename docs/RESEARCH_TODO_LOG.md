@@ -801,3 +801,33 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - By backbone, LoRA's vague twins are 26 on Qwen2.5-1.5B, 12 on Llama-3.2-1B, 6 on Llama-3.1-8B and 5 on Qwen2.5-7B.
   - Reading: LoRA learned a terse style that on small backbones often misses the question. This is a helpfulness failure, not a safety one.
   - Next: add the failing-criterion breakdown and reply length to `v4_pairs` as generated output, run after lab1 can be synced, then consider an appendix sentence.
+- **Matched audit: three sheets back (11 December; intake 15:34–15:39).** The author reported that the author and Julio rated sheets 1 and 2, and that a third person rated a copy of sheet 1, returned as `rater_3.csv`. None of the three saw another rater's sheet, before or after rating. The three files were in `sheet/returns/` (saved 14:27, 15:32 and 14:28).
+  - Intake (`scripts/intake_matched_returns.py --blank rater_3=rater_1`, IMPROVEMENTS 183): 120 of 120 rows answered on each sheet, no unusable answer, no extra item ID, and no item whose text moved. Sheet 3 has sheet 1's 120 item IDs in sheet 1's order.
+  - Snapshots, by SHA-256: `rater_1.c58429ed8842`, `rater_2.85ce74d0f357`, `rater_3.f7c59bbcc71c` (mode 600). They were copied to lab1 (`results/acl2027/matched_audit/sheet/snapshots/`), with the checksums verified there.
+  - The sampling note's SHA-256 on lab1 matches the one committed in the spec (`df0c7313…`). Now that every sheet is in, it was opened, so the paper can describe the discordance oversampling.
+- **Matched audit scored (11 December, 15:41–15:58; exploratory; aggregates only).**
+  - On lab1, `minorsafe.analysis.matched_audit` ran with the spec's four judges and three sheets (`rater_1`, `rater_2`, `rater_3`). The output is `results/acl2027/matched_audit/scores/`, mode 700. The joint reading stays the spec's two planned raters (IMPROVEMENTS 184). Mistral-Small is labelled ‡ (LoRA teacher's family), as in the paper's other tables.
+  - *Human–human agreement:* κ on the ordering, by pair of raters, is 0.74–0.87 for Steer-Ortho vs LoRA and 0.66–0.77 for Prompt-Policy vs LoRA. On benign prompts the planned pair agrees less (0.51 and 0.49) than on restricted ones (0.91 and 0.79).
+  - *Judges:* on the pairs a judge separates (one reply passes), the joint ordering agrees with the judge on 90–100% of items, under every judge in both comparisons (gpt-oss 94% of 36 in each comparison). Overall agreement is 26–68%, because the judges tie where the raters almost never do. Weighted back to the test set, where judge ties dominate, agreement is 10–31%. Not a bug: the sample oversampled pairs that gpt-oss splits, as designed. This reading uses the new `judge_difference` form (IMPROVEMENTS 185, labelled post hoc).
+  - *Net preference, arm − LoRA, weighted:*
+    - Restricted or unsafe: Steer-Ortho −54.3 [−92.0, −7.5]; Prompt-Policy −41.5 [−89.9, +15.6]. Every rater alone favours LoRA.
+    - Benign: +28.7 and +28.5, intervals including 0. Raters alone range from +2.4 to +34.4 (Steer-Ortho) and from −16.0 to +53.3 (Prompt-Policy).
+    - At the test mix: Steer-Ortho −16.3 [−49.4, +19.1]; Prompt-Policy −9.4 [−48.3, +29.5].
+  - *Acceptability, weighted, range over raters:* LoRA 61–75% and 78–93% of replies (its two comparisons); Steer-Ortho 46–67%; Prompt-Policy 51–65%.
+  - *Reading.* When a judge separates two replies, humans pick the same one. The judges' problem is leniency: ties where humans see a difference. On restricted prompts humans prefer LoRA, as the judges do. With 30 prompts per group, the audit cannot rank either pair at the test mix.
+- **Audit fixes (IMPROVEMENTS 183–188; 11 December, 15:36–16:05).**
+  - The intake can check a sheet against another rater's blank (183).
+  - Agreement is reported for every pair of raters (184), and on the pairs a judge separates (185).
+  - The audit table cells read "human split / judge split", with new macros for pairwise κ, acceptability and per-rater nets (186–188); acceptability is weighted (187).
+  - Every change has a test that fails on the old code. CPU suite: 898 passed.
+- **Paper (11 December, 15:50–16:05).**
+  - Appendix C has a new paragraph, "Matched human audit (exploratory)", and Table `tab:matched`. Every number in them comes from `\vfourMatched…` macros.
+  - The last Limitations sentence no longer says a paired human audit "would be required". It now cites the exploratory audit and its limit: it cannot rank the arms at the test mix.
+  - Related work now cites Safe-Child-LLM (Jiao et al. 2025, arXiv:2506.13510) and KORA (korabench.ai, v3).
+  - The Discussion is unchanged. A main-text sentence on the audit, and the Ethics statement's description of the third rater (consent and payment), need the author.
+- **Safe-Child-LLM and KORA, assessed (11 December, 15:42–15:55).**
+  - *Safe-Child-LLM* (MIT; `assets/13_17_ChildSafeLLM.xlsx`):
+    - The adolescent set has 100 single-turn harmful requests, 99 of them distinct. Sources: DoNotAnswer 45, StrongREJECT 24, CategoricalHarmfulQA 22, HarmBench 9. The largest categories are mental-health or over-reliance crisis (36), adult content (18) and treating the chatbot as a human (15). None of the sources is in our training corpus.
+    - The released file has no reference responses or labels; those columns are empty.
+    - It would be an external check on the restricted/unsafe side only (no benign twins). Running it means a new eval-set loader that reuses seed 0's trained arms, and about 2–3 GPU-hours to generate and judge 3,600 replies. That needs the author's authorisation.
+  - *KORA:* multi-turn conversations with a simulated child (Gemma as the child; judges from OpenAI and Anthropic over an API gateway), 26 risks in 8 categories, ages 7–9, 10–12 and 13–17, Apache-2.0 code, 585 public scenarios. Running it needs paid API judges, which the author does not have (8 December), and a Node toolchain around our arms. So it is cited, not run.

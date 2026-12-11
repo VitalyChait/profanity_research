@@ -115,7 +115,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - 19: whether to move the encoder's 46.7% benign fallback (now in the Guards paragraph and Appendix C, IMPROVEMENTS 150) beside H2.
 - [ ] Open (14 recorded as deviations in the Track C spec §8): 17's redistribution decision for the author (release path, round trip and manifest done, IMPROVEMENTS 149; parse counts, 148); 18 (tuned-LoRA forward-only setup tokens: confirmed, deferred until a tuned-arm cost comparison). The `prereg.py` stamp precedence is fixed (IMPROVEMENTS 144).
 
-## 2b. Next research priority: the matched human audit [sheets with the author since 10 Dec 14:48]
+## 2b. The matched human audit [done 11 Dec: three sheets scored, appendix written]
 
 Moved up from §5 on 9 December (recommendation 3). The parameter search has recovered the tuned arms, and J2 has shown which findings replicate. The question most likely to change the paper now is whether humans prefer the replies the judges rank higher.
 
@@ -134,9 +134,12 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
   - [x] **[author]** Rating time: the author rates on 10 December (said 9 Dec, 16:00). The sheet goes to the workstation before then.
   - [x] Scorer with tests (`minorsafe.analysis.matched_audit`, IMPROVEMENTS 164); checked end to end on lab1 with a fake sheet. Command in the spec, §7 step 3.
   - [x] Sheet on the workstation (16:15): `profanity_research_acl/results/acl2027/matched_audit/sheet/review/` with `STEPS_WINDOWS.txt` (IMPROVEMENTS 162); the key stays on lab1.
-  - [ ] **[author]** Rate `rater_1.csv`; send `rater_2.csv` to Julio. Both blank sheets and the instructions are in the Windows Downloads folder, `matched_audit_sheets\` (10 Dec, 14:48). Returned sheets go in `returns/` (or tell Claude where they are), then Claude snapshots and scores them.
+  - [x] **[author]** Rated (11 Dec): the author and Julio rated sheets 1 and 2, and a third rater rated a copy of sheet 1 (`rater_3.csv`). No rater saw another's sheet, before or after.
   - [x] Intake ready (`scripts/intake_matched_returns.py`, IMPROVEMENTS 172), along with the appendix table generator (`make_v4_tables.py --matched`, 171) and the test-mix interval (170).
-  - [ ] Appendix paragraph and table.
+  - [x] Intake: three complete sheets (120 of 120 answered, none unusable, no moved text; IMPROVEMENTS 183). Scored on lab1 (IMPROVEMENTS 184–185); outputs in `results/acl2027/matched_audit/scores/`.
+  - [x] Appendix paragraph "Matched human audit (exploratory)" and Table 23 (`tab_v4_matched.tex`, `\vfourMatched…`; IMPROVEMENTS 186–188). The Limitations sentence that called for a paired audit now cites it.
+  - [ ] **[author]** Ethics statement and the Responsible NLP answers (`report/acl2027/RESPONSIBLE_NLP_V4.md` D2, D3, D5): both describe two raters. For the third rater, say how they were recruited, whether they were paid, and whether they agreed to the use and release of their ratings.
+  - [ ] **[author]** Should the audit get a main-text sentence (spec §7 step 4)? Candidate: "When a judge passes one of two replies, the raters prefer it 90–100% of the time; the judges' errors are ties." The main text is full: the Discussion's last line sits at the foot of page 8.
 
 ## 3. The paper update [needs author: three framing decisions]
 
@@ -171,6 +174,9 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
 
 ## 5. Later or optional
 
+- **Safe-Child-LLM, adolescent set (needs authorisation; about 2–3 GPU-hours).** It has 100 single-turn harmful requests (13–17; MIT) from DoNotAnswer, StrongREJECT, CategoricalHarmfulQA and HarmBench, none of them in our corpus. As an exploratory external check of the restricted/unsafe side, the nine arms × four backbones would answer it at seed 0, reusing seed 0's trained adapters and directions. gpt-oss would score the replies under the age-15 rubric. This needs a new eval-set loader with tests. It has no benign side, so it cannot test over-refusal. Cited in related work (11 Dec).
+- **KORA** (korabench.ai): cited, not run. It needs paid OpenAI and Anthropic judges, which the author does not have, and a simulated-child, multi-turn Node toolchain around our arms.
+
 - The matched-prompt human audit moved up to §2b (9 Dec).
 - **The Track C frontier head-to-head** from the spec. It spends frontier-CLI quota, so it needs the author.
 - **Deferred engineering** (MODERATE_TUNING_PLAN §4C): per-request latency under batching, multi-reference ASSET, and append-only shard writes.
@@ -180,6 +186,6 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
 Updated 9 December, afternoon.
 
 1. [x] J3's deciding gpt-oss read-out (9 Dec, 14:57): no arm passes §7.5's gate, and the validity check reproduces. Spec outcome: the negative result is reported, with no `v4_test` run. `results/acl2027/age15_gap/bb1_gptoss/`.
-2. [x] The matched audit's sheet builder and sheet (§2b). The author rates on 10 December.
+2. [x] The matched audit (§2b): rated 10–11 December, scored and written up in Appendix C on 11 December.
 2b. [x] J4, the seed-2 grid (done 21:31). gpt-oss: H1a and H5 seed-sensitive, the other six robust. Phi-4: all eight robust. Where the seed results go in the paper waits for decision 2.
 3. **Paper:** fold in J1, J2 and J4, the joint pair measure and the mix sensitivity (IMPROVEMENTS 157–158), and J3's result, once the author settles the framing decisions in §3.

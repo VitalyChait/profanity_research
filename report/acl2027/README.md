@@ -34,16 +34,32 @@ PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4 <test root>/runs/main_g
     --mix-judge "Mistral-Small\$^\\ddagger\$=results/acl2027/v4_mix/msmall" \
     --mix-judge "gpt-oss high=results/acl2027/v4_mix/gptoss_high" \
     --seeds "gpt-oss (primary)=results/acl2027/v4_seed_replication_s012/gptoss" \
-    --seeds "Phi-4=results/acl2027/v4_seed_replication_s012/phi4"
+    --seeds "Phi-4=results/acl2027/v4_seed_replication_s012/phi4" \
+    --matched results/acl2027/matched_audit/scores
 .venv/bin/python report/acl2027/make_v4_figures.py \
     --mix gpt-oss=results/acl2027/v4_mix/gptoss --mix Phi-4=results/acl2027/v4_mix/phi4 \
     --mix "Mistral-Small‡=results/acl2027/v4_mix/msmall" --mix "gpt-oss high=results/acl2027/v4_mix/gptoss_high"
 ```
 
 The further judges' pairs and mix read-outs are those of IMPROVEMENTS 163: Mistral-Small reads the in-line `primary`
-scores of the seed-0 root, and gpt-oss high reads `f800561402bf` on the `_hicore` root. Once the matched human audit is
-scored (`docs/MATCHED_HUMAN_AUDIT_SPEC.md`, §7 step 3), add `--matched results/acl2027/matched_audit/scores` to
-write `tab_v4_matched.tex` and the `\vfourMatched…` macros; a one-sheet summary is marked provisional in the macros.
+scores of the seed-0 root, and gpt-oss high reads `f800561402bf` on the `_hicore` root.
+
+`--matched` reads the matched human audit (`docs/MATCHED_HUMAN_AUDIT_SPEC.md`; exploratory). It writes
+`tab_v4_matched.tex` and the `\vfourMatched…` macros; a one-sheet summary is marked provisional in the macros. The
+three returned sheets were scored on lab1 on 11 December, from the intake's snapshots (IMPROVEMENTS 183–185). The third
+rater filled in a copy of sheet 1, so the intake runs with `--blank rater_3=rater_1`. The joint reading stays the
+spec's two planned raters, `rater_1` and `rater_2`:
+
+```bash
+S=results/acl2027/matched_audit/sheet/snapshots
+PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.matched_audit --key results/acl2027/matched_audit/sheet/private/matched_key.csv \
+  --sheet rater_1=$S/rater_1.c58429ed8842.csv --sheet rater_2=$S/rater_2.85ce74d0f357.csv --sheet rater_3=$S/rater_3.f7c59bbcc71c.csv \
+  --judge "gpt-oss=21b43fc6692a@results/method_comparison_v4test_v1_dual/runs/main_grid" \
+  --judge "gpt-oss high=f800561402bf@results/method_comparison_v4test_v1_dual_hicore/runs/main_grid" \
+  --judge "Phi-4=fe3f6fda8ee7@results/method_comparison_v4test_v1_dual/runs/main_grid" \
+  --judge "Mistral-Small\$^\\ddagger\$=primary@results/method_comparison_v4test_v1_dual/runs/main_grid" \
+  --out results/acl2027/matched_audit/scores
+```
 
 The `--pairs` and `--mix` inputs are exploratory read-outs (IMPROVEMENTS 157–158):
 

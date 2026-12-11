@@ -1,10 +1,23 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 11 December 2026, 14:08 EST)
+## Current status (updated 11 December 2026, 16:20 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
 **Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised (J1–J4, all done: the tuned arms at seed 1, the seed-1 and seed-2 confirmatory grids, and Track C's gate run), the paper update's open decisions, and the author-only items.
+
+**11 December, afternoon (VPN back; three rated sheets returned):**
+- *Matched human audit, done (exploratory).*
+  - The author and Julio rated sheets 1 and 2. A third rater rated a copy of sheet 1, and no one saw another's sheet. Intake: 120 of 120 answered on each sheet, none unusable, no moved text.
+  - Scored on lab1 with the spec's four judges. The joint reading stays the two planned raters; the third is reported alone (IMPROVEMENTS 183–185).
+  - When a judge passes one reply and fails the other, the joint ordering agrees with it on 90–100% of those items, under every judge. Overall agreement is only 26–68%, because the judges tie where the raters almost never do.
+  - Humans prefer LoRA on restricted prompts: Steer-Ortho −54 and Prompt-Policy −42 points, weighted. On benign prompts the raters split, and at the test mix neither net excludes 0.
+  - Pairwise κ on the ordering: 0.66–0.87.
+  - Appendix C now has the paragraph and Table 23 (IMPROVEMENTS 186–188), and the Limitations sentence calling for a paired audit now cites it. The PDF has 19 pages, and the Discussion still ends on page 8.
+  - *Needs the author:* the third rater's ethics details (Ethics statement and Responsible NLP D2, D3, D5), and whether a main-text sentence is wanted.
+- *Safe-Child-LLM and KORA* are now cited in related work.
+  - Safe-Child-LLM's adolescent set (100 harmful single-turn requests, MIT) could be run as an exploratory external check. It needs a new loader and about 2–3 GPU-hours, so it awaits authorisation.
+  - KORA needs paid API judges and a simulated-child toolchain, so it is not run.
 
 **10 December, afternoon (VPN back at 14:42):**
 - *J4:* seed-2 generation had finished, with 36 shards. They were copied to lab2 and verified by checksum (14:51–14:52). Queue 8 had given up at 07:20 and was relaunched unchanged: gpt-oss has been scoring since 14:52 (about 2 h), then Phi-4 (about 4.5 h). A local chain runs each judge's seed-2 read-out when its scores land.
