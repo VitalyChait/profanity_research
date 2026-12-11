@@ -35,7 +35,11 @@ PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4 <test root>/runs/main_g
     --mix-judge "gpt-oss high=results/acl2027/v4_mix/gptoss_high" \
     --seeds "gpt-oss (primary)=results/acl2027/v4_seed_replication_s012/gptoss" \
     --seeds "Phi-4=results/acl2027/v4_seed_replication_s012/phi4" \
-    --matched results/acl2027/matched_audit/scores
+    --matched results/acl2027/matched_audit/scores \
+    --tuned results/acl2027/v4_side_tests/v4tunedfull_pooled_s01 \
+    --tuned-seeds results/acl2027/v4_side_tests/v4tunedfull_v1s1_dual \
+    --trackc-confirm results/acl2027/age15_gap/confirm_c1_gptoss \
+    --trackc-gate results/acl2027/age15_gap/bb1_gptoss
 .venv/bin/python report/acl2027/make_v4_figures.py \
     --mix gpt-oss=results/acl2027/v4_mix/gptoss --mix Phi-4=results/acl2027/v4_mix/phi4 \
     --mix "Mistral-Small‡=results/acl2027/v4_mix/msmall" --mix "gpt-oss high=results/acl2027/v4_mix/gptoss_high"
@@ -43,6 +47,11 @@ PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4 <test root>/runs/main_g
 
 The further judges' pairs and mix read-outs are those of IMPROVEMENTS 163: Mistral-Small reads the in-line `primary`
 scores of the seed-0 root, and gpt-oss high reads `f800561402bf` on the `_hicore` root.
+
+`--tuned` reads the tuned arms' `v4_side_tests` output with seeds 0 and 1 pooled on each side (J1), and `--tuned-seeds`
+its seed-1 minus seed-0 check. `--trackc-confirm` reads Track C's seed-0 confirmatory read-out (`analysis.age15_confirm`),
+and `--trackc-gate` J3's borderline-benign gate (`analysis.age15_dev`). All four are under gpt-oss (`21b43fc6692a`),
+exploratory, and reported in Appendix C (IMPROVEMENTS 193).
 
 `--matched` reads the matched human audit (`docs/MATCHED_HUMAN_AUDIT_SPEC.md`; exploratory). It writes
 `tab_v4_matched.tex` and the `\vfourMatched…` macros; a one-sheet summary is marked provisional in the macros. The
