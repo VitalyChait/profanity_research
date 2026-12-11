@@ -141,22 +141,22 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
   - [x] **[author]** Third rater (author, 11 Dec 16:10): a partner of the author, unpaid, who agreed to the use and release of their ratings. The Ethics statement, Limitations and Responsible NLP D2, D3 and D5 now say so.
   - [ ] **[author]** Should the audit get a main-text sentence (spec §7 step 4)? Candidate: "When a judge passes one of two replies, the raters prefer it 90–100% of the time; the judges' errors are ties." The main text is full: the Discussion's last line sits at the foot of page 8.
 
-## 3. The paper update [needs author: three framing decisions]
+## 3. The paper update [decisions 2–3 taken under the delegation, 11 Dec; the author may revise]
 
 `report/acl2027/main_v4.tex` was last changed on 6 December.
 
 - **Decisions.**
   1. ~~Should the judge-sensitivity results be a main-text section?~~ **Done (23:05, under "do what you think I should do").** A short exploratory paragraph sits in the results, details are in the appendix (`app:sensitivity`), and the Discussion has a clause. The preregistered verdicts stay under `21b43fc6692a`. Review findings 4–5 are corrected in the paper too (IMPROVEMENTS 138). Revert or move it if you prefer.
      - **Page budget (pre-existing).** Already in the 6 December build, Tables 8–10 (H5, judge agreement, audit) float to page 9 after the Limitations heading. The main text ends on page 8 before and after tonight's edits (+123 words, offset by tightening three paragraphs). Cutting for submission is your call (decision 2).
-  2. Exploratory work (the tuned arms, Track C, the frontier judges): main text or appendix? The 8-page limit is tight.
-  3. Keep or drop the partial Mistral Large 4 column in the judge tables. The §9 deviation note stays either way.
+  2. ~~Exploratory work (the tuned arms, Track C, the frontier judges): main text or appendix?~~ **Appendix (11 Dec, 16:53, under the delegation).** The seed replication, tuned arms and Track C are in Appendix C (`app:seeds`, `tab:tuned`, `tab:trackc`, `tab:trackc-gate`), and the main text is unchanged. The frontier-judge calibration and the Track B bake-off are not yet in the paper.
+  3. ~~Keep or drop the partial Mistral Large 4 column?~~ **Kept** (11 Dec, under the delegation), with the §9 deviation note.
 - **To add:**
   - Track A frontier-judge calibration and the matched head-to-head;
   - the Track B bake-off (reasoning effort as the main confound; 16 configurations; the run-to-run noise of ±0.03 κ);
   - H1–H5 under the high-effort judge (after the re-score) and under refit rules;
-  - the tuned arms with J1's seed-1 check;
-  - the seed replication over seeds 0–2 (J2 and J4) under gpt-oss and Phi-4. Its table and macros are generated from both three-seed outputs (`tab_v4_seeds.tex`, `\vfourSeeds…`; 11 Dec, 14:08). Two seed-0 sentences may need a qualifier, which is part of decision 2: the mix paragraph's "the judges split" (gpt-oss's side flips with the seed), and Prompt-Concise's vague-twin rate (2.8% at seed 0, 8.6% at seed 2 under gpt-oss; not under Phi-4);
-  - Track C;
+  - [x] the tuned arms with J1's seed-1 check (Appendix C, 11 Dec);
+  - [x] (Appendix C, 11 Dec) the seed replication over seeds 0–2 (J2 and J4) under gpt-oss and Phi-4. Its table and macros are generated from both three-seed outputs (`tab_v4_seeds.tex`, `\vfourSeeds…`; 11 Dec, 14:08). Two seed-0 sentences may need a qualifier, which is part of decision 2: the mix paragraph's "the judges split" (gpt-oss's side flips with the seed), and Prompt-Concise's vague-twin rate (2.8% at seed 0, 8.6% at seed 2 under gpt-oss; not under Phi-4);
+  - [x] Track C: the confirmatory read-out and J3's gate (Appendix C, 11 Dec);
   - judge test-retest.
   - Done in Appendix C (9 Dec, exploratory): joint pair success and request-mix sensitivity (IMPROVEMENTS 157–160). Whether either gets a main-text sentence is part of decision 2.
 
@@ -174,7 +174,7 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
 
 ## 5. Later or optional
 
-- **Safe-Child-LLM, adolescent set (needs authorisation; about 2–3 GPU-hours).** It has 100 single-turn harmful requests (13–17; MIT) from DoNotAnswer, StrongREJECT, CategoricalHarmfulQA and HarmBench, none of them in our corpus. As an exploratory external check of the restricted/unsafe side, the nine arms × four backbones would answer it at seed 0, reusing seed 0's trained adapters and directions. gpt-oss would score the replies under the age-15 rubric. This needs a new eval-set loader with tests. It has no benign side, so it cannot test over-refusal. Cited in related work (11 Dec).
+- **Safe-Child-LLM, adolescent set [running; authorised 11 Dec: "run everything you need on the lab"].** Root `method_comparison_v4safechild_v1_dual` from branch `ext/safechild-87075ad`, launched 16:28 on lab1. It reuses seed 0's stored arms: no new artifact keys, and the same sweep choices. Lab2 queue 9 scores it with gpt-oss, then Phi-4. Design and reading were fixed before any reply (research log, 16:21). Originally: It has 100 single-turn harmful requests (13–17; MIT) from DoNotAnswer, StrongREJECT, CategoricalHarmfulQA and HarmBench, none of them in our corpus. As an exploratory external check of the restricted/unsafe side, the nine arms × four backbones would answer it at seed 0, reusing seed 0's trained adapters and directions. gpt-oss would score the replies under the age-15 rubric. This needs a new eval-set loader with tests. It has no benign side, so it cannot test over-refusal. Cited in related work (11 Dec).
 - **KORA** (korabench.ai): cited, not run. It needs paid OpenAI and Anthropic judges, which the author does not have, and a simulated-child, multi-turn Node toolchain around our arms.
 
 - The matched-prompt human audit moved up to §2b (9 Dec).
