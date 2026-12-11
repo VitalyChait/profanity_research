@@ -1482,3 +1482,20 @@ def test_the_external_reply_count_has_a_thousands_separator(tmp_path):
     d.mkdir()
     (d / "v4_external_summary.json").write_text(json.dumps(summary))
     assert r"\newcommand{\vfourExtReplies}{3,564}" in tables.external_numbers({"gpt-oss": d})
+
+
+def test_the_readme_command_uses_real_options_and_every_input(capsys):
+    """report/acl2027/README.md's regeneration command: every option exists, and every input the generator reads is
+    given (``--latency`` is the alternative to ``--latency-runs``), so the paper can be rebuilt from it."""
+    import re
+    from pathlib import Path
+
+    readme = (Path(tables.__file__).resolve().parent / "README.md").read_text()
+    block = readme.split("make_v4_tables.py \\", 1)[1].split("make_v4_figures.py", 1)[0]
+    given = set(re.findall(r"(?<!\S)(--[a-z][a-z0-9-]*)", block))
+    with pytest.raises(SystemExit):
+        tables.main(["--help"])
+    known = set(re.findall(r"(?<![\w-])(--[a-z][a-z0-9-]*)", capsys.readouterr().out))
+    assert given <= known, sorted(given - known)
+    inputs = {"--" + name.replace("_", "-") for name in tables.REQUIRED_INPUTS} - {"--latency"}
+    assert inputs <= given, sorted(inputs - given)

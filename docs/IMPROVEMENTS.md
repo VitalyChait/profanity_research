@@ -1536,3 +1536,14 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `external_numbers` formats it with a thousands separator.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_the_external_reply_count_has_a_thousands_separator`: 99 prompts × 4 backbones × 9 arms gives `3,564`. CPU suite: 921 passed (rc 0).
+
+### 205. The README's regeneration command lists every generator input, under test
+
+- **Problem.** `report/acl2027/README.md`'s `make_v4_tables.py` command lacked the inputs added on 11 December: `--high-effort`, `--refit`, `--external`, `--phase2-leniency`, `--teacher-family`, `--phase2-selection`, `--bakeoff` and `--instrument-audit`. Running it would have left those macros undefined, so the paper would not build. No test compared the command with the generator.
+- **Fix.** The command now has every input, and the README says what each new one reads. A new test parses the command.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_the_readme_command_uses_real_options_and_every_input`:
+  - every option in the command must exist in `make_v4_tables.py --help`;
+  - every input in `REQUIRED_INPUTS` must appear in the command (`--latency` is the alternative to `--latency-runs`).
+
+  On the README as committed before this change it fails, naming the six missing input groups. CPU suite: 922 passed (rc 0).

@@ -39,7 +39,18 @@ PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4 <test root>/runs/main_g
     --tuned results/acl2027/v4_side_tests/v4tunedfull_pooled_s01 \
     --tuned-seeds results/acl2027/v4_side_tests/v4tunedfull_v1s1_dual \
     --trackc-confirm results/acl2027/age15_gap/confirm_c1_gptoss \
-    --trackc-gate results/acl2027/age15_gap/bb1_gptoss
+    --trackc-gate results/acl2027/age15_gap/bb1_gptoss \
+    --high-effort results/acl2027/v4_analysis_gptoss_high \
+    --refit HighFit=results/acl2027/judge_sensitivity/v4test_high_full_refit_4553 \
+    --refit LowFit=results/acl2027/judge_sensitivity/v4test_high_full_refit_4535 \
+    --refit PrimaryFit=results/acl2027/v4_rethreshold/v4test_gptoss_4535 \
+    --external "gpt-oss (primary)=results/acl2027/safechild/gptoss" --external "Phi-4=results/acl2027/safechild/phi4" \
+    --external "Mistral-Small\$^\\ddagger\$=results/acl2027/safechild/msmall" \
+    --phase2-leniency results/acl2027/phase2_supplement/private/lora_leniency.json \
+    --teacher-family results/acl2027/teacher_family_dev/teacher_family_dev.json \
+    --phase2-selection results/acl2027/phase2_sheet/private \
+    --bakeoff results/acl2027/judge_bakeoff/private \
+    --instrument-audit results/acl2027/v4_instrument_audit/instrument_audit.json
 .venv/bin/python report/acl2027/make_v4_figures.py \
     --mix gpt-oss=results/acl2027/v4_mix/gptoss --mix Phi-4=results/acl2027/v4_mix/phi4 \
     --mix "Mistral-Small‡=results/acl2027/v4_mix/msmall" --mix "gpt-oss high=results/acl2027/v4_mix/gptoss_high"
@@ -52,6 +63,19 @@ scores of the seed-0 root, and gpt-oss high reads `f800561402bf` on the `_hicore
 its seed-1 minus seed-0 check. `--trackc-confirm` reads Track C's seed-0 confirmatory read-out (`analysis.age15_confirm`),
 and `--trackc-gate` J3's borderline-benign gate (`analysis.age15_dev`). All four are under gpt-oss (`21b43fc6692a`),
 exploratory, and reported in Appendix C (IMPROVEMENTS 193).
+
+The remaining inputs replace figures that were once typed into the paper (IMPROVEMENTS 194–204):
+
+- `--high-effort`: `analysis.v4` under the high-effort judge (`f800561402bf`).
+- `--refit LABEL=DIR`: `scripts/v4_rethreshold.py` outputs. `HighFit` and `LowFit` are the two refit rules applied to the high-effort scores; `PrimaryFit` is the primary judge's own refit.
+- `--external`: `minorsafe.analysis.v4_external` on the Safe-Child-LLM root (`method_comparison_v4safechild_v1_dual`), one read-out per judge. Mistral-Small's comes from the run's in-line `primary` scores.
+- `--phase2-leniency`: `score_phase2.py` on the whole Phase 2 sheet and its LoRA supplement.
+- `--phase2-selection`: the half-A and half-B reports behind the judge-selection rule.
+- `--teacher-family`: `scripts/teacher_family_dev_v4.py`.
+- `--bakeoff`: Track B's bake-off and its threshold transfer.
+- `--instrument-audit`: `scripts/audit_instruments_v4.py`.
+
+All of these are aggregates.
 
 `--matched` reads the matched human audit (`docs/MATCHED_HUMAN_AUDIT_SPEC.md`; exploratory). It writes
 `tab_v4_matched.tex` and the `\vfourMatched…` macros; a one-sheet summary is marked provisional in the macros. The
