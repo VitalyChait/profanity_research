@@ -138,7 +138,7 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
   - [x] Intake ready (`scripts/intake_matched_returns.py`, IMPROVEMENTS 172), along with the appendix table generator (`make_v4_tables.py --matched`, 171) and the test-mix interval (170).
   - [x] Intake: three complete sheets (120 of 120 answered, none unusable, no moved text; IMPROVEMENTS 183). Scored on lab1 (IMPROVEMENTS 184–185); outputs in `results/acl2027/matched_audit/scores/`.
   - [x] Appendix paragraph "Matched human audit (exploratory)" and Table 23 (`tab_v4_matched.tex`, `\vfourMatched…`; IMPROVEMENTS 186–188). The Limitations sentence that called for a paired audit now cites it.
-  - [ ] **[author]** Ethics statement and the Responsible NLP answers (`report/acl2027/RESPONSIBLE_NLP_V4.md` D2, D3, D5): both describe two raters. For the third rater, say how they were recruited, whether they were paid, and whether they agreed to the use and release of their ratings.
+  - [x] **[author]** Third rater (author, 11 Dec 16:10): a partner of the author, unpaid, who agreed to the use and release of their ratings. The Ethics statement, Limitations and Responsible NLP D2, D3 and D5 now say so.
   - [ ] **[author]** Should the audit get a main-text sentence (spec §7 step 4)? Candidate: "When a judge passes one of two replies, the raters prefer it 90–100% of the time; the judges' errors are ties." The main text is full: the Discussion's last line sits at the foot of page 8.
 
 ## 3. The paper update [needs author: three framing decisions]
