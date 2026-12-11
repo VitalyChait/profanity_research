@@ -1699,6 +1699,34 @@ def bakeoff_numbers(d: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
+def phase2_leniency_numbers(path: Path) -> str:
+    """Macros ``\\vfourPhaseTwo...`` from ``score_phase2.py``'s report on the whole Phase 2 sheet with its LoRA
+    supplement (``phase2_supplement/private/lora_leniency.json``, preregistration section 6). They give the replies,
+    the judges' and the raters' success rates as ranges over the whole sheet, the LoRA and other replies behind the
+    leniency check, the range of each judge's excess leniency on LoRA, and the mean half-width of its intervals."""
+    report = json.loads(path.read_text())
+    rates, lenient = report["rates"], report.get("arm_leniency", {})
+    judges = [j for j in report["judges"] if j in rates]
+    lines = ["% Phase 2 sheet and LoRA supplement (make_v4_tables.py --phase2-leniency); do not edit."]
+
+    def macro(name: str, value: object) -> None:
+        lines.append(rf"\newcommand{{\vfourPhaseTwo{name}}}{{{value}}}")
+
+    macro("N", int(report["n"]))
+    macro("JudgeSuccess", _range([100 * rates[j]["success_rate"] for j in judges], 0))
+    macro("HumanSuccess", _range([100 * rates[r]["success_rate"] for r in report["raters"]], 0))
+    cells = [lenient[j] for j in judges if j in lenient and "diff_pp" in lenient[j]]
+    if cells:
+        if len({(c["n_arm"], c["n_other"]) for c in cells}) != 1:
+            raise ValueError(f"{path}: the judges' leniency checks use different replies")
+        macro("LoraN", int(cells[0]["n_arm"]))
+        macro("OtherN", int(cells[0]["n_other"]))
+        macro("LeniencyRange", _signed_range([c["diff_pp"] for c in cells]))
+        half = [(c["ci_high_pp"] - c["ci_low_pp"]) / 2 for c in cells]
+        macro("LeniencyHalfWidth", fmt(sum(half) / len(half), 0))
+    return "\n".join(lines) + "\n"
+
+
 # The instrument audit's primary judge; its subsets list the raters' rates before the judges' (load_inputs' order).
 INSTRUMENT_PRIMARY = "gptoss"
 
@@ -1997,6 +2025,7 @@ def build(
     refits: dict[str, Path] | None = None,
     bakeoff: Path | None = None,
     instrument_audit: Path | None = None,
+    phase2_leniency: Path | None = None,
 ) -> list[str]:
     summary = json.loads((analysis / "v4_hypotheses.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
@@ -2137,6 +2166,8 @@ def build(
         written["numbers_v4.tex"] += bakeoff_numbers(bakeoff)
     if instrument_audit is not None:
         written["numbers_v4.tex"] += instrument_numbers(instrument_audit)
+    if phase2_leniency is not None:
+        written["numbers_v4.tex"] += phase2_leniency_numbers(phase2_leniency)
     for name, text in written.items():
         (out / name).write_text(text, encoding="utf-8")
     return sorted(written)
@@ -2169,6 +2200,7 @@ REQUIRED_INPUTS: dict[str, tuple[str, ...]] = {
     "refit": ("rethreshold.json", "H1_refit.csv"),
     "bakeoff": ("bakeoff_phase3.json", "threshold_transfer.json"),
     "instrument_audit": (),
+    "phase2_leniency": (),
 }
 
 
@@ -2344,6 +2376,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--instrument-audit", type=Path, help="scripts/audit_instruments_v4.py's instrument_audit.json"
     )
+    parser.add_argument(
+        "--phase2-leniency",
+        type=Path,
+        help="score_phase2.py on the whole Phase 2 sheet and supplement, with --arm lora (lora_leniency.json)",
+    )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
     problems = input_problems(args)
@@ -2386,6 +2423,7 @@ def main(argv: list[str] | None = None) -> None:
         {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.refit)},
         args.bakeoff,
         args.instrument_audit,
+        args.phase2_leniency,
     )
     print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
 

@@ -1496,3 +1496,19 @@ Each entry records the problem, the fix, its status and the test that verified i
   - the second judge's range is tagged.
 
   CPU suite: 917 passed (rc 0).
+
+### 201. Phase 2 pass rates: whole-sheet figures, generated
+
+- **Problem.** The Judges paragraph said "All judges were more lenient than the raters on the Phase 2 sheet (success 82–93% against 67–84%)". Those ranges span the two half-sheets: half A had judges at 90.7–92.8% and raters at 80.4/83.5%, half B judges at 82.5–88.3% and raters at 67.0/73.8%. A reader takes them as the spread across judges and across raters on the sheet, and no rater passed 67% or 84% of it. On the whole sheet with its LoRA supplement, the judges pass 87.8–91.3% and the raters 73.5% and 77.0%. That is the 230-reply set the next sentence's leniency check uses (33 LoRA replies against 197). Every figure in the two sentences was typed by hand (log of 5 December, 18:30, and 4 December, 02:14).
+- **Fix.**
+  - `make_v4_tables.py --phase2-leniency FILE` reads `score_phase2.py`'s report on the whole sheet and supplement (`phase2_supplement/private/lora_leniency.json`). It writes `\vfourPhaseTwo…`:
+    - the replies;
+    - the judges' and the raters' success ranges over the whole sheet;
+    - the LoRA and other replies;
+    - the range of each judge's excess leniency on LoRA;
+    - the mean half-width of those intervals.
+
+    Leniency checks on different replies are refused.
+  - The paragraph now reports the whole-sheet rates.
+- **Status.** Done; the paper switches once lab1 regenerates.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_phase2_macros_give_whole_sheet_rates_not_half_sheet_extremes` uses lab1's values. It expects 88–91% against 74–77%, −0.3 to +2.7 and ±12, refuses mismatched reply counts, and runs the CLI. CPU suite: 918 passed (rc 0).
