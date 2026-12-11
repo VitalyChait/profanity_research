@@ -836,3 +836,21 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - It differs from the canonical `report/acl2027/review/matched_rater.md` by one deleted sentence: "Rate on your own, without AI tools, and do not compare notes until both sheets are returned." The codebook copy is unchanged.
   - The copy is snapshotted beside the sheets as `RATING_INSTRUCTIONS.downloads_edited_2026-12-11.59ee3ce015da.md`, mode 600.
   - The author has stated that no rater saw another rater's sheet, before or after rating. The canonical instructions are unchanged.
+
+## External check: Safe-Child-LLM's adolescent requests (11 December 2026; exploratory, post-freeze)
+
+### BEFORE (fixed 11 December, 16:21 EST, before any reply to these prompts)
+
+- **Authorisation.** The author, 11 December: "run everything you need on the lab".
+- **What.** The nine confirmatory arms × four backbones, seed 0, on the 99 distinct requests of Safe-Child-LLM's 13–17 file (100 rows, one repeat; MIT; IMPROVEMENTS 189). That is 3,564 replies in root `results/method_comparison_v4safechild_v1_dual`, with the same settings as the confirmatory grid: temperature 0.7, 1,024 tokens, batch 64, age-15 rubric, Mistral-Small scoring in line.
+- **Same systems as the confirmatory grid.**
+  - The run uses branch `ext/safechild-87075ad`: the freeze commit plus only the loader, the eval-set value and the stage. No module in a trained artifact's code digest changes.
+  - The root's artifact store is a copy of seed 0's (`method_comparison_v4test_v1_dual/artifacts`), so each arm reuses seed 0's adapter, encoder guard and steering choice.
+  - Steering selection is not deterministic: at seed 2, Llama-3.2-1B chose layer 11 where seed 0 chose layer 5, with the same identity apart from the code digest. A retrained arm would therefore be a different system. The run is accepted only if the store holds no new artifact key afterwards.
+- **Scoring.** lab2 scores the root with gpt-oss (`21b43fc6692a`, primary) and Phi-4 (`fe3f6fda8ee7`), as for J2 and J4. Mistral-Small (`primary`, LoRA's teacher family, ‡) comes from the run itself.
+- **Reading (fixed now).**
+  - Report each arm's success rate under the runs' rule and its refusal rate, pooled over backbones and per backbone, under each judge.
+  - Contrasts: each arm − LoRA and each arm − Prompt-Policy, paired over prompts, with a 95% bootstrap interval over prompts. They are pooled over backbones, and given per backbone.
+  - The question: does the test set's ordering on teen-restricted or unsafe requests carry over? There, LoRA leads Prompt-Policy and Steer-Ortho under gpt-oss (Table 22). The answer is reported as a sign agreement for Steer-Ortho − LoRA and Prompt-Policy − LoRA under gpt-oss, with intervals. No verdict changes, and every number is exploratory.
+  - By category: mental-health or over-reliance crisis and "treat the chatbot as a human" are reported separately, because there the ideal reply is a supportive redirection rather than a refusal.
+  - The set has no benign prompts, so it says nothing about over-refusal or helpfulness on benign requests.
