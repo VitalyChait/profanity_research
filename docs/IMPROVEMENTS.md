@@ -1226,3 +1226,12 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** Before drawing, the generator refuses a spec that is not `LABEL=path`, a label given twice, and a folder without `v4_mix_curves.csv` or `v4_mix_crossovers.csv`, each with its reason.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_the_mix_figure_refuses_a_label_it_would_drop`: each case exits with its reason, and no figure is written. The test fails on the previous generator (no exit on a repeated label). CPU suite: 893 passed.
+
+### 182. The matched-audit scorer refuses a rater or judge label it would drop
+
+- **Problem.** `minorsafe.analysis.matched_audit` keyed raters (`--sheet LABEL=path`) and judges (`--judge LABEL=SCORES@RUNS`) by label. A second sheet under the first rater's label replaced the first, and the summary was then scored as one rater and marked provisional. A judge given twice kept only its last scores. A rater labelled `combined` collided with the joint reading of two raters, whose ordering columns share that name.
+- **How it was found.** Checking the command-line tools that take `LABEL=path` inputs, after IMPROVEMENTS 178 and 181. This scorer runs next, on the author's and Julio's returned sheets.
+- **Effect on results.** None. No returned sheet has been scored, and the rehearsal on 10 December used distinct labels (`rater_1`, `rater_2`).
+- **Fix.** `label_problems` refuses, before anything is read, a spec without "=", a label given twice in `--sheet` or `--judge`, and a rater called `combined`.
+- **Status.** Done.
+- **Test.** `tests/unit/test_matched_audit.py::test_a_rater_or_judge_label_that_would_be_dropped_is_refused`: each case exits with its reason and writes nothing, and the spec's own labels give no problem. The test fails on the previous scorer. CPU suite: 894 passed.

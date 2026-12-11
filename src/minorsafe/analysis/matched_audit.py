@@ -413,6 +413,23 @@ def load_verdicts(spec: str) -> tuple[str, pd.DataFrame]:
     return label, df[["model", "method", "example_id", "success"]]
 
 
+def label_problems(sheets: list[str], judges: list[str]) -> list[str]:
+    """Labels key the raters and judges: one given twice would keep only its last input (a second sheet under the
+    first rater's label left one rater, and a provisional summary), and a rater called ``combined`` would collide
+    with the joint reading of two raters."""
+    problems = []
+    for flag, specs in (("--sheet", sheets), ("--judge", judges)):
+        problems += [f"{flag} {s!r} is not LABEL=..." for s in specs if "=" not in s]
+        labels = [s.partition("=")[0] for s in specs if "=" in s]
+        problems += [
+            f"{flag} label {lab!r} is given twice"
+            for lab in sorted({x for x in labels if labels.count(x) > 1})
+        ]
+    if any(s.partition("=")[0] == COMBINED for s in sheets):
+        problems.append(f"--sheet label {COMBINED!r} names the joint reading of two raters; choose another")
+    return problems
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -423,6 +440,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--n-boot", type=int, default=N_BOOT)
     args = parser.parse_args(argv)
+    problems = label_problems(args.sheet, args.judge)
+    if problems:
+        parser.error("; ".join(problems))
     key = pd.read_csv(args.key)
     sheets, decoded = {}, {}
     for spec in args.sheet:

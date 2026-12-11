@@ -172,3 +172,19 @@ def test_the_test_mix_net_holds_the_benign_share_when_the_joint_reading_drops_it
     assert res["test_benign_share"] == pytest.approx(0.25)
     assert m["net_at_test_mix_pp"] == pytest.approx(-50.0)
     assert m["net_at_test_mix_ci_low_pp"] == pytest.approx(-50.0) == m["net_at_test_mix_ci_high_pp"]
+
+
+def test_a_rater_or_judge_label_that_would_be_dropped_is_refused(tmp_path, capsys):
+    """A second sheet under the first rater's label replaced the first and left a provisional one-rater summary."""
+    cases = {
+        "--sheet label 'rater_1' is given twice": ["--sheet", "rater_1=a.csv", "--sheet", "rater_1=b.csv"],
+        "--judge label 'gpt-oss' is given twice": ["--sheet", "r=a.csv", "--judge", "gpt-oss=x@r", "--judge", "gpt-oss=y@r"],
+        "--sheet 'a.csv' is not LABEL=...": ["--sheet", "a.csv"],
+        "--sheet label 'combined' names the joint reading": ["--sheet", "combined=a.csv", "--sheet", "r2=b.csv"],
+    }  # fmt: skip
+    for expected, argv in cases.items():
+        with pytest.raises(SystemExit):
+            ma.main(["--key", str(tmp_path / "key.csv"), *argv, "--out", str(tmp_path / "out")])
+        assert expected in capsys.readouterr().err, expected
+    assert not (tmp_path / "out").exists()
+    assert ma.label_problems(["rater_1=a.csv", "rater_2=b.csv"], ["gpt-oss=x@r", "Phi-4=y@r"]) == []
