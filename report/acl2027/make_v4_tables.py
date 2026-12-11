@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -1535,7 +1536,8 @@ def _refit_verdicts(d: Path) -> dict[str, tuple[str, str]]:
     out = {}
     for line in text.split("## H1-H5 verdicts", 1)[1].splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) == 3 and cells[0].startswith("H"):
+        # Hypothesis rows only: the header row ("Hypothesis | Runs' rule | ...") also starts with an H.
+        if len(cells) == 3 and re.fullmatch(r"H\d\w*", cells[0]):
             out[cells[0]] = (cells[1], cells[2])
     if not out:
         raise ValueError(f"{d}: rethreshold.md's verdict table is empty")
@@ -1558,12 +1560,17 @@ def refit_numbers(refits: dict[str, Path]) -> str:
         h1 = h1[h1["model"].isin(MODELS)]
         macro("HOne", _signed_range(list(h1["diff_pp"])))
         macro("HOneMargin", int(h1["margin_met"].astype(bool).sum()))
+        macro("HOneAbove", int((h1["ci_low_pp"] > 0).sum()) if "ci_low_pp" in h1.columns else "--")
         macro("Backbones", len(h1))
         macro("Rows", f"{int(rec['rows']):,}")
         macro("Mismatch", int(rec["default_mismatch"]))
         verdicts = _refit_verdicts(d)
         macro("Verdicts", len(verdicts))
         macro("VerdictsSame", sum(a == b for a, b in verdicts.values()))
+        changed = [
+            f"{h} ({VERDICTS.get(a, a)} to {VERDICTS.get(b, b)})" for h, (a, b) in verdicts.items() if a != b
+        ]
+        macro("VerdictsChanged", _and_list(changed))
     return "\n".join(lines) + "\n"
 
 

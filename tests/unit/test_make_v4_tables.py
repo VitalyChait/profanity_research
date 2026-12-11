@@ -1113,9 +1113,10 @@ def _high_effort_dirs(tmp_path):
     ):
         d = tmp_path / label
         d.mkdir()
-        pd.DataFrame({"model": list(tables.MODELS), "diff_pp": diffs, "margin_met": margin}).to_csv(
-            d / "H1_refit.csv", index=False
-        )
+        lows = [x - 5.0 for x in diffs]
+        pd.DataFrame(
+            {"model": list(tables.MODELS), "diff_pp": diffs, "ci_low_pp": lows, "margin_met": margin}
+        ).to_csv(d / "H1_refit.csv", index=False)
         rec = {"scores": "f800561402bf", "rows": 17100, "default_mismatch": 0}
         same = {
             "H1": ("NOT_SUPPORTED", "NOT_SUPPORTED"),
@@ -1161,9 +1162,19 @@ def test_high_effort_and_refit_macros_replace_the_hand_copied_numbers(tmp_path):
         r"\newcommand{\vfourRefitHighFitRows}{17,100}" in ref
         and r"\newcommand{\vfourRefitHighFitMismatch}{0}" in ref
     )
-    assert r"\newcommand{\vfourRefitHighFitVerdictsSame}{3}" in ref
+    assert (
+        r"\newcommand{\vfourRefitHighFitVerdictsSame}{3}" in ref
+        and r"\newcommand{\vfourRefitHighFitVerdicts}{3}" in ref
+    )
+    assert r"\newcommand{\vfourRefitHighFitVerdictsChanged}{none}" in ref
+    assert r"\newcommand{\vfourRefitHighFitHOneAbove}{1}" in ref  # only 6.5 - 5 > 0
     # The older output records its verdicts in the Markdown table only; one of them changes there.
-    assert r"\newcommand{\vfourRefitLowFitVerdictsSame}{2}" in ref
+    # The Markdown header row ("| Hypothesis | Runs' rule | Refit rule |") is not a verdict.
+    assert (
+        r"\newcommand{\vfourRefitLowFitVerdictsSame}{2}" in ref
+        and r"\newcommand{\vfourRefitLowFitVerdicts}{3}" in ref
+    )
+    assert r"\newcommand{\vfourRefitLowFitVerdictsChanged}{H5 (partial to supported)}" in ref
     names = re.findall(r"\\newcommand\{\\(\w+)\}", hi + ref)
     assert len(names) == len(set(names))
     (refits["LowFit"] / "rethreshold.md").write_text("# no table\n")

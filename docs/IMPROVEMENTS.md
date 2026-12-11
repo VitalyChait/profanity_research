@@ -1413,3 +1413,13 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `tests/unit/test_make_v4_tables.py` has an autouse fixture that points it at each test's temporary folder, so no test can write into the paper folder, whatever it passes.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_a_cli_call_without_out_writes_under_the_test_folder` runs the CLI without `--out`. It checks that the output lands in the test's folder and that the paper's `numbers_v4.tex` is byte-identical afterwards. The generated folder's checksum is the same before and after the full suite. CPU suite: 911 passed (rc 0).
+
+### 196. The refit verdict reader counted the table header as a hypothesis
+
+- **Problem.** The Markdown fallback of IMPROVEMENTS 194 accepted any three-cell row whose first cell starts with "H". The header row (`| Hypothesis | Runs' rule | Refit rule |`) qualifies, so lab1's high-effort refits read as "5 of 6 verdicts unchanged" when all 5 are unchanged.
+- **How it was found.** The first lab1 regeneration with `--refit` printed `\vfourRefitHighFitVerdicts{6}` and `…VerdictsSame{5}`. The tables themselves hold five rows, all unchanged. Nothing had reached the paper.
+- **Fix.**
+  - Only rows whose first cell is `H<digit>…` are read.
+  - Two new macros, `…VerdictsChanged` (e.g. "H3 (partial to not supported) and H5 (not supported to partial)", or "none") and `…HOneAbove` (backbones whose refit H1 interval lies above zero). With them the paper can state which verdicts a refit changes, not only how many.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_high_effort_and_refit_macros_replace_the_hand_copied_numbers` now requires 3 verdicts from a three-row Markdown table, which fails with the header counted (4). It also checks `…VerdictsChanged` for a changed and an unchanged set, and `…HOneAbove`. CPU suite: 911 passed (rc 0).
