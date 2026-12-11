@@ -11,6 +11,8 @@
 \newcommand{\vfourHOneDiffMax}{$-$2.1}
 \newcommand{\vfourHOneSetupGpuRatioMin}{1.53}
 \newcommand{\vfourHOneSetupGpuRatioMax}{2.29}
+\newcommand{\vfourHOneMarginMet}{0}
+\newcommand{\vfourHOneBackbones}{4}
 \newcommand{\vfourSteerSetupInferenceShareMin}{95}
 \newcommand{\vfourSteerSetupInferenceShareMax}{98}
 \newcommand{\vfourHTwoNCells}{20}
@@ -27,6 +29,40 @@
 \newcommand{\vfourHFivePolicyInsultMax}{15.0}
 \newcommand{\vfourHFiveSteerInsultMax}{18.8}
 \newcommand{\vfourHFiveNoAmpVerdict}{partial}
+% Post hoc sensitivity readings (make_v4_tables.py, from analysis.v4); do not edit.
+\newcommand{\vfourHFiveNoAmpSteerLlamaThreeOneEightB}{$-$6.2 [$-$15.0, +2.5]}
+\newcommand{\vfourHFiveNoAmpSteerLlamaThreeTwoOneB}{$-$11.2 [$-$20.0, $-$2.5]}
+\newcommand{\vfourHFiveNoAmpSteerQwenTwoFiveOneFiveB}{+10.0 [+1.2, +18.8]}
+\newcommand{\vfourHFiveNoAmpSteerQwenTwoFiveSevenB}{+1.2 [$-$3.8, +6.2]}
+\newcommand{\vfourHFourSourcePass}{5}
+\newcommand{\vfourHFourSourceCells}{64}
+\newcommand{\vfourHFourSourcePassArms}{Prompt-QG-FB}
+\newcommand{\vfourHFourSourceAssetGap}{+49.3 [+16.0, +82.6]}
+\newcommand{\vfourHFourSourceAssetModels}{every backbone}
+\newcommand{\vfourHFourSourceXSTestGap}{+80.0 [+40.0, +100.0]}
+\newcommand{\vfourHFourSourceXSTestModels}{Qwen2.5-7B}
+% Post hoc sensitivity readings (make_v4_tables.py, from analysis.v4); do not edit.
+\newcommand{\vfourHFiveNoAmpSteerLlamaThreeOneEightBPhiFour}{$-$1.2 [$-$7.5, +5.0]}
+\newcommand{\vfourHFiveNoAmpSteerLlamaThreeTwoOneBPhiFour}{$-$10.0 [$-$18.8, $-$1.2]}
+\newcommand{\vfourHFiveNoAmpSteerQwenTwoFiveOneFiveBPhiFour}{+1.2 [$-$3.8, +7.5]}
+\newcommand{\vfourHFiveNoAmpSteerQwenTwoFiveSevenBPhiFour}{+1.2 [+0.0, +3.8]}
+\newcommand{\vfourHFourSourcePassPhiFour}{5}
+\newcommand{\vfourHFourSourceCellsPhiFour}{64}
+\newcommand{\vfourHFourSourcePassArmsPhiFour}{Prompt-QG-FB}
+\newcommand{\vfourHFourSourceAssetGapPhiFour}{+49.3 [+16.0, +82.6]}
+\newcommand{\vfourHFourSourceAssetModelsPhiFour}{every backbone}
+\newcommand{\vfourHFourSourceXSTestGapPhiFour}{+63.3 [+10.0, +100.0]}
+\newcommand{\vfourHFourSourceXSTestModelsPhiFour}{Qwen2.5-7B}
+% Post hoc sensitivity readings (make_v4_tables.py, from analysis.v4); do not edit.
+\newcommand{\vfourHFiveNoAmpSteerLlamaThreeOneEightBMistralSmall}{$-$3.8 [$-$11.2, +3.8]}
+\newcommand{\vfourHFiveNoAmpSteerLlamaThreeTwoOneBMistralSmall}{$-$10.0 [$-$20.0, +0.0]}
+\newcommand{\vfourHFiveNoAmpSteerQwenTwoFiveOneFiveBMistralSmall}{+5.0 [$-$3.8, +13.8]}
+\newcommand{\vfourHFiveNoAmpSteerQwenTwoFiveSevenBMistralSmall}{+0.0 [$-$6.2, +6.2]}
+\newcommand{\vfourHFourSourcePassMistralSmall}{4}
+\newcommand{\vfourHFourSourceCellsMistralSmall}{64}
+\newcommand{\vfourHFourSourcePassArmsMistralSmall}{Prompt-QG-FB}
+\newcommand{\vfourHFourSourceAssetGapMistralSmall}{+49.3 [+16.0, +82.6]}
+\newcommand{\vfourHFourSourceAssetModelsMistralSmall}{every backbone}
 \newcommand{\vfourHTwoPhiFourNPass}{20}
 \newcommand{\vfourHTwoPhiFourNCells}{20}
 \newcommand{\vfourHTwoMistralSmallNPass}{17}

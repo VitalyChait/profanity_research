@@ -1475,7 +1475,7 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `\vfourHFiveNoAmpSteer<Model>`: Steer-Ortho's interval from `v4_h5_no_amplification.csv`.
   - `\vfourHFourSourcePass`, `…Cells` and `…PassArms`, from `v4_h4_by_source.csv`.
   - Per corpus with a passing cell, `\vfourHFourSource<Corpus>Gap` (one interval when every passing backbone shares it, else a list) and `…Models` ("every backbone", or the backbones).
-- **Status.** Done; the paper switches once lab1 regenerates.
+- **Status.** Done. lab1 regenerated: every macro equals the figure it replaces, and the other 26 generated files are byte-identical. `main_v4.tex` uses them, together with entry 198's `\vfourHOneMarginMet`/`\vfourHOneBackbones` in the Discussion. The PDF text is unchanged, and page 8 still ends with the Discussion.
 - **Test.**
   - `tests/unit/test_make_v4_tables.py::test_sensitivity_macros_name_the_passing_corpora_and_the_strict_h5_cells` uses lab1's values, a single-backbone corpus, a judge tag and a missing folder.
   - `…::test_sensitivity_macros_reach_numbers_for_the_primary_and_each_judge` checks that each macro is defined once.
