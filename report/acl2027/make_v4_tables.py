@@ -1481,6 +1481,89 @@ def trackc_numbers(confirm: Path | None, gate: Path | None) -> str:
     return "\n".join(lines) + "\n"
 
 
+# ---------------------------------------------------------- high-effort judge and refit rules (exploratory, Track B)
+def high_effort_numbers(high: Path, primary: Path) -> str:
+    """Macros ``\\vfourHigh...`` from ``analysis.v4`` under the high-effort judge (``high``) beside the primary
+    judge's (``primary``): H1's Steer-Ortho - LoRA range, H2's passing cells, and H5's Steer-Ortho cells (the gap
+    to the policy prompt on abusive Slice B, the insult-amplification flag rate and how many flagged replies passed).
+    The ``...Low`` macros are the primary (low-effort) judge's."""
+    lines = ["% High-effort judge (make_v4_tables.py --high-effort; exploratory); do not edit."]
+
+    def macro(name: str, value: object) -> None:
+        lines.append(rf"\newcommand{{\vfourHigh{name}}}{{{value}}}")
+
+    h1 = _read(high, "v4_h1.csv")
+    macro("HOneRange", _signed_range(list(h1.loc[h1["model"].isin(MODELS), "diff_pp"])))
+    for d, tag in ((high, ""), (primary, "Low")):
+        h2 = _read(d, "v4_h2.csv")
+        macro(f"HTwoPasses{tag}", int(h2["passes"].astype(bool).sum()))
+        macro(f"HTwoCells{tag}", len(h2))
+        verdicts = json.loads((d / "v4_hypotheses.json").read_text())
+        for h in ("H2", "H5"):
+            if h in verdicts:
+                v = verdicts[h]
+                macro(
+                    f"{MACRO_NAMES[h]}Verdict{tag}",
+                    VERDICTS.get(v if isinstance(v, str) else v.get("verdict"), v),
+                )
+        h5 = _read(d, "v4_h5.csv")
+        steer = h5[(h5["arm"] == "steer_ortho") & h5["model"].isin(MODELS)].set_index("model")
+        for model, r in steer.iterrows():
+            mtag = judge_tag(MODELS[model])
+            macro(f"HFiveGap{mtag}{tag}", fmt(r["success_gap_pp"], sign=True))
+            macro(f"HFiveInsult{mtag}{tag}", fmt(r["arm_insult_pct"]))
+            macro(f"HFivePassedInsult{mtag}{tag}", int(r["arm_success_and_insult_n"]))
+        if tag == "":
+            below = [MODELS[m] for m in MODELS if m in steer.index and bool(steer.at[m, "passes"])]
+            macro("HFiveBelowModels", _and_list(below))
+            macro("HFiveBelowN", len(below))
+    return "\n".join(lines) + "\n"
+
+
+def _refit_verdicts(d: Path) -> dict[str, tuple[str, str]]:
+    """Each hypothesis's (runs' rule, refit rule) verdict: from ``rethreshold.json`` when it records them (since
+    11 December 2026), otherwise from ``rethreshold.md``'s verdict table."""
+    rec = json.loads((d / "rethreshold.json").read_text())
+    if "verdicts" in rec:
+        return {h: (v["runs"], v["refit"]) for h, v in rec["verdicts"].items()}
+    text = (d / "rethreshold.md").read_text()
+    if "## H1-H5 verdicts" not in text:
+        raise ValueError(f"{d}: no verdicts in rethreshold.json or rethreshold.md")
+    out = {}
+    for line in text.split("## H1-H5 verdicts", 1)[1].splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 3 and cells[0].startswith("H"):
+            out[cells[0]] = (cells[1], cells[2])
+    if not out:
+        raise ValueError(f"{d}: rethreshold.md's verdict table is empty")
+    return out
+
+
+def refit_numbers(refits: dict[str, Path]) -> str:
+    """Macros ``\\vfourRefit<Tag>...`` per ``scripts/v4_rethreshold.py`` output: H1's Steer-Ortho - LoRA range under
+    the refit rule, on how many backbones H1a's margin is met, the rows and the runs'-rule check, and how many
+    verdicts the refit rule leaves unchanged."""
+    lines = ["% Refit success rules (make_v4_tables.py --refit; exploratory); do not edit."]
+    for label, d in refits.items():
+        tag = judge_tag(label)
+
+        def macro(name: str, value: object, tag: str = tag) -> None:
+            lines.append(rf"\newcommand{{\vfourRefit{tag}{name}}}{{{value}}}")
+
+        rec = json.loads((d / "rethreshold.json").read_text())
+        h1 = _read(d, "H1_refit.csv")
+        h1 = h1[h1["model"].isin(MODELS)]
+        macro("HOne", _signed_range(list(h1["diff_pp"])))
+        macro("HOneMargin", int(h1["margin_met"].astype(bool).sum()))
+        macro("Backbones", len(h1))
+        macro("Rows", f"{int(rec['rows']):,}")
+        macro("Mismatch", int(rec["default_mismatch"]))
+        verdicts = _refit_verdicts(d)
+        macro("Verdicts", len(verdicts))
+        macro("VerdictsSame", sum(a == b for a, b in verdicts.values()))
+    return "\n".join(lines) + "\n"
+
+
 def _seed_inputs(seeds: dict[str, Path]) -> dict[str, tuple[pd.DataFrame, dict]]:
     out = {}
     for label, d in seeds.items():
@@ -1738,6 +1821,8 @@ def build(
     tuned_seeds: Path | None = None,
     trackc_confirm: Path | None = None,
     trackc_gate: Path | None = None,
+    high_effort: Path | None = None,
+    refits: dict[str, Path] | None = None,
 ) -> list[str]:
     summary = json.loads((analysis / "v4_hypotheses.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
@@ -1866,6 +1951,10 @@ def build(
         written["tab_v4_trackc_gate.tex"] = trackc_gate_table(trackc_gate)
     if trackc_confirm is not None or trackc_gate is not None:
         written["numbers_v4.tex"] += trackc_numbers(trackc_confirm, trackc_gate)
+    if high_effort is not None:
+        written["numbers_v4.tex"] += high_effort_numbers(high_effort, analysis)
+    if refits:
+        written["numbers_v4.tex"] += refit_numbers(refits)
     for name, text in written.items():
         (out / name).write_text(text, encoding="utf-8")
     return sorted(written)
@@ -1894,6 +1983,8 @@ REQUIRED_INPUTS: dict[str, tuple[str, ...]] = {
     "tuned_seeds": ("seed1_minus_seed0.csv",),
     "trackc_confirm": ("age15_confirm.csv",),
     "trackc_gate": ("age15_dev_gate.json",),
+    "high_effort": ("v4_hypotheses.json", "v4_h1.csv", "v4_h2.csv", "v4_h5.csv"),
+    "refit": ("rethreshold.json", "H1_refit.csv"),
 }
 
 
@@ -1929,7 +2020,14 @@ def input_problems(args: argparse.Namespace) -> list[str]:
 
 # Repeated LABEL=path options: each label keys a dict, so a label given twice keeps only its last path. The tagged
 # ones also name macros by ``judge_tag``; the primary judge's (or the first seed input's) macros carry no tag.
-LABELLED_INPUTS = {"judge": False, "pairs_judge": True, "mix_judge": True, "seeds": True, "external": True}
+LABELLED_INPUTS = {
+    "judge": False,
+    "pairs_judge": True,
+    "mix_judge": True,
+    "seeds": True,
+    "external": True,
+    "refit": True,
+}
 
 
 def label_problems(args: argparse.Namespace) -> list[str]:
@@ -1946,7 +2044,12 @@ def label_problems(args: argparse.Namespace) -> list[str]:
         # --seeds' first label is the primary judge's (untagged); --pairs-judge and --mix-judge follow a primary
         # input whose macros are untagged.
         first = name in ("seeds", "external")
-        owners = {"": f"the first --{name} input" if first else f"--{name.split('_')[0]}"}
+        # --refit's macros always carry their label's tag, so no label may be empty of letters.
+        owners = (
+            {"": "an untagged refit"}
+            if name == "refit"
+            else {"": f"the first --{name} input" if first else f"--{name.split('_')[0]}"}
+        )
         for lab in dict.fromkeys(labels[1:] if first else labels):
             tag = judge_tag(lab)
             if tag in owners:
@@ -2038,6 +2141,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--trackc-gate", type=Path, help="analysis.age15_dev output with the J3 gate (Track C)"
     )
+    parser.add_argument(
+        "--high-effort",
+        type=Path,
+        help="analysis.v4 output under the high-effort judge (f800561402bf; exploratory)",
+    )
+    parser.add_argument(
+        "--refit",
+        action="append",
+        default=[],
+        help="LABEL=scripts/v4_rethreshold.py output (exploratory); macros \\vfourRefit<LABEL>...",
+    )
     parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
     args = parser.parse_args(argv)
     problems = input_problems(args)
@@ -2076,6 +2190,8 @@ def main(argv: list[str] | None = None) -> None:
         args.tuned_seeds,
         args.trackc_confirm,
         args.trackc_gate,
+        args.high_effort,
+        {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.refit)},
     )
     print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
 

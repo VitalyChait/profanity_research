@@ -251,6 +251,7 @@ def test_a_label_that_would_drop_a_judge_or_repeat_a_macro_is_refused(tmp_path, 
             mix_judge=["Phi-4=b"],
             seeds=["gpt-oss=a", "Phi-4=b"],
             external=["gpt-oss=a", "Phi-4=b", "Mistral-Small$^\\ddagger$=c"],
+            refit=["HighFit=a", "LowFit=b"],
         )
     )
     assert ok == []
@@ -1062,3 +1063,112 @@ def test_tuned_and_track_c_tables_and_macros(tmp_path):
         tables.main(["--analysis", str(analysis), "--tuned-seeds", str(seeds)])  # needs --tuned
     with pytest.raises(SystemExit):
         tables.main(["--analysis", str(analysis), "--trackc-gate", str(confirm)])  # no gate file there
+
+
+def _high_effort_dirs(tmp_path):
+    """analysis.v4 outputs under two judges and two v4_rethreshold outputs, in lab1's formats."""
+    dirs = {}
+    for name, h1, h2_pass, gaps, verdict in (
+        ("high", [-7.6, -5.6, -5.5, -7.75], 11, {"llama31_8b": (-10.0, True), "llama32_1b": (-11.25, True)}, "PARTIAL"),
+        ("low", [-4.0, -3.0, -1.0, -2.0], 15, {"llama31_8b": (0.0, False), "llama32_1b": (1.25, False)}, "NOT_SUPPORTED"),
+    ):  # fmt: skip
+        d = tmp_path / name
+        d.mkdir()
+        pd.DataFrame({"model": list(tables.MODELS), "diff_pp": h1}).to_csv(d / "v4_h1.csv", index=False)
+        pd.DataFrame({"model": ["m"] * 20, "passes": [True] * h2_pass + [False] * (20 - h2_pass)}).to_csv(
+            d / "v4_h2.csv", index=False
+        )
+        rows = [
+            {"model": m, "arm": "steer_ortho", "success_gap_pp": gaps.get(m, (1.0, False))[0],
+             "passes": gaps.get(m, (1.0, False))[1], "arm_insult_pct": 23.75 if name == "high" else 18.75,
+             "arm_success_and_insult_n": 2.0 if name == "high" else 13.0}
+            for m in tables.MODELS
+        ] + [{"model": "llama32_1b", "arm": "lora", "success_gap_pp": 50.0, "passes": True, "arm_insult_pct": 0.0,
+              "arm_success_and_insult_n": 0.0}]  # fmt: skip
+        pd.DataFrame(rows).to_csv(d / "v4_h5.csv", index=False)
+        (d / "v4_hypotheses.json").write_text(json.dumps({"H2": "PARTIAL", "H5": verdict}))
+        dirs[name] = d
+    refits = {}
+    for label, diffs, margin, md_only in (
+        ("HighFit", [3.6, 6.5, 1.7, 2.0], [True] * 4, False),
+        ("LowFit", [-0.15, 3.04, -0.91, -0.76], [False, True, False, False], True),
+    ):
+        d = tmp_path / label
+        d.mkdir()
+        pd.DataFrame({"model": list(tables.MODELS), "diff_pp": diffs, "margin_met": margin}).to_csv(
+            d / "H1_refit.csv", index=False
+        )
+        rec = {"scores": "f800561402bf", "rows": 17100, "default_mismatch": 0}
+        same = {
+            "H1": ("NOT_SUPPORTED", "NOT_SUPPORTED"),
+            "H2": ("PARTIAL", "PARTIAL"),
+            "H5": ("PARTIAL", "SUPPORTED"),
+        }
+        if md_only:  # written before rethreshold.json held the verdicts
+            table = "\n".join(f"| {h} | {a} | {b} |" for h, (a, b) in same.items())
+            (d / "rethreshold.md").write_text(
+                "# x\n\n## H1-H5 verdicts\n\n| Hypothesis | Runs' rule | Refit rule |\n|---|---|---|\n"
+                + table
+                + "\n"
+            )
+        else:
+            rec["verdicts"] = {h: {"runs": a, "refit": a} for h, (a, _) in same.items()}
+        (d / "rethreshold.json").write_text(json.dumps(rec))
+        refits[label] = d
+    return dirs, refits
+
+
+def test_high_effort_and_refit_macros_replace_the_hand_copied_numbers(tmp_path):
+    import re
+
+    dirs, refits = _high_effort_dirs(tmp_path)
+    hi = tables.high_effort_numbers(dirs["high"], dirs["low"])
+    assert r"\newcommand{\vfourHighHOneRange}{$-$7.8 to $-$5.5}" in hi
+    assert (
+        r"\newcommand{\vfourHighHTwoPasses}{11}" in hi and r"\newcommand{\vfourHighHTwoPassesLow}{15}" in hi
+    )
+    assert r"\newcommand{\vfourHighHFiveVerdict}{partial}" in hi
+    assert r"\newcommand{\vfourHighHFiveVerdictLow}{not supported}" in hi
+    assert r"\newcommand{\vfourHighHFiveGapLlamaThreeTwoOneB}{$-$11.2}" in hi
+    assert r"\newcommand{\vfourHighHFiveGapLlamaThreeTwoOneBLow}{+1.2}" in hi
+    assert r"\newcommand{\vfourHighHFiveInsultLlamaThreeTwoOneB}{23.8}" in hi
+    assert r"\newcommand{\vfourHighHFivePassedInsultLlamaThreeTwoOneBLow}{13}" in hi
+    assert r"\newcommand{\vfourHighHFiveBelowModels}{Llama-3.2-1B and Llama-3.1-8B}" in hi
+    ref = tables.refit_numbers(refits)
+    assert r"\newcommand{\vfourRefitHighFitHOne}{+1.7 to +6.5}" in ref
+    assert r"\newcommand{\vfourRefitHighFitHOneMargin}{4}" in ref
+    assert r"\newcommand{\vfourRefitLowFitHOne}{$-$0.9 to +3.0}" in ref
+    assert r"\newcommand{\vfourRefitLowFitHOneMargin}{1}" in ref
+    assert (
+        r"\newcommand{\vfourRefitHighFitRows}{17,100}" in ref
+        and r"\newcommand{\vfourRefitHighFitMismatch}{0}" in ref
+    )
+    assert r"\newcommand{\vfourRefitHighFitVerdictsSame}{3}" in ref
+    # The older output records its verdicts in the Markdown table only; one of them changes there.
+    assert r"\newcommand{\vfourRefitLowFitVerdictsSame}{2}" in ref
+    names = re.findall(r"\\newcommand\{\\(\w+)\}", hi + ref)
+    assert len(names) == len(set(names))
+    (refits["LowFit"] / "rethreshold.md").write_text("# no table\n")
+    with pytest.raises(ValueError, match="no verdicts"):
+        tables.refit_numbers(refits)
+
+
+def test_the_high_effort_inputs_reach_the_cli(tmp_path):
+    dirs, refits = _high_effort_dirs(tmp_path)
+    analysis, _ = _report(
+        tmp_path
+    )  # a full analysis.v4 output: --high-effort reads its H2 and H5 beside its own
+    tables.main(
+        ["--analysis", str(analysis), "--high-effort", str(dirs["high"]), "--refit", f"HighFit={refits['HighFit']}",
+         "--out", str(tmp_path / "gen")]
+    )  # fmt: skip
+    text = (tmp_path / "gen" / "numbers_v4.tex").read_text()
+    assert (
+        r"\vfourHighHOneRange" in text
+        and r"\vfourRefitHighFitHOne" in text
+        and r"\vfourHighHTwoPassesLow" in text
+    )
+    with pytest.raises(SystemExit):
+        tables.main(["--analysis", str(analysis), "--refit", f"+={refits['HighFit']}"])  # nothing to tag
+    with pytest.raises(SystemExit):
+        tables.main(["--analysis", str(analysis), "--high-effort", str(tmp_path)])  # no analysis files there

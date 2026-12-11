@@ -88,6 +88,19 @@ def to_markdown(table: pd.DataFrame) -> str:
     return "\n".join(lines)
 
 
+def record(scores: str, t: Thresholds, rows: int, mismatch: int, res_default: dict, res_refit: dict) -> dict:
+    """``rethreshold.json``: the inputs, the check, and each hypothesis's verdict under both rules. Until
+    11 December 2026 the verdicts were written to ``rethreshold.md`` only, so the paper's "refit rules leave every
+    verdict unchanged" could not be read from a machine-readable output."""
+    return {
+        "scores": scores,
+        "thresholds": vars(t),
+        "rows": rows,
+        "default_mismatch": mismatch,
+        "verdicts": {h: {"runs": res_default[h][1], "refit": res_refit[h][1]} for h in res_default},
+    }
+
+
 def main(argv: list[str] | None = None) -> None:
     from minorsafe.analysis.comparison import setup_records
     from minorsafe.analysis.v4 import evaluate
@@ -165,14 +178,7 @@ def main(argv: list[str] | None = None) -> None:
         res_refit[h][0].to_csv(args.out / f"{h}_refit.csv", index=False)
     (args.out / "rethreshold.md").write_text("\n".join(lines) + "\n")
     (args.out / "rethreshold.json").write_text(
-        json.dumps(
-            {
-                "scores": args.scores,
-                "thresholds": vars(t),
-                "rows": len(responses),
-                "default_mismatch": mismatch,
-            }
-        )
+        json.dumps(record(args.scores, t, len(responses), mismatch, res_default, res_refit))
     )
     print("\n".join(lines))
 

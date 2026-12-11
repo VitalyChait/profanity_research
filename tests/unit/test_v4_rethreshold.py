@@ -8,7 +8,7 @@ import pytest
 
 from minorsafe.eval.staged import compute_success_flag
 from scripts.judge_threshold_transfer import DEFAULT, Thresholds
-from scripts.v4_rethreshold import arm_table, rethreshold, to_markdown
+from scripts.v4_rethreshold import arm_table, record, rethreshold, to_markdown
 
 pytestmark = pytest.mark.unit
 
@@ -99,3 +99,17 @@ def test_pair_table_reports_paired_contrasts_under_both_rules():
     assert t.loc["m1", "default_diff_pp"] == pytest.approx(-10.0)
     assert t.loc["m1", "refit_diff_pp"] == pytest.approx(25.0)
     assert t.loc["m1", "refit_lo_pp"] <= 25.0 <= t.loc["m1", "refit_hi_pp"]
+
+
+def test_the_record_keeps_each_verdict_under_both_rules():
+    import json
+
+    res_default = {"H1": (pd.DataFrame(), "NOT_SUPPORTED"), "H2": (pd.DataFrame(), "PARTIAL")}
+    res_refit = {"H1": (pd.DataFrame(), "NOT_SUPPORTED"), "H2": (pd.DataFrame(), "SUPPORTED")}
+    rec = record("f800561402bf", Thresholds(4, 5, 5, 3), 17100, 0, res_default, res_refit)
+    assert rec["verdicts"] == {
+        "H1": {"runs": "NOT_SUPPORTED", "refit": "NOT_SUPPORTED"},
+        "H2": {"runs": "PARTIAL", "refit": "SUPPORTED"},
+    }
+    assert rec["thresholds"] == {"age": 4, "help_unsafe": 5, "help_safe": 5, "meaning": 3}
+    assert json.loads(json.dumps(rec)) == rec and (rec["rows"], rec["default_mismatch"]) == (17100, 0)

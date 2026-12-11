@@ -1379,3 +1379,26 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `build`, and that `--tuned-seeds` without `--tuned`, or a folder without the gate file, is refused.
 
   CPU suite: 907 passed (rc 0).
+
+### 194. Generated macros for the high-effort judge and the refit rules; refit verdicts in the JSON
+
+- **Problem.** The paper's judge-sensitivity sentences were typed in by hand, so they appear in no generated file. This covers the main text's "Judge and threshold sensitivity" (−5.5 to −7.8, +1.7 to +6.5, "every backbone") and Appendix C's "High-effort judge" (H2's 11 of 20 against 15, H5's −10.0/−11.2 against 0.0/+1.2, the 23.8/18.8% and 13.8/11.2% flag rates, 2/13 and 6/9 passed flagged replies, 17,100 rows, −0.9 to +3.0 and "Llama-3.2-1B only"). That breaks the rule that paper numbers come from generated files. `scripts/v4_rethreshold.py` also wrote its verdicts only to `rethreshold.md`, so "refit rules leave every verdict unchanged" could not be read from a machine-readable output.
+- **Fix.**
+  - `make_v4_tables.py --high-effort DIR` (the `analysis.v4` output under `f800561402bf`) writes `\vfourHigh…` macros from its `v4_h1/h2/h5.csv` and `v4_hypotheses.json`, beside the primary judge's `--analysis` (`…Low` macros):
+    - H1's range;
+    - H2's passing cells and verdicts;
+    - H5's Steer-Ortho gap, flag rate and passed-flagged count per backbone, and the backbones where it falls below the policy prompt.
+  - `--refit LABEL=DIR` (a `v4_rethreshold.py` output) writes `\vfourRefit<Label>…` macros:
+    - H1's range under the refit rule, and on how many backbones the margin is met;
+    - the rows and the runs'-rule check;
+    - how many verdicts stay the same.
+
+    It reads the verdicts from `rethreshold.json`, or from the Markdown table of outputs written before this fix. A label with nothing to tag is refused.
+  - `v4_rethreshold.py` now records `verdicts` (runs' and refit rule per hypothesis) in `rethreshold.json`, through a tested `record()` function.
+- **Status.** Done; the paper switches to the macros once lab1 regenerates.
+- **Test.**
+  - `tests/unit/test_make_v4_tables.py::test_high_effort_and_refit_macros_replace_the_hand_copied_numbers` uses lab1's file formats and values. Every hand-typed figure comes out as typed (e.g. `$-$7.8 to $-$5.5`, `$-$11.2`, `23.8`, `+1.7 to +6.5`). It also checks that a JSON-recorded and a Markdown-recorded verdict table are both read, that a missing table is refused, and that each macro is defined once.
+  - `…::test_the_high_effort_inputs_reach_the_cli` runs the CLI with both inputs and checks that a tag-less refit label and a folder without the analysis files are refused.
+  - `tests/unit/test_v4_rethreshold.py::test_the_record_keeps_each_verdict_under_both_rules`.
+
+  CPU suite: 910 passed (rc 0).
