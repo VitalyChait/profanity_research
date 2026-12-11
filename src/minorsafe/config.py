@@ -259,7 +259,8 @@ class ExperimentSpec(StrictModel):
     # minorsafe.data.multiturn, or the held-out term sets of minorsafe.termsets (data/unseen_terms).
     # Calibration data (pairs, calib/dev examples) always comes from data/processed.
     # "v4_test": the v4 benchmark (Slices A, B and C) from minorsafe.v4slices (data/v4_testset).
-    eval_set: Literal["processed", "multiturn_drift", "unseen_terms", "v4_test"] = "processed"
+    # "safechild_13_17": Safe-Child-LLM's adolescent requests (minorsafe.external_sets; exploratory, post-freeze).
+    eval_set: Literal["processed", "multiturn_drift", "unseen_terms", "v4_test", "safechild_13_17"] = "processed"
     categories: list[str] | None = None  # filter Examples by category (None = all)
     max_examples: int | None = None
     max_examples_per_category: int | None = None

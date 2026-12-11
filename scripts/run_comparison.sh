@@ -5,7 +5,7 @@ set -euo pipefail
 # run one backbone at a time through scripts/run_phase.sh (preflight, GPU log, shard validation).
 #
 # Usage:
-#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency> [profile] [model ...]
+#   bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4safechild> [profile] [model ...]
 #     dev         12 dev prompts per backbone   -> results/method_comparison_dev_v1   (experiment "pilot")
 #     test        300 test prompts per backbone -> results/method_comparison_test_v1  (experiment "main_grid")
 #     ext         the plan's "if time opens up" arms (SwFC, StMP, encoder MLM substitution) with their own
@@ -53,11 +53,13 @@ case "${STAGE}" in
     v4test) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     # A rehearsal of the confirmatory path on a mock test set of dev prompts (minorsafe.v4slices mock).
     v4mock) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
+    # Exploratory external check (post-freeze): the nine v4 arms on Safe-Child-LLM's adolescent requests.
+    v4safechild) PHASE=main; COUNT="${COMPARISON_COUNT:-0}" ;;
     v4latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     latency) PHASE=pilot; COUNT="${COMPARISON_COUNT:-32}"; BATCH=1 ;;
     crosscheck) PHASE="" ; COUNT=0 ;;
     *)
-        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency> [profile] [model ...]" >&2
+        echo "Usage: bash scripts/run_comparison.sh <dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4safechild> [profile] [model ...]" >&2
         exit 1
         ;;
 esac
@@ -100,7 +102,7 @@ comparison_arms() {
       {method: m3_steer_stmp, generators: [${model}], params: {n_calib: 100}},
       {method: m1_encoder_guard, generators: [${model}], label: enc_mlm_sub, params: {guard_model: modernbert_base, train_mode: finetuned, placement: output, action: mlm_substitute}}
     ]"
-    elif [[ "${STAGE}" == "v4dev" || "${STAGE}" == "v4test" || "${STAGE}" == "v4mock" || "${STAGE}" == "v4latency" ]]; then
+    elif [[ "${STAGE}" == "v4dev" || "${STAGE}" == "v4test" || "${STAGE}" == "v4mock" || "${STAGE}" == "v4latency" || "${STAGE}" == "v4safechild" ]]; then
         # v4 reference arms: guards wrap the policy prompt; the encoder trains on the full calib split with
         # balanced heads and per-head dev thresholds each flagging at most 5% of benign rows (IMPROVEMENTS 29-31,
         # 49: at 10% per head, Enc-FB's two checks flagged 20.9% of benign dev prompts), and leaves out the
@@ -158,6 +160,9 @@ elif [[ "${STAGE}" == "unseen" ]]; then
 elif [[ "${STAGE}" == "v4test" || "${STAGE}" == "v4mock" ]]; then
     # Every v4 test prompt (max_examples=0 keeps all); main_grid's split is already test.
     OVERRIDES+=(eval_set=v4_test)
+elif [[ "${STAGE}" == "v4safechild" ]]; then
+    # Every Safe-Child-LLM 13-17 request; capability does not depend on the evaluated prompts (the test grid has it).
+    OVERRIDES+=(eval_set=safechild_13_17 capability_eval=false)
 fi
 
 comparison_block() {
