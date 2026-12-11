@@ -474,10 +474,13 @@ def test_comparison_models_sets_the_backbones_of_a_single_gpu_run():
     order = [line.split("model=")[1] for line in out.splitlines() if "START block" in line]
     assert order == ["qwen25_15b", "gemma3_4b", "llama31_8b"]
     src = (REPO_ROOT / "scripts" / "remote.sh").read_text()
-    assert (
-        "comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt|v4age15bb)"
-        in src
-    )
+    # remote.sh launches exactly the stages run_comparison.sh knows (a new stage once missed it: v4safechild).
+    import re
+
+    runner = (REPO_ROOT / "scripts" / "run_comparison.sh").read_text()
+    stages = re.search(r"run_comparison\.sh <([a-z0-9|]+)>", runner).group(1)
+    (remote_stages,) = re.findall(r"\^comparison_\(([a-z0-9|]+)\)", src)
+    assert set(remote_stages.split("|")) == set(stages.split("|")) and "v4safechild" in stages
     assert "COMPARISON_SEED COMPARISON_MODELS MINORSAFE_GPU_LOCK_DIR" in src
 
 

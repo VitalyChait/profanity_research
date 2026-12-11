@@ -1322,3 +1322,12 @@ Each entry records the problem, the fix, its status and the test that verified i
   - an experiment accepts the eval set.
 
   `tests/unit/test_dual_gpu_comparison.py` checks that the stage's arms equal the confirmatory roster, and that its command reads `eval_set=safechild_13_17` with `capability_eval=false`, the age-15 rubric and its own root. CPU suite: 902 passed.
+
+### 190. remote.sh launches every stage run_comparison.sh knows
+
+- **Problem.** `remote.sh run comparison_<stage>` accepts only stages in its own pattern. The test pinned a copy of that pattern rather than comparing it with `run_comparison.sh`, so a new stage (`v4safechild`, IMPROVEMENTS 189) could be added to the launcher but not to `remote.sh`, and a remote launch of it would be refused.
+- **How it was found.** Preparing the Safe-Child-LLM launch, 11 December.
+- **Effect on results.** None; nothing had been launched.
+- **Fix.** `remote.sh` now has `v4safechild` in its pattern, and the test checks that the two stage lists match.
+- **Status.** Done.
+- **Test.** `tests/unit/test_method_comparison.py::test_comparison_models_sets_the_backbones_of_a_single_gpu_run` reads the stage list from `run_comparison.sh`'s usage line and the one in `remote.sh`'s pattern, and requires them to be equal. It fails on the previous `remote.sh`. CPU suite: 902 passed.

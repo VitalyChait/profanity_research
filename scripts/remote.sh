@@ -629,7 +629,7 @@ EOF
         CMP_STAGE=""
         CMP_MODEL=""
         DUAL=0
-        if [[ "${PHASE}" =~ ^comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt|v4age15bb)(_([a-z0-9_]+))?$ ]]; then
+        if [[ "${PHASE}" =~ ^comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt|v4age15bb|v4safechild)(_([a-z0-9_]+))?$ ]]; then
             CMP_STAGE="${BASH_REMATCH[1]}"
             CMP_MODEL="${BASH_REMATCH[3]}"
         fi
