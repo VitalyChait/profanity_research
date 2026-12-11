@@ -1400,3 +1400,29 @@ def test_phase2_macros_give_whole_sheet_rates_not_half_sheet_extremes(tmp_path):
     analysis, _ = _report(tmp_path)
     tables.main(["--analysis", str(analysis), "--phase2-leniency", str(_phase2_leniency_file(tmp_path))])
     assert r"\vfourPhaseTwoLeniencyRange" in (tmp_path / "default_out" / "numbers_v4.tex").read_text()
+
+
+def test_teacher_family_macros_use_each_comparisons_own_estimand(tmp_path):
+    """Leniency reply-weighted, backbone contrasts family-weighted (IMPROVEMENTS 154), with lab1's values."""
+    sml = {"llama32_1b": ((-5.0, -6.67), (1.67, 4.13)), "qwen25_7b": ((-6.67, -7.78), (-1.67, -1.11))}
+    report = {
+        "n_replies": 2160,
+        "lora_reply": 4.58,
+        "lora_family": 5.83,
+        "others_reply_range": [-2.08, 3.33],
+        "steer_minus_lora": {
+            m: {"teacher": {"reply": t[0], "family": t[1]}, "outside": {"reply": o[0], "family": o[1]}}
+            for m, (t, o) in sml.items()
+        },
+    }
+    path = tmp_path / "teacher_family_dev.json"
+    path.write_text(json.dumps(report))
+    text = tables.teacher_family_numbers(path)
+    assert r"\newcommand{\vfourDevReplies}{2,160}" in text
+    assert r"\newcommand{\vfourDevLoraLeniency}{4.6}" in text
+    assert r"\newcommand{\vfourDevOtherLeniency}{$-$2.1 to +3.3}" in text
+    assert r"\newcommand{\vfourDevSteerLoraTeacherLlamaThreeTwoOneB}{$-$6.7}" in text
+    assert r"\newcommand{\vfourDevSteerLoraOutsideLlamaThreeTwoOneB}{+4.1}" in text
+    analysis, _ = _report(tmp_path)
+    tables.main(["--analysis", str(analysis), "--teacher-family", str(path)])
+    assert r"\vfourDevReplies" in (tmp_path / "default_out" / "numbers_v4.tex").read_text()

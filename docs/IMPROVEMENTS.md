@@ -1512,3 +1512,12 @@ Each entry records the problem, the fix, its status and the test that verified i
   - The paragraph now reports the whole-sheet rates.
 - **Status.** Done; the paper switches once lab1 regenerates.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_phase2_macros_give_whole_sheet_rates_not_half_sheet_extremes` uses lab1's values. It expects 88–91% against 74–77%, −0.3 to +2.7 and ±12, refuses mismatched reply counts, and runs the CLI. CPU suite: 918 passed (rc 0).
+
+### 202. The Discussion's judge-family figures come from macros
+
+- **Problem.** Entry 154 found a generated source for the Discussion's second finding, `results/acl2027/teacher_family_dev/teacher_family_dev.json`. The figures it checked were still typed into the main text: 2,160 replies, LoRA +4.6, the other arms −2.1 to +3.3, and Llama-3.2-1B −6.7 against +4.1.
+- **Fix.** `make_v4_tables.py --teacher-family FILE` writes `\vfourDev…` macros, each comparison under its own estimand as entry 154 established:
+  - reply-weighted leniency;
+  - family-weighted backbone contrasts under the teacher's family and the outside judge.
+- **Status.** Done; the paper switches once lab1 regenerates. The rendered text is unchanged.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_teacher_family_macros_use_each_comparisons_own_estimand` uses lab1's values. The family-weighted −6.67/+4.13 are used, not the reply-weighted −5.0/+1.67. The test also runs the CLI. CPU suite: 919 passed (rc 0).

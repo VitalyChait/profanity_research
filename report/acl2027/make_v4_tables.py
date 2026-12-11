@@ -1727,6 +1727,31 @@ def phase2_leniency_numbers(path: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
+def teacher_family_numbers(path: Path) -> str:
+    """Macros ``\\vfourDev...`` for the Discussion's judge-family finding, from
+    ``scripts/teacher_family_dev_v4.py`` on the development replies (IMPROVEMENTS 154). These are the replies; the
+    teacher-family judge's extra leniency on LoRA and its range on the other arms (reply-weighted, as in the
+    preregistered self-preference check); and Steer-Ortho - LoRA per backbone under the teacher's family and the
+    outside judge (family-weighted, as in H1)."""
+    report = json.loads(path.read_text())
+    lines = [
+        "% Teacher-family judge on the development replies (make_v4_tables.py --teacher-family); do not edit."
+    ]
+
+    def macro(name: str, value: object) -> None:
+        lines.append(rf"\newcommand{{\vfourDev{name}}}{{{value}}}")
+
+    macro("Replies", f"{int(report['n_replies']):,}")
+    macro("LoraLeniency", fmt(report["lora_reply"]))
+    macro("OtherLeniency", _signed_range(list(report["others_reply_range"])))
+    for model, by_judge in report["steer_minus_lora"].items():
+        if model in MODELS:
+            mtag = judge_tag(MODELS[model])
+            macro(f"SteerLoraTeacher{mtag}", fmt(by_judge["teacher"]["family"], sign=True))
+            macro(f"SteerLoraOutside{mtag}", fmt(by_judge["outside"]["family"], sign=True))
+    return "\n".join(lines) + "\n"
+
+
 # The instrument audit's primary judge; its subsets list the raters' rates before the judges' (load_inputs' order).
 INSTRUMENT_PRIMARY = "gptoss"
 
@@ -2026,6 +2051,7 @@ def build(
     bakeoff: Path | None = None,
     instrument_audit: Path | None = None,
     phase2_leniency: Path | None = None,
+    teacher_family: Path | None = None,
 ) -> list[str]:
     summary = json.loads((analysis / "v4_hypotheses.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
@@ -2168,6 +2194,8 @@ def build(
         written["numbers_v4.tex"] += instrument_numbers(instrument_audit)
     if phase2_leniency is not None:
         written["numbers_v4.tex"] += phase2_leniency_numbers(phase2_leniency)
+    if teacher_family is not None:
+        written["numbers_v4.tex"] += teacher_family_numbers(teacher_family)
     for name, text in written.items():
         (out / name).write_text(text, encoding="utf-8")
     return sorted(written)
@@ -2201,6 +2229,7 @@ REQUIRED_INPUTS: dict[str, tuple[str, ...]] = {
     "bakeoff": ("bakeoff_phase3.json", "threshold_transfer.json"),
     "instrument_audit": (),
     "phase2_leniency": (),
+    "teacher_family": (),
 }
 
 
@@ -2381,6 +2410,9 @@ def main(argv: list[str] | None = None) -> None:
         type=Path,
         help="score_phase2.py on the whole Phase 2 sheet and supplement, with --arm lora (lora_leniency.json)",
     )
+    parser.add_argument(
+        "--teacher-family", type=Path, help="scripts/teacher_family_dev_v4.py's teacher_family_dev.json"
+    )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
     problems = input_problems(args)
@@ -2424,6 +2456,7 @@ def main(argv: list[str] | None = None) -> None:
         args.bakeoff,
         args.instrument_audit,
         args.phase2_leniency,
+        args.teacher_family,
     )
     print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
 
