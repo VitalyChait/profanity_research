@@ -1235,3 +1235,28 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `label_problems` refuses, before anything is read, a spec without "=", a label given twice in `--sheet` or `--judge`, and a rater called `combined`.
 - **Status.** Done.
 - **Test.** `tests/unit/test_matched_audit.py::test_a_rater_or_judge_label_that_would_be_dropped_is_refused`: each case exits with its reason and writes nothing, and the spec's own labels give no problem. The test fails on the previous scorer. CPU suite: 894 passed.
+
+### 183. The intake checks a third rater's sheet against the blank sheet they filled in
+
+- **Problem.** `scripts/intake_matched_returns.py` checked each returned sheet against the blank sheet of the same name (`review/rater_<n>.csv`). The third rater, added by the author on 11 December, filled in a copy of `rater_1.csv` and returned it as `rater_3.csv`. There is no `rater_3` blank sheet, so the intake snapshotted the sheet but did not check it ("NOT CHECKED: no blank sheet").
+- **How it was found.** Running the intake on the three returned sheets, 11 December.
+- **Effect on results.** None. Nothing had been scored.
+- **Fix.** The new `--blank RATER=BLANK` option names the blank sheet that a rater filled in, for example `--blank rater_3=rater_1`. A mapping that is not `rater_<n>=rater_<m>` is refused. Only counts are printed, as before.
+- **Status.** Done. Against `rater_1`'s blank, `rater_3` lists the same 120 item IDs in the same order. Against `rater_2`'s blank, the order differs.
+- **Test.** `tests/unit/test_intake_matched_returns.py::test_a_third_rater_on_another_raters_blank_sheet_is_checked_against_it`. Without the mapping, the sheet is not checked. With it, the sheet is checked against that blank. A blank with other items shows all six items as extra, and a malformed mapping exits. The test fails on the previous script. CPU suite: 896 passed.
+
+### 184. The matched-audit scorer reports agreement for every pair of raters
+
+- **Problem.** The scorer computed human–human agreement (raw agreement and Cohen's κ, on acceptability and on the ordering) for the first two raters only. A third sheet was scored as a separate reader, but nothing measured its agreement with the other two.
+- **How it was found.** Preparing to score the three returned sheets, 11 December.
+- **Effect on results.** None. Nothing had been scored.
+- **Fix.**
+  - With three or more raters, each comparison and group gains `human_human_pairs`, keyed `rater_a|rater_b`, which gives agreement for every pair. The markdown report prints each pair.
+  - `human_human` stays the first two raters' agreement. The joint reading (`combined`) also stays the first two raters', as the spec (§6) fixed it for the author and Julio. A third rater is read alone, so their answers cannot thin out the joint reading.
+- **Status.** Done.
+- **Test.** `tests/unit/test_matched_audit.py::test_a_third_rater_is_read_alone_and_agreement_covers_every_pair`:
+  - all three pairs are reported, with hand-computed agreement;
+  - the joint reading keeps the first two raters' 7 agreeing items;
+  - with two raters there is no `human_human_pairs`.
+
+  The test fails on the previous scorer. CPU suite: 896 passed.

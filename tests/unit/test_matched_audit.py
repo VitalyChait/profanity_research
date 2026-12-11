@@ -188,3 +188,24 @@ def test_a_rater_or_judge_label_that_would_be_dropped_is_refused(tmp_path, capsy
         assert expected in capsys.readouterr().err, expected
     assert not (tmp_path / "out").exists()
     assert ma.label_problems(["rater_1=a.csv", "rater_2=b.csv"], ["gpt-oss=x@r", "Phi-4=y@r"]) == []
+
+
+def test_a_third_rater_is_read_alone_and_agreement_covers_every_pair():
+    key = _key()
+    s1, s2 = _sheet(ACC, PREF), _sheet(ACC[:7] + ["A"], PREF)  # r2 differs from r1 on M7 only
+    s3 = _sheet(["A"] * 8, [""] * 8)  # r3 finds only reply A acceptable everywhere
+    summary, items = ma.summarize(key, {"r1": s1, "r2": s2, "r3": s3}, n_boot=50)
+    allg = summary["comparisons"]["steer_ortho_vs_lora"]["by_group"]["all"]
+    # The joint reading stays the first two raters' (the spec's), so the third rater cannot thin it out.
+    assert allg["net_pp"]["combined"]["n"] == 7 and allg["net_pp"]["r3"]["n"] == 8
+    assert allg["human_human"] == allg["human_human_pairs"]["r1|r2"]
+    pairs = allg["human_human_pairs"]
+    assert sorted(pairs) == ["r1|r2", "r1|r3", "r2|r3"]
+    # r1 answers A on M0 only; r2 on M0 and M7.
+    assert pairs["r1|r3"]["acceptable_agreement_pct"] == pytest.approx(100 / 8)
+    assert pairs["r2|r3"]["acceptable_agreement_pct"] == pytest.approx(200 / 8)
+    # With two raters there are no pairs beyond the one already reported.
+    two, _ = ma.summarize(key, {"r1": s1, "r2": s2}, n_boot=50)
+    assert "human_human_pairs" not in two["comparisons"]["steer_ortho_vs_lora"]["by_group"]["all"]
+    md = ma.markdown(summary)
+    assert "Human-human (r1 vs r3)" in md and "Human-human (r2 vs r3)" in md

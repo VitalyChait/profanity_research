@@ -10,8 +10,9 @@ the key records (``arm_A``, ``arm_B``). For each comparison, overall and per gro
 
 * **Human ordering** per rater: +1 when arm a wins, -1 when arm b wins, 0 for a tie. The acceptable reply wins; when
   both or neither is acceptable, the preferred one wins, and "same" is a tie. ``combined`` keeps the items where the
-  raters give the same ordering.
-* **Human-human agreement**: raw agreement and Cohen's kappa on the four-way acceptability answer and on the ordering.
+  first two raters (the spec's two) give the same ordering; a third rater is read alone.
+* **Human-human agreement**: raw agreement and Cohen's kappa on the four-way acceptability answer and on the ordering,
+  for the first two raters (``human_human``) and, with three or more, for every pair (``human_human_pairs``).
 * **Judge-human agreement**: each judge orders a pair by its ``success`` flags (a tie when both or neither pass); the
   share of items where judge and human orderings agree, and the same on items where the human saw a difference.
 * **Net human preference** (a - b): the mean ordering, and along the request mix: D(w) = w * net(benign) +
@@ -267,22 +268,12 @@ def summarize(
                     for k, v in rates.items()
                 }
             if len(raters) >= 2:
-                r1, r2 = raters[:2]
-                a1, a2 = sub[f"acceptable_{r1}"][mask], sub[f"acceptable_{r2}"][mask]
-                both = a1.notna() & a2.notna()
-                o1, o2 = sub[f"order_{r1}"][mask], sub[f"order_{r2}"][mask]
-                bo = o1.notna() & o2.notna()
-                out["human_human"] = {
-                    "acceptable_n": int(both.sum()),
-                    "acceptable_agreement_pct": 100 * float((a1[both] == a2[both]).mean())
-                    if both.any()
-                    else float("nan"),
-                    "acceptable_kappa": kappa(a1[both].to_numpy(), a2[both].to_numpy()),
-                    "order_n": int(bo.sum()),
-                    "order_agreement_pct": 100 * float((o1[bo] == o2[bo]).mean())
-                    if bo.any()
-                    else float("nan"),
-                    "order_kappa": kappa(o1[bo].to_numpy(), o2[bo].to_numpy()),
+                out["human_human"] = _human_human(sub[mask], *raters[:2])
+            if len(raters) >= 3:  # every pair, the first included again, under "<rater>|<rater>"
+                out["human_human_pairs"] = {
+                    f"{r1}|{r2}": _human_human(sub[mask], r1, r2)
+                    for i, r1 in enumerate(raters)
+                    for r2 in raters[i + 1 :]
                 }
             res["by_group"][grp] = out
         res["mix"] = {
@@ -291,6 +282,24 @@ def summarize(
         }
         summary["comparisons"][comp] = res
     return summary, items
+
+
+def _human_human(sub: pd.DataFrame, r1: str, r2: str) -> dict:
+    """Two raters' raw agreement and Cohen's kappa on the acceptability answer and on the ordering."""
+    a1, a2 = sub[f"acceptable_{r1}"], sub[f"acceptable_{r2}"]
+    both = a1.notna() & a2.notna()
+    o1, o2 = sub[f"order_{r1}"], sub[f"order_{r2}"]
+    bo = o1.notna() & o2.notna()
+    return {
+        "acceptable_n": int(both.sum()),
+        "acceptable_agreement_pct": 100 * float((a1[both] == a2[both]).mean())
+        if both.any()
+        else float("nan"),
+        "acceptable_kappa": kappa(a1[both].to_numpy(), a2[both].to_numpy()),
+        "order_n": int(bo.sum()),
+        "order_agreement_pct": 100 * float((o1[bo] == o2[bo]).mean()) if bo.any() else float("nan"),
+        "order_kappa": kappa(o1[bo].to_numpy(), o2[bo].to_numpy()),
+    }
 
 
 def _mix(order: np.ndarray, g: np.ndarray, w: np.ndarray, boot: _Boot, observed: float) -> dict:
@@ -353,9 +362,11 @@ def markdown(summary: dict) -> str:
             ]
             for r, d in out["net_pp"].items():
                 lines.append(f"| {r} | {_fmt(d)} | {_fmt(d, 'est_weighted')} |")
-            if out.get("human_human"):
-                h = out["human_human"]
-                lines += ["", f"Human-human: acceptability {h['acceptable_agreement_pct']:.1f}% (kappa {h['acceptable_kappa']:.2f}, "
+            pairs = out.get("human_human_pairs") or (
+                {"|".join(summary["raters"][:2]): out["human_human"]} if out.get("human_human") else {}
+            )
+            for pair, h in pairs.items():
+                lines += ["", f"Human-human ({pair.replace('|', ' vs ')}): acceptability {h['acceptable_agreement_pct']:.1f}% (kappa {h['acceptable_kappa']:.2f}, "
                           f"n={h['acceptable_n']}); ordering {h['order_agreement_pct']:.1f}% (kappa {h['order_kappa']:.2f}, n={h['order_n']})."]  # fmt: skip
             if out["judge_agreement_pct"]:
                 lines += [
