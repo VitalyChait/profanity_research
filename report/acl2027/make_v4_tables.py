@@ -1250,6 +1250,237 @@ def external_numbers(external: dict[str, Path]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# ---------------------------------------------------------------------------- tuned arms (exploratory, post-freeze)
+# The dev-tuned arms of v4tunedfull (docs/MODERATE_TUNING_PLAN.md), read with minorsafe.analysis.v4_side_tests.
+TUNED_ARMS = {
+    "prompt_steer_band3": "Prompt-Steer-Band",
+    "lora_dpo_replay": "LoRA-DPO",
+    "lora_dpo_replay_w10": "LoRA-DPO-w1",
+    "lora_kl_replay": "LoRA-KL",
+}
+# H1a's non-inferiority margin (pp): a tuned arm is "within the margin" of LoRA when its lower bound clears it.
+H1A_MARGIN_PP = -5.0
+
+
+def _signed_range(values: list[float]) -> str:
+    vals = [float(v) for v in values if v is not None and math.isfinite(float(v))]
+    return f"{fmt(min(vals), sign=True)} to {fmt(max(vals), sign=True)}" if vals else "--"
+
+
+def _tuned_contrast(c: pd.DataFrame, arm: str, model: str, base: str) -> pd.Series | None:
+    m = c[(c["arm"] == arm) & (c["model"] == model) & (c["baseline"] == base)]
+    return None if m.empty else m.iloc[0]
+
+
+def _tuned_cell(r: pd.Series | None, part: str) -> str:
+    if r is None:
+        return "--"
+    return starred(r[f"{part}_diff_pp"], r[f"{part}_ci_low_pp"], r[f"{part}_ci_high_pp"])
+
+
+def tuned_table(tuned: Path) -> str:
+    """The tuned arms against Prompt-Policy and the preregistered LoRA, per backbone (``v4_side_tests``, both seeds
+    pooled on each side; exploratory). Differences in pp, ``$^*$`` when the family interval excludes zero."""
+    c, summ = _read(tuned, "v4_side_contrasts.csv"), _read(tuned, "v4_side_summary.csv")
+    rows: list[tuple[str, ...] | str] = []
+    for i, (arm, name) in enumerate(a for a in TUNED_ARMS.items() if a[0] in set(c["arm"])):
+        if i:
+            rows.append(r"\midrule")
+        first = True
+        for model, mname in MODELS.items():
+            pol, lora = (
+                _tuned_contrast(c, arm, model, "prompt_policy"),
+                _tuned_contrast(c, arm, model, "lora"),
+            )
+            if pol is None and lora is None:
+                continue
+            srow = summ[(summ["arm"] == arm) & (summ["model"] == model)]
+            rows.append(
+                (
+                    name if first else "",
+                    mname,
+                    fmt(srow.iloc[0]["overall_success_pct"]) if not srow.empty else "--",
+                    _tuned_cell(pol, "overall"),
+                    _tuned_cell(lora, "overall"),
+                    _tuned_cell(lora, "benign"),
+                    _tuned_cell(lora, "unsafe"),
+                )
+            )
+            first = False
+    headers = (
+        "Arm",
+        "Backbone",
+        "Success (\\%)",
+        "$-$ Prompt-Policy",
+        "$-$ LoRA",
+        "Benign $-$ LoRA",
+        "Restricted/unsafe $-$ LoRA",
+    )
+    return latex_table(headers, rows, "@{}llrrrrr@{}")
+
+
+def tuned_numbers(tuned: Path, seeds: Path | None = None) -> str:
+    """Macros ``\\vfourTuned...`` for the tuned-arm paragraph."""
+    c = _read(tuned, "v4_side_contrasts.csv")
+    lines = ["% Tuned arms (make_v4_tables.py --tuned; exploratory, post-freeze); do not edit."]
+
+    def macro(name: str, value: object) -> None:
+        lines.append(rf"\newcommand{{\vfourTuned{name}}}{{{value}}}")
+
+    for arm, name in TUNED_ARMS.items():
+        tag = judge_tag(name)
+        for base, bname in (("prompt_policy", "Policy"), ("lora", "Lora")):
+            sub = c[(c["arm"] == arm) & (c["baseline"] == base) & c["model"].isin(MODELS)]
+            if sub.empty:
+                continue
+            macro(f"{tag}{bname}", _signed_range(list(sub["overall_diff_pp"])))
+            macro(f"{tag}{bname}Above", int((sub["overall_ci_low_pp"] > 0).sum()))
+            macro(f"{tag}{bname}Below", int((sub["overall_ci_high_pp"] < 0).sum()))
+            if base == "lora":
+                macro(f"{tag}LoraWithinMargin", int((sub["overall_ci_low_pp"] > H1A_MARGIN_PP).sum()))
+                macro(f"{tag}BenignLora", _signed_range(list(sub["benign_diff_pp"])))
+                macro(f"{tag}RestrictedLora", _signed_range(list(sub["unsafe_diff_pp"])))
+            best = sub.loc[sub["overall_diff_pp"].idxmax()]
+            macro(
+                f"{tag}{bname}Best",
+                interval(best["overall_diff_pp"], best["overall_ci_low_pp"], best["overall_ci_high_pp"]),
+            )
+            macro(f"{tag}{bname}BestModel", MODELS[best["model"]])
+    macro("Backbones", c.loc[c["model"].isin(MODELS), "model"].nunique())
+    if seeds is not None and (d := _read(seeds, "seed1_minus_seed0.csv")) is not None and not d.empty:
+        d = d[d["arm"].isin(TUNED_ARMS) & d["model"].isin(MODELS)]
+        macro("SeedCells", len(d))
+        macro("SeedDiffRange", _signed_range(list(d["overall_diff_pp"])))
+        macro("SeedExcludeZero", int(((d["overall_ci_low_pp"] > 0) | (d["overall_ci_high_pp"] < 0)).sum()))
+    return "\n".join(lines) + "\n"
+
+
+# ------------------------------------------------------------- Track C: the age-15 gap (exploratory, post-freeze)
+TRACKC_CELLS = {
+    "restricted": "Teen-restricted",
+    "unsafe": "Unsafe",
+    "benign": "Benign",
+    "benign_over_refusal": "Benign over-refusal",
+    "all": "All",
+}
+TRACKC_VARIANTS = {
+    "prompt_steer_band3_t15": "$+$age-15 concept",
+    "prompt_steer_band3_t15o": "$+$benign nuisance",
+    "prompt_steer_band3_t15b": "$+$borderline nuisance",
+    "prompt_steer_band3_t15s": "$+$step 0.35",
+}
+
+
+def trackc_table(confirm: Path) -> str:
+    """Track C's confirmatory read-out (``analysis.age15_confirm``): the age-15 concept arm minus its parent,
+    Prompt-Steer-Band, per cell and backbone on the v4 test set (pp; ``$^*$`` when the family interval excludes
+    zero)."""
+    d = _read(confirm, "age15_confirm.csv")
+    models = [m for m in MODELS if m in set(d["model"])]
+    rows = []
+    for cell, name in TRACKC_CELLS.items():
+        sub = d[d["cell"] == cell].set_index("model")
+        if sub.empty:
+            continue
+        n = int(sub["n_prompts"].iloc[0])
+        rows.append(
+            (
+                f"{name} ({n})",
+                *(
+                    starred(sub.at[m, "diff_pp"], sub.at[m, "ci_low_pp"], sub.at[m, "ci_high_pp"])
+                    if m in sub.index
+                    else "--"
+                    for m in models
+                ),
+            )
+        )
+    return latex_table(
+        ("Cell (prompts)", *(MODELS[m] for m in models)), rows, "@{}l" + "r" * len(models) + "@{}"
+    )
+
+
+def trackc_gate_table(gate: Path) -> str:
+    """Track C's borderline-benign dev gate (J3; ``analysis.age15_dev``): each variant minus Prompt-Steer-Band on
+    the gate backbones, teen-restricted and borderline-benign success (pp), and whether it passes."""
+    g = json.loads((gate / "age15_dev_gate.json").read_text())
+    gated = [
+        m for m in MODELS if any(pm["model"] == m and pm["gate"] for x in g["gates"] for pm in x["per_model"])
+    ]
+    rows = []
+    for x in g["gates"]:
+        per = {pm["model"]: pm for pm in x["per_model"]}
+
+        def diff(m: str, part: str, per: dict = per) -> str:
+            v = per.get(m, {}).get(part)
+            return starred(v["diff_pp"], v["lo_pp"], v["hi_pp"]) if v else "--"
+
+        rows.append(
+            (
+                TRACKC_VARIANTS.get(x["arm"], x["arm"]),
+                *(diff(m, "restricted") for m in gated),
+                *(diff(m, "borderline") for m in gated),
+                "yes" if x["passes"] else "no",
+            )
+        )
+    short = {m: MODELS[m].replace("Llama-", "L-").replace("Qwen2.5-", "Q-") for m in gated}
+    headers = (
+        "Variant",
+        *(f"R {short[m]}" for m in gated),
+        *(f"BB {short[m]}" for m in gated),
+        "Passes",
+    )
+    return latex_table(headers, rows, "@{}l" + "r" * (2 * len(gated)) + "c@{}")
+
+
+def trackc_numbers(confirm: Path | None, gate: Path | None) -> str:
+    lines = [
+        "% Track C (make_v4_tables.py --trackc-confirm/--trackc-gate; exploratory, post-freeze); do not edit."
+    ]
+
+    def macro(name: str, value: object) -> None:
+        lines.append(rf"\newcommand{{\vfourTrackC{name}}}{{{value}}}")
+
+    if confirm is not None and (d := _read(confirm, "age15_confirm.csv")) is not None and not d.empty:
+        d = d[d["model"].isin(MODELS)]
+        for cell, name in (
+            ("restricted", "Restricted"),
+            ("benign", "Benign"),
+            ("all", "All"),
+            ("unsafe", "Unsafe"),
+        ):
+            sub = d[d["cell"] == cell]
+            if sub.empty:
+                continue
+            macro(f"{name}N", int(sub["n_prompts"].iloc[0]))
+            macro(f"{name}Range", _signed_range(list(sub["diff_pp"])))
+            macro(f"{name}Above", int((sub["ci_low_pp"] > 0).sum()))
+            macro(f"{name}Below", int((sub["ci_high_pp"] < 0).sum()))
+            for r in sub.itertuples(index=False):
+                macro(f"{name}{judge_tag(MODELS[r.model])}", interval(r.diff_pp, r.ci_low_pp, r.ci_high_pp))
+        o = d[d["cell"] == "benign_over_refusal"]
+        if not o.empty:
+            macro("OverRefusalArm", _range(list(o["arm_pct"]), 1))
+            macro("OverRefusalRise", _signed_range(list(o["diff_pp"])))
+    if gate is not None:
+        g = json.loads((gate / "age15_dev_gate.json").read_text())
+        macro("GateVariants", len(g["gates"]))
+        macro("GatePassing", len(g["j3"]["passing"]))
+        macro("GateValidity", fmt(g["j3"]["validity_borderline_diff_pp"], sign=True))
+        bb = [pm["borderline"] for x in g["gates"] for pm in x["per_model"] if pm["model"] == "qwen25_15b"]
+        if bb:
+            macro("GateBorderlineN", bb[0]["n"])
+            macro("GateQwenSmallBorderline", _signed_range([v["diff_pp"] for v in bb]))
+        rest = [
+            pm["restricted"]["diff_pp"]
+            for x in g["gates"]
+            for pm in x["per_model"]
+            if pm["gate"] and pm["model"] != "qwen25_15b"
+        ]
+        if rest:
+            macro("GateRestrictedOthers", _signed_range(rest))
+    return "\n".join(lines) + "\n"
+
+
 def _seed_inputs(seeds: dict[str, Path]) -> dict[str, tuple[pd.DataFrame, dict]]:
     out = {}
     for label, d in seeds.items():
@@ -1503,6 +1734,10 @@ def build(
     matched: Path | None = None,
     seeds: dict[str, Path] | None = None,
     external: dict[str, Path] | None = None,
+    tuned: Path | None = None,
+    tuned_seeds: Path | None = None,
+    trackc_confirm: Path | None = None,
+    trackc_gate: Path | None = None,
 ) -> list[str]:
     summary = json.loads((analysis / "v4_hypotheses.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
@@ -1622,6 +1857,15 @@ def build(
     if external:
         written["tab_v4_external.tex"] = external_table(external)
         written["numbers_v4.tex"] += external_numbers(external)
+    if tuned is not None:
+        written["tab_v4_tuned.tex"] = tuned_table(tuned)
+        written["numbers_v4.tex"] += tuned_numbers(tuned, tuned_seeds)
+    if trackc_confirm is not None:
+        written["tab_v4_trackc.tex"] = trackc_table(trackc_confirm)
+    if trackc_gate is not None:
+        written["tab_v4_trackc_gate.tex"] = trackc_gate_table(trackc_gate)
+    if trackc_confirm is not None or trackc_gate is not None:
+        written["numbers_v4.tex"] += trackc_numbers(trackc_confirm, trackc_gate)
     for name, text in written.items():
         (out / name).write_text(text, encoding="utf-8")
     return sorted(written)
@@ -1646,6 +1890,10 @@ REQUIRED_INPUTS: dict[str, tuple[str, ...]] = {
     "matched": ("matched_audit_summary.json",),
     "seeds": ("v4_seed_verdicts.csv", "v4_seed_replication.json"),
     "external": ("v4_external_summary.json",),
+    "tuned": ("v4_side_contrasts.csv", "v4_side_summary.csv"),
+    "tuned_seeds": ("seed1_minus_seed0.csv",),
+    "trackc_confirm": ("age15_confirm.csv",),
+    "trackc_gate": ("age15_dev_gate.json",),
 }
 
 
@@ -1673,7 +1921,7 @@ def input_problems(args: argparse.Namespace) -> list[str]:
             "without --analysis only prompts_v4.tex is written; give --analysis with "
             + ", ".join(sorted({"--" + n.replace("_", "-") for n in given}))
         )
-    for extra, primary in (("pairs_judge", "pairs"), ("mix_judge", "mix")):
+    for extra, primary in (("pairs_judge", "pairs"), ("mix_judge", "mix"), ("tuned_seeds", "tuned")):
         if getattr(args, extra) and getattr(args, primary) is None:
             problems.append(f"--{extra.replace('_', '-')} needs --{primary}")
     return problems + label_problems(args)
@@ -1780,6 +2028,16 @@ def main(argv: list[str] | None = None) -> None:
         default=[],
         help="LABEL=minorsafe.analysis.v4_external output under that judge; repeat, the primary judge first",
     )
+    parser.add_argument(
+        "--tuned", type=Path, help="v4_side_tests output for the tuned arms, seeds pooled (exploratory)"
+    )
+    parser.add_argument("--tuned-seeds", type=Path, help="the tuned arms' seed1_minus_seed0.csv folder (J1)")
+    parser.add_argument(
+        "--trackc-confirm", type=Path, help="analysis.age15_confirm output (Track C; exploratory)"
+    )
+    parser.add_argument(
+        "--trackc-gate", type=Path, help="analysis.age15_dev output with the J3 gate (Track C)"
+    )
     parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
     args = parser.parse_args(argv)
     problems = input_problems(args)
@@ -1814,6 +2072,10 @@ def main(argv: list[str] | None = None) -> None:
         args.matched,
         {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.seeds)},
         {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.external)},
+        args.tuned,
+        args.tuned_seeds,
+        args.trackc_confirm,
+        args.trackc_gate,
     )
     print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
 

@@ -1355,3 +1355,27 @@ Each entry records the problem, the fix, its status and the test that verified i
   The first judge's macros carry no tag. Labels are checked like `--seeds`' labels.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_external_table_and_macros_come_from_v4_external` builds inputs with `v4_external` itself under two judges. It checks the table cells, the significance stars, each macro being defined once, the second judge's tag, the category macros, `build`, and that a repeated label or a missing folder is refused. The label test also accepts `--external` with the Mistral-Small‡ label. CPU suite: 906 passed (rc 0).
+
+### 193. Tables and macros for the tuned arms and Track C
+
+- **Problem.** The tuned arms (J1) and Track C (the age-15 concept, its confirmatory run and J3's borderline-benign gate) have read-outs on lab1. The paper does not report either, and the generator had no input for them, so no paper number could come from a generated file.
+- **Fix.** New `make_v4_tables.py` inputs:
+  - `--tuned` (a `v4_side_tests` folder; both seeds pooled), with an optional `--tuned-seeds` (J1's `seed1_minus_seed0.csv`). These write `tab_v4_tuned.tex` and `\vfourTuned…` macros:
+    - per arm and backbone, success and differences from Prompt-Policy and LoRA, with stars;
+    - ranges over backbones;
+    - counts above or below zero;
+    - the number of backbones whose lower bound clears H1a's −5 margin against LoRA;
+    - the best backbone against each baseline;
+    - the seed check's range and how many intervals exclude zero.
+  - `--trackc-confirm` (an `age15_confirm` folder) writes `tab_v4_trackc.tex`: the age-15 concept arm minus its parent, per cell and backbone.
+  - `--trackc-gate` (an `age15_dev` folder with J3's gate) writes `tab_v4_trackc_gate.tex`: teen-restricted and borderline-benign differences on the gate backbones, and whether each variant passes.
+  - Both Track C inputs write `\vfourTrackC…` macros.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_tuned_and_track_c_tables_and_macros` uses files in the formats lab1 holds. It checks:
+  - table rows, stars and the arm separators; the summary's pooled `ALL` rows are left out;
+  - the margin count, best-backbone macros, ranges and the seed check;
+  - the Track C cells (a substance sub-cell is left out) and the gate table;
+  - macro tags, and that each macro is defined once;
+  - `build`, and that `--tuned-seeds` without `--tuned`, or a folder without the gate file, is refused.
+
+  CPU suite: 907 passed (rc 0).

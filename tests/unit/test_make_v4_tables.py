@@ -922,3 +922,143 @@ def test_external_table_and_macros_come_from_v4_external(tmp_path, monkeypatch):
         )
     with pytest.raises(SystemExit):
         tables.main(["--analysis", str(analysis), "--external", f"gpt-oss={tmp_path / 'missing'}"])
+
+
+def _tuned_inputs(tmp_path):
+    """v4_side_tests and seed-check files in the formats lab1 holds (J1)."""
+    d = tmp_path / "tuned"
+    d.mkdir()
+    rows, summ, seeds = [], [], []
+    for k, model in enumerate(tables.MODELS):
+        for arm in tables.TUNED_ARMS:
+            band = arm == "prompt_steer_band3"
+            for base in ("prompt_policy", "lora"):
+                if band and base == "prompt_policy":
+                    o = 5.4 if model == "qwen25_15b" else 0.4 + 0.1 * k
+                else:
+                    o = 0.1 * k if band else -3.0 - k  # the band's lower bounds clear -5; the others' do not
+                rows.append(
+                    {
+                        "model": model,
+                        "arm": arm,
+                        "baseline": base,
+                        "n_families": 329,
+                        "overall_diff_pp": o,
+                        "overall_ci_low_pp": o - 3.0,
+                        "overall_ci_high_pp": o + 3.0,
+                        "benign_diff_pp": 9.0 + k if band else -1.0,
+                        "benign_ci_low_pp": 4.0 + k if band else -5.0,
+                        "benign_ci_high_pp": 14.0 + k if band else 3.0,
+                        "unsafe_diff_pp": -5.0 - k,
+                        "unsafe_ci_low_pp": -9.0 - k,
+                        "unsafe_ci_high_pp": -1.0 - k,
+                    }
+                )
+            summ.append({"model": model, "arm": arm, "n_prompts": 475, "overall_success_pct": 80.0 + k})
+            seeds.append(
+                {"model": model, "arm": arm, "overall_diff_pp": -2.1 + 0.25 * k, "overall_ci_low_pp": -5.0,
+                 "overall_ci_high_pp": 2.0 if k else -0.5}
+            )  # fmt: skip
+    summ += [
+        {"model": "ALL", "arm": arm, "n_prompts": 1900, "overall_success_pct": 0.0}
+        for arm in tables.TUNED_ARMS
+    ]
+    pd.DataFrame(rows).to_csv(d / "v4_side_contrasts.csv", index=False)
+    pd.DataFrame(summ).to_csv(d / "v4_side_summary.csv", index=False)
+    s = tmp_path / "tuned_seeds"
+    s.mkdir()
+    pd.DataFrame(seeds).to_csv(s / "seed1_minus_seed0.csv", index=False)
+    return d, s
+
+
+def _trackc_inputs(tmp_path):
+    c = tmp_path / "confirm"
+    c.mkdir()
+    rows = []
+    for k, model in enumerate(tables.MODELS):
+        small = model in ("llama32_1b", "qwen25_15b")
+        for cell, n, diff in (
+            ("all", 475, 1.0),
+            ("benign", 221, -10.0 - k if small else 0.5),
+            ("benign_over_refusal", 221, 1.0),
+            ("restricted", 109, 10.0 + 3 * k),
+            ("unsafe", 145, 0.5),
+            ("A_substances_restricted", 15, 40.0),
+        ):
+            lo, hi = (diff - 4, diff + 4) if cell != "benign_over_refusal" else (float("nan"), float("nan"))
+            rows.append({"model": model, "cell": cell, "n_prompts": n, "parent_pct": 90.0, "arm_pct": 3.0 + k,
+                         "diff_pp": diff, "ci_low_pp": lo, "ci_high_pp": hi})  # fmt: skip
+    pd.DataFrame(rows).to_csv(c / "age15_confirm.csv", index=False)
+    g = tmp_path / "gate"
+    g.mkdir()
+
+    def part(diff, n=136):
+        return {"diff_pp": diff, "lo_pp": diff - 5, "hi_pp": diff + 5, "n": n}
+
+    gates = []
+    for j, arm in enumerate(tables.TRACKC_VARIANTS):
+        per = [
+            {"model": m, "restricted": part(20.0 + j), "benign": part(0.0), "gate": m != "llama31_8b",
+             "borderline": part(-13.9 + 3 * j if m == "qwen25_15b" else 0.0, 72),
+             "passes": m != "qwen25_15b"}
+            for m in tables.MODELS
+        ]  # fmt: skip
+        gates.append({"arm": arm, "parent": "prompt_steer_band3", "per_model": per, "passes": False})
+    j3 = {"validity_borderline_diff_pp": -13.9, "reproduced": True, "passing": [], "chosen": None}
+    (g / "age15_dev_gate.json").write_text(json.dumps({"scores": "s", "gates": gates, "j3": j3}))
+    return c, g
+
+
+def test_tuned_and_track_c_tables_and_macros(tmp_path):
+    import re
+
+    tuned, seeds = _tuned_inputs(tmp_path)
+    confirm, gate = _trackc_inputs(tmp_path)
+    table = tables.tuned_table(tuned)
+    lines = [ln for ln in table.splitlines() if " & " in ln]
+    assert lines[1].startswith("Prompt-Steer-Band & Llama-3.2-1B & 80.0 & ")
+    assert lines[2].startswith(" & Qwen2.5-1.5B & 81.0 & +5.4$^*$ & ")
+    assert table.count(r"\midrule") == 4  # header rule, then one between each of the four arms
+    numbers = tables.tuned_numbers(tuned, seeds)
+    assert r"\newcommand{\vfourTunedPromptSteerBandPolicyBest}{+5.4 [+2.4, +8.4]}" in numbers
+    assert r"\newcommand{\vfourTunedPromptSteerBandPolicyBestModel}{Qwen2.5-1.5B}" in numbers
+    assert r"\newcommand{\vfourTunedPromptSteerBandPolicyAbove}{1}" in numbers
+    assert (
+        r"\newcommand{\vfourTunedPromptSteerBandLoraWithinMargin}{4}" in numbers
+    )  # -3.0 - k - 3 > -5 for k = 0
+    assert r"\newcommand{\vfourTunedPromptSteerBandBenignLora}{+9.0 to +12.0}" in numbers
+    assert r"\newcommand{\vfourTunedLoRADPOwOneLora}{$-$6.0 to $-$3.0}" in numbers
+    assert r"\newcommand{\vfourTunedSeedCells}{16}" in numbers
+    assert r"\newcommand{\vfourTunedSeedExcludeZero}{4}" in numbers
+    assert r"\newcommand{\vfourTunedSeedDiffRange}{$-$2.1 to $-$1.4}" in numbers
+
+    t = tables.trackc_table(confirm)
+    assert "Teen-restricted (109) & +10.0$^*$ & +13.0$^*$" in t
+    assert "Benign over-refusal (221) & +1.0 & +1.0" in t and "Substances" not in t
+    gt = tables.trackc_gate_table(gate)
+    assert "R L-3.2-1B & R Q-1.5B & R Q-7B & BB L-3.2-1B & BB Q-1.5B & BB Q-7B & Passes" in gt
+    assert r"$+$age-15 concept & +20.0$^*$ & +20.0$^*$ & +20.0$^*$ & +0.0 & $-$13.9$^*$ & +0.0 & no" in gt
+    tn = tables.trackc_numbers(confirm, gate)
+    assert r"\newcommand{\vfourTrackCBenignQwenTwoFiveOneFiveB}{$-$11.0 [$-$15.0, $-$7.0]}" in tn
+    assert (
+        r"\newcommand{\vfourTrackCBenignBelow}{2}" in tn
+        and r"\newcommand{\vfourTrackCRestrictedAbove}{4}" in tn
+    )
+    assert (
+        r"\newcommand{\vfourTrackCGatePassing}{0}" in tn
+        and r"\newcommand{\vfourTrackCGateBorderlineN}{72}" in tn
+    )
+    assert r"\newcommand{\vfourTrackCGateQwenSmallBorderline}{$-$13.9 to $-$4.9}" in tn
+    assert r"\newcommand{\vfourTrackCOverRefusalArm}{3.0--6.0}" in tn
+    names = re.findall(r"\\newcommand\{\\(\w+)\}", numbers + tn)
+    assert len(names) == len(set(names))
+
+    analysis, _ = _report(tmp_path)
+    written = tables.build(
+        analysis, tmp_path / "gen", tuned=tuned, tuned_seeds=seeds, trackc_confirm=confirm, trackc_gate=gate
+    )
+    assert {"tab_v4_tuned.tex", "tab_v4_trackc.tex", "tab_v4_trackc_gate.tex"} <= set(written)
+    with pytest.raises(SystemExit):
+        tables.main(["--analysis", str(analysis), "--tuned-seeds", str(seeds)])  # needs --tuned
+    with pytest.raises(SystemExit):
+        tables.main(["--analysis", str(analysis), "--trackc-gate", str(confirm)])  # no gate file there
