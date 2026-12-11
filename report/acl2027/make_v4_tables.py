@@ -1713,8 +1713,9 @@ def phase2_leniency_numbers(path: Path) -> str:
         lines.append(rf"\newcommand{{\vfourPhaseTwo{name}}}{{{value}}}")
 
     macro("N", int(report["n"]))
-    macro("JudgeSuccess", _range([100 * rates[j]["success_rate"] for j in judges], 0))
-    macro("HumanSuccess", _range([100 * rates[r]["success_rate"] for r in report["raters"]], 0))
+    # One decimal, as the Phase 3 rates: 169 of 230 is 73.5%, which whole numbers would show as 73.
+    macro("JudgeSuccess", _range([100 * rates[j]["success_rate"] for j in judges], 1))
+    macro("HumanSuccess", _range([100 * rates[r]["success_rate"] for r in report["raters"]], 1))
     cells = [lenient[j] for j in judges if j in lenient and "diff_pp" in lenient[j]]
     if cells:
         if len({(c["n_arm"], c["n_other"]) for c in cells}) != 1:

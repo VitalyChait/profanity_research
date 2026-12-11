@@ -1511,7 +1511,8 @@ Each entry records the problem, the fix, its status and the test that verified i
     Leniency checks on different replies are refused.
   - The paragraph now reports the whole-sheet rates.
 - **Status.** Done; the paper switches once lab1 regenerates.
-- **Test.** `tests/unit/test_make_v4_tables.py::test_phase2_macros_give_whole_sheet_rates_not_half_sheet_extremes` uses lab1's values. It expects 88–91% against 74–77%, −0.3 to +2.7 and ±12, refuses mismatched reply counts, and runs the CLI. CPU suite: 918 passed (rc 0).
+- **Test.** `tests/unit/test_make_v4_tables.py::test_phase2_macros_give_whole_sheet_rates_not_half_sheet_extremes` uses lab1's values. It expects 87.8–91.3% against 73.5–77.0%, −0.3 to +2.7 and ±12, refuses mismatched reply counts, and runs the CLI. CPU suite: 918 passed (rc 0).
+- **Correction (same evening).** The first version printed whole numbers and the test expected 74–77. lab1's regeneration gave 73–77, because the lower rater passed 169 of 230 replies (73.48%). The figures now have one decimal, as the Phase 3 rates do, and the test uses the real counts.
 
 ### 202. The Discussion's judge-family figures come from macros
 
@@ -1526,5 +1527,5 @@ Each entry records the problem, the fix, its status and the test that verified i
 
 - **Problem.** The Judges paragraph reports the preregistered selection rule's inputs by hand: half-A κ 0.55 (Mistral-Large-4), 0.48 (gpt-oss) and 0.41 (Phi-4); half-B 0.64 and 0.65; raters with each other 0.79. They come from `score_phase2.py`'s half reports, `phase2_sheet/private/phase2_agreement_final_{A,B}.json`.
 - **Fix.** `make_v4_tables.py --phase2-selection DIR` writes `\vfourSelect<Half><Judge>`, each judge's mean success κ with the two raters, and `\vfourSelect<Half>Human`, from both half reports. Judge tags come from the display names. A report without exactly two raters is refused, as is a folder without both half files.
-- **Status.** Done; the paper switches once lab1 regenerates. On lab1 the halves give 0.551/0.476/0.405 and 0.644/0.646, with the raters at 0.792, so the rendered text is unchanged.
+- **Status.** Done. On lab1 the halves give 0.551/0.476/0.405 and 0.644/0.646, with the raters at 0.792. One printed value changes: Phi-4's half-A κ is 0.40486 (raters 0.371 and 0.438), so it reads 0.40. The paper had 0.41, made by rounding the preregistration record's 0.405 a second time. The rule's outcome is the same, since gpt-oss's 0.48 is the better family-free κ either way.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_selection_macros_give_each_halfs_mean_kappa_with_the_raters`. It averages two rater κ per judge, checks both refusals and runs the CLI. CPU suite: 920 passed (rc 0).

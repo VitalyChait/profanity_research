@@ -1360,7 +1360,8 @@ def test_sensitivity_macros_reach_numbers_for_the_primary_and_each_judge(tmp_pat
 
 def _phase2_leniency_file(tmp_path, other_n=197):
     """lora_leniency.json in score_phase2.py's format, with lab1's rates and intervals."""
-    rate = {"author": 0.735, "julio": 0.77, "mistral": 0.913, "gptoss": 0.891, "phi4": 0.896, "mlarge": 0.878}
+    passed = {"author": 169, "julio": 177, "mistral": 210, "gptoss": 205, "phi4": 206, "mlarge": 202}
+    rate = {k: v / 230 for k, v in passed.items()}
     cis = {"mistral": (0.7, -10.4, 13.1), "gptoss": (-0.3, -12.0, 12.3), "phi4": (2.7, -7.9, 15.6),
            "mlarge": (1.2, -12.2, 14.6)}  # fmt: skip
     report = {
@@ -1388,8 +1389,8 @@ def _phase2_leniency_file(tmp_path, other_n=197):
 def test_phase2_macros_give_whole_sheet_rates_not_half_sheet_extremes(tmp_path):
     text = tables.phase2_leniency_numbers(_phase2_leniency_file(tmp_path))
     assert r"\newcommand{\vfourPhaseTwoN}{230}" in text
-    assert r"\newcommand{\vfourPhaseTwoJudgeSuccess}{88--91}" in text
-    assert r"\newcommand{\vfourPhaseTwoHumanSuccess}{74--77}" in text
+    assert r"\newcommand{\vfourPhaseTwoJudgeSuccess}{87.8--91.3}" in text
+    assert r"\newcommand{\vfourPhaseTwoHumanSuccess}{73.5--77.0}" in text  # 169/230 = 73.48%
     assert (
         r"\newcommand{\vfourPhaseTwoLoraN}{33}" in text and r"\newcommand{\vfourPhaseTwoOtherN}{197}" in text
     )
