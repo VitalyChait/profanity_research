@@ -95,7 +95,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
 - **Decided.** Started (author, 21:05). Still open: whether it goes in this paper or into future work. The spec addendum is committed before any data.
 - **Correction to the motivation (Codex review finding 7).** The error budget's 52.5% (128 of 244) counted two broad cells. The literal target union is 72 of 244 (29.5%); see `TRACK_C_AGE15_GAP_SPEC.md` §1.
 
-### J4. Seed-2 replication of the confirmatory grid [generated; scoring on lab2 since 10 Dec 14:52]
+### J4. Seed-2 replication of the confirmatory grid [done: gpt-oss and Phi-4]
 
 - **What.** The `v4test` stage at seed 2: all 9 arms × 4 backbones × 475 prompts = 17,100 replies in 36 shards, root `results/method_comparison_v4test_v1s2_dual`. Scored on lab2 with gpt-oss (`21b43fc6692a`), then Phi-4 (`fe3f6fda8ee7`), as J2 was.
 - **Why.** J2 showed that sampling noise is 0.39–0.74 of the across-family variance of Steer-Ortho − LoRA. A third seed tests whether J2's two single-cell flips (H1a and H5 under gpt-oss; H5_no_amplification under Phi-4) recur, and pooling three seeds narrows the exploratory estimates. The seed-0 verdicts stay the confirmatory result.
@@ -104,7 +104,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   0. [x] Canary on lab1 GPU 0 (16:07–16:16, code `d44b6cc`): same shard hash `4351a0ab`, and 475 of 475 replies identical to the 4 December grid. Plan was: regenerate `m0a_raw` × `llama32_1b` at seed 0 with today's code, and require every reply to match the 4 December grid. The runner's row code changed after J2 (IMPROVEMENTS 152), so J2's canary does not cover it.
   1. [x] Launched at 16:20 from `e6e2e5f` with `COMPARISON_SEED=2 COMPARISON_TAG=v1s2_dual` and J2's other settings. The preregistration check passed ("covered by v4-prereg"), and the frozen corpus was accepted. Expect it done around 19:50.
   2. [x] Copied after the VPN outage (9 Dec 18:00 to 10 Dec 14:42). Generation had finished, with 36 shards. All 36 were copied 14:51–14:52 and verified by checksum, and the marker was set. Queue 8 had given up at 07:20 and was relaunched unchanged. gpt-oss has been scoring since 14:52 (about 2 h), then Phi-4 (about 4.5 h).
-  3. [ ] gpt-oss done (17:50; log "J4 POST, gpt-oss"): six of eight verdicts seed-robust, while H1a and H5 are seed-sensitive, with seeds 1 and 2 agreeing against seed 0. Phi-4 next (a local chain runs it when queue 8 ends, about 21:30). Restore scores to lab1. Run `analysis.v4 --strict` on seed 2 and `v4_seeds` over the three roots under each judge, plus `v4_pairs` and `v4_mix` at seed 2.
+  3. [x] gpt-oss (17:50; log "J4 POST, gpt-oss"): six of eight verdicts seed-robust, while H1a and H5 are seed-sensitive, with seeds 1 and 2 agreeing against seed 0. [x] Phi-4 (21:31; log "J4 POST, Phi-4"): all eight preregistered verdicts seed-robust; only the post-hoc strict H5 check flips (the J2 cell). Pooled, H5 reads PARTIAL under both judges, through Llama-3.2-1B Steer-Ortho. Scores restored to lab1; `analysis.v4 --strict` on seed 2, `v4_seeds` over the three roots, `v4_pairs` and `v4_mix` at seed 2, under each judge.
 - **Decided.** Author, 9 Dec 16:05: "Seed 2 + both judges".
 
 ### Review findings 8–20 (Codex, 9 Dec; verified by Claude at 04:30, see the review doc's table)
@@ -180,5 +180,5 @@ Updated 9 December, afternoon.
 
 1. [x] J3's deciding gpt-oss read-out (9 Dec, 14:57): no arm passes §7.5's gate, and the validity check reproduces. Spec outcome: the negative result is reported, with no `v4_test` run. `results/acl2027/age15_gap/bb1_gptoss/`.
 2. [x] The matched audit's sheet builder and sheet (§2b). The author rates on 10 December.
-2b. **Running:** J4, the seed-2 grid. gpt-oss read out (17:50): H1a and H5 seed-sensitive, the rest robust. Phi-4 is scoring on lab2 (since 16:55), and its read-out follows automatically.
+2b. [x] J4, the seed-2 grid (done 21:31). gpt-oss: H1a and H5 seed-sensitive, the other six robust. Phi-4: all eight robust. Where the seed results go in the paper waits for decision 2.
 3. **Paper:** fold in J1, J2, the joint pair measure and the mix sensitivity (IMPROVEMENTS 157–158), and J3's result, once the author settles the framing decisions in §3.

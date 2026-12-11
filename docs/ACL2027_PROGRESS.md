@@ -1,10 +1,10 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 10 December 2026, 18:02 EST)
+## Current status (updated 10 December 2026, 21:31 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
-**Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised at 21:05 (J2: seed-1 confirmatory grid, gpt-oss done and Phi-4 scoring; J3: Track C borderline-benign set, gate run scored next on lab2), the paper update's open decisions, and the author-only items.
+**Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised (J1–J4, all done: the tuned arms at seed 1, the seed-1 and seed-2 confirmatory grids, and Track C's gate run), the paper update's open decisions, and the author-only items.
 
 **10 December, afternoon (VPN back at 14:42):**
 - *J4:* seed-2 generation had finished, with 36 shards. They were copied to lab2 and verified by checksum (14:51–14:52). Queue 8 had given up at 07:20 and was relaunched unchanged: gpt-oss has been scoring since 14:52 (about 2 h), then Phi-4 (about 4.5 h). A local chain runs each judge's seed-2 read-out when its scores land.
@@ -15,7 +15,10 @@ Keep this block current. The dated entries below it record each session, newest 
   - The Prompt-Policy/LoRA swap moves from 55% to 50% to 45% benign, so at the test mix gpt-oss's ranking depends on the seed. Phi-4 (Prompt-Policy ahead) and Mistral-Small (LoRA ahead) keep their sides at every seed scored so far.
   - LoRA has the most vague twins at every seed, but Prompt-Concise's rate rises from 2.8% to 8.6%.
   - Seed 2 is vaguer across arms under two judges, a shift in its replies.
-  - Phi-4 scores until about 21:30.
+- *J4 under Phi-4 (21:31):* all eight preregistered verdicts are seed-robust over seeds 0–2. Only the post-hoc strict H5 check flips, on the J2 cell. Pooled, H5 reads PARTIAL (1/12) although each seed alone reads NOT_SUPPORTED. Under both judges the H5 instability is one cell, Llama-3.2-1B Steer-Ortho.
+  - Phi-4 keeps Prompt-Policy ahead of LoRA at the test mix at every seed (+1.3 to +1.6). Prompt-Policy has the highest joint pair success at every seed (89.4–90.3%).
+  - Under Phi-4, Prompt-Concise's vague twins do not rise at seed 2 (5, 10, 7 of 360). LoRA's do (17, 20, 23).
+  - J4 is done. Where the seed results go in the paper is decision 2.
 - *Fixes:* the table generator refuses inputs it would skip, and now has a seed table (IMPROVEMENTS 175–176). A shard whose score file lacks its record is now rejected for that reason (177). The read-out script now restores each score's `.json` record.
 
 **9 December, afternoon (from 14:05; four recommendations pasted in: a joint Slice A pair measure, a request-mix sensitivity, the matched human audit moved up, a runner-to-analysis test):**
