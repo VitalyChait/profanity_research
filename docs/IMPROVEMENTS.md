@@ -1460,3 +1460,10 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `…::test_the_bakeoff_and_instrument_inputs_reach_the_cli`, which also refuses a bake-off folder without `threshold_transfer.json`.
 
   The fixtures use lab1's values, and each hand-typed figure comes out as typed. CPU suite: 915 passed (rc 0); the generated folder's checksum is unchanged by the suite.
+
+### 198. A macro for the Discussion's "0 of 4 backbones"
+
+- **Problem.** The Discussion's first claim, that steering "established non-inferiority to LoRA on 0 of 4 backbones", was typed by hand, though `v4_h1.csv` records `margin_met` per backbone.
+- **Fix.** `make_v4_tables.py` writes `\vfourHOneMarginMet` (backbones whose Steer-Ortho − LoRA interval clears H1a's margin under the primary judge, after the check judge) and `\vfourHOneBackbones`, and the Discussion uses them.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_tables_and_macros_follow_the_analysis_outputs`: with Llama-8B's steering failing every prompt, the macros read 3 of 4. CPU suite: 915 passed (rc 0).

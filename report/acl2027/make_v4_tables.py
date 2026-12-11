@@ -375,6 +375,10 @@ def numbers(
         macro("vfourHOneDiffMax", fmt(h1["diff_pp"].max(), sign=True))
         macro("vfourHOneSetupGpuRatioMin", fmt(h1["setup_gpu_ratio"].min(), 2))
         macro("vfourHOneSetupGpuRatioMax", fmt(h1["setup_gpu_ratio"].max(), 2))
+        # H1a: on how many backbones Steer-Ortho's interval clears LoRA's margin (the Discussion's "0 of 4").
+        if "margin_met" in h1.columns:
+            macro("vfourHOneMarginMet", int(h1["margin_met"].astype(bool).sum()))
+            macro("vfourHOneBackbones", len(h1))
     if costs is not None and not costs.empty:
         steer = costs[costs["arm"] == "steer_ortho"]
         total = steer["setup_training_gpu_s"] + steer["setup_inference_gpu_s"]

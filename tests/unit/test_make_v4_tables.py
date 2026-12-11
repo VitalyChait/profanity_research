@@ -83,6 +83,11 @@ def test_tables_and_macros_follow_the_analysis_outputs(tmp_path):
     numbers = (gen / "numbers_v4.tex").read_text()
     assert r"\newcommand{\vfourHOneBVerdict}{not supported}" in numbers
     assert r"\newcommand{\vfourHOneSetupGpuRatioMin}{1.83}" in numbers
+    # Only Llama-8B's steering misses H1a's margin.
+    assert (
+        r"\newcommand{\vfourHOneMarginMet}{3}" in numbers
+        and r"\newcommand{\vfourHOneBackbones}{4}" in numbers
+    )
     # 126 of Steer-Ortho's 128 setup GPU-seconds are forward-only inference.
     assert r"\newcommand{\vfourSteerSetupInferenceShareMin}{98}" in numbers
     h1 = (gen / "tab_v4_h1.tex").read_text()
