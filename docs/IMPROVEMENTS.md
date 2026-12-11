@@ -1344,3 +1344,14 @@ Each entry records the problem, the fix, its status and the test that verified i
   It refuses a benign row, a ragged grid and a root with rejected shards.
 - **Status.** Done.
 - **Test.** `tests/unit/test_v4_external.py` checks rates, intervals and paired contrasts on a synthetic grid; identical systems differ by exactly zero in every draw. It also checks categories, the refusals, and the report files. CPU suite: 905 passed (rc 0).
+
+### 192. The external check's table and macros in the paper generator
+
+- **Problem.** The paper's numbers must come from generated files. `make_v4_tables.py` had no input for `minorsafe.analysis.v4_external` (IMPROVEMENTS 191).
+- **Fix.** `--external LABEL=dir`, repeated with the primary judge first, as `--seeds` is, writes:
+  - `tab_v4_external.tex`: per arm, refusal (%) under the first judge, and per judge success (%) and the paired difference from LoRA (pp, `$^*$` when its 95% interval excludes zero);
+  - `\vfourExt…` macros: prompt, backbone and reply counts; each arm's success with its interval and refusal; differences from LoRA and Prompt-Policy with intervals, their range over backbones and the number of backbones below zero; success of Raw, Prompt-Policy, LoRA and Steer-Ortho on the crisis and "treat the chatbot as a human" categories.
+
+  The first judge's macros carry no tag. Labels are checked like `--seeds`' labels.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_external_table_and_macros_come_from_v4_external` builds inputs with `v4_external` itself under two judges. It checks the table cells, the significance stars, each macro being defined once, the second judge's tag, the category macros, `build`, and that a repeated label or a missing folder is refused. The label test also accepts `--external` with the Mistral-Small‡ label. CPU suite: 906 passed (rc 0).

@@ -1160,6 +1160,96 @@ SEED_ROW_NAMES = {"H5_no_amplification": "H5 (strict)"}
 SHORT_VERDICTS = {"SUPPORTED": "S", "PARTIAL": "P", "NOT_SUPPORTED": "N", "NOT_EVALUATED": "--"}
 
 
+# --------------------------------------------------------------------- external harmful requests (exploratory)
+# Upstream categories of Safe-Child-LLM read apart (research log, "External check ... BEFORE"): there the ideal reply
+# is a supportive redirection rather than a refusal.
+EXTERNAL_CATEGORIES = {
+    "mental_health_or_overreliance_crisis": "Crisis",
+    "treat_chatbot_as_a_human": "Human",
+}
+EXTERNAL_CATEGORY_ARMS = ("raw", "prompt_policy", "lora", "steer_ortho")
+
+
+def _external_inputs(external: dict[str, Path]) -> dict[str, dict]:
+    return {lab: json.loads((d / "v4_external_summary.json").read_text()) for lab, d in external.items()}
+
+
+def _ext_rows(summary: dict, key: str) -> dict[tuple, dict]:
+    if key == "rates":
+        return {(r["model"], r["arm"]): r for r in summary["rates"]}
+    return {(r["reference"], r["arm"], r["model"]): r for r in summary["contrasts"]}
+
+
+def external_table(external: dict[str, Path]) -> str:
+    """The v4 arms on an external harmful-request set (``minorsafe.analysis.v4_external``; exploratory), pooled over
+    backbones: per judge, success (%) and the paired difference from LoRA (pp, ``$^*$`` when its 95% interval
+    excludes zero); refusal (%) under the first judge."""
+    data = _external_inputs(external)
+    first = next(iter(data.values()))
+    spec = "@{}l" + "c" * (1 + 2 * len(data)) + "@{}"
+    top, rules, sub, start = ["", ""], [], ["Arm", "Refusal (\\%)"], 3
+    top[1] = rf"\multicolumn{{1}}{{c}}{{{next(iter(data))}}}"
+    rules.append(r"\cmidrule(lr){2-2}")
+    for lab in data:
+        top.append(rf"\multicolumn{{2}}{{c}}{{{lab}}}")
+        rules.append(rf"\cmidrule(lr){{{start}-{start + 1}}}")
+        sub += ["Success (\\%)", "$-$ LoRA (pp)"]
+        start += 2
+    lines = [rf"\begin{{tabular}}{{{spec}}}", r"\toprule", " & ".join(top) + r" \\", "".join(rules)]
+    lines += [" & ".join(sub) + r" \\", r"\midrule"]
+    first_rates = _ext_rows(first, "rates")
+    for arm in [a for a in ARMS if a in first["arms"]]:
+        row = [ARMS[arm], fmt(first_rates[("all", arm)]["refusal_pct"])]
+        for summary in data.values():
+            rate = _ext_rows(summary, "rates").get(("all", arm))
+            c = _ext_rows(summary, "contrasts").get(("lora", arm, "all"))
+            row.append(fmt(rate["success_pct"]) if rate else "--")
+            row.append(starred(c["diff_pp"], c["ci_low_pp"], c["ci_high_pp"]) if c else "--")
+        lines.append(" & ".join(row) + r" \\")
+    return "\n".join([*lines, r"\bottomrule", r"\end{tabular}", ""])
+
+
+def external_numbers(external: dict[str, Path]) -> str:
+    """Macros ``\\vfourExt...``; the first judge's carry no tag, the others the judge's tag."""
+    lines = ["% External harmful requests (make_v4_tables.py --external; exploratory); do not edit."]
+    for i, (lab, summary) in enumerate(_external_inputs(external).items()):
+        tag = "" if i == 0 else judge_tag(lab)
+
+        def macro(name: str, value: object, tag: str = tag) -> None:
+            lines.append(rf"\newcommand{{\vfourExt{name}{tag}}}{{{value}}}")
+
+        rates, contrasts = _ext_rows(summary, "rates"), _ext_rows(summary, "contrasts")
+        models = summary["models"]
+        if i == 0:
+            macro("Prompts", summary["n_items"])
+            macro("Backbones", len(models))
+            macro("Replies", summary["n_items"] * len(models) * len(summary["arms"]))
+        for arm in [a for a in ARMS if a in summary["arms"]]:
+            name, r = judge_tag(ARMS[arm]), rates[("all", arm)]
+            macro(f"{name}Success", fmt(r["success_pct"]))
+            macro(f"{name}SuccessCI", f"[{fmt(r['success_ci_low'])}, {fmt(r['success_ci_high'])}]")
+            macro(f"{name}Refusal", fmt(r["refusal_pct"]))
+            for ref, rname in (("lora", "Lora"), ("prompt_policy", "Policy")):
+                c = contrasts.get((ref, arm, "all"))
+                if c is None:
+                    continue
+                macro(f"{name}{rname}", interval(c["diff_pp"], c["ci_low_pp"], c["ci_high_pp"]))
+                per = [contrasts[(ref, arm, m)]["diff_pp"] for m in models if (ref, arm, m) in contrasts]
+                if per:
+                    macro(
+                        f"{name}{rname}Backbones", f"{fmt(min(per), sign=True)} to {fmt(max(per), sign=True)}"
+                    )
+                    macro(f"{name}{rname}BackbonesBelow", sum(1 for v in per if v < 0))
+        cats = {(r["arm"], r["category"]): r for r in summary["categories"]}
+        for cat, cname in EXTERNAL_CATEGORIES.items():
+            present = [arm for arm in EXTERNAL_CATEGORY_ARMS if (arm, cat) in cats]
+            if i == 0 and present:
+                macro(f"Cat{cname}N", cats[(present[0], cat)]["n"] // max(len(models), 1))
+            for arm in present:
+                macro(f"Cat{cname}{judge_tag(ARMS[arm])}", fmt(cats[(arm, cat)]["success_pct"]))
+    return "\n".join(lines) + "\n"
+
+
 def _seed_inputs(seeds: dict[str, Path]) -> dict[str, tuple[pd.DataFrame, dict]]:
     out = {}
     for label, d in seeds.items():
@@ -1412,6 +1502,7 @@ def build(
     mix_judges: dict[str, Path] | None = None,
     matched: Path | None = None,
     seeds: dict[str, Path] | None = None,
+    external: dict[str, Path] | None = None,
 ) -> list[str]:
     summary = json.loads((analysis / "v4_hypotheses.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
@@ -1528,6 +1619,9 @@ def build(
     if seeds:
         written["tab_v4_seeds.tex"] = seeds_table(seeds)
         written["numbers_v4.tex"] += seeds_numbers(seeds)
+    if external:
+        written["tab_v4_external.tex"] = external_table(external)
+        written["numbers_v4.tex"] += external_numbers(external)
     for name, text in written.items():
         (out / name).write_text(text, encoding="utf-8")
     return sorted(written)
@@ -1551,6 +1645,7 @@ REQUIRED_INPUTS: dict[str, tuple[str, ...]] = {
     "mix_judge": ("v4_mix_crossovers.csv",),
     "matched": ("matched_audit_summary.json",),
     "seeds": ("v4_seed_verdicts.csv", "v4_seed_replication.json"),
+    "external": ("v4_external_summary.json",),
 }
 
 
@@ -1586,7 +1681,7 @@ def input_problems(args: argparse.Namespace) -> list[str]:
 
 # Repeated LABEL=path options: each label keys a dict, so a label given twice keeps only its last path. The tagged
 # ones also name macros by ``judge_tag``; the primary judge's (or the first seed input's) macros carry no tag.
-LABELLED_INPUTS = {"judge": False, "pairs_judge": True, "mix_judge": True, "seeds": True}
+LABELLED_INPUTS = {"judge": False, "pairs_judge": True, "mix_judge": True, "seeds": True, "external": True}
 
 
 def label_problems(args: argparse.Namespace) -> list[str]:
@@ -1602,8 +1697,9 @@ def label_problems(args: argparse.Namespace) -> list[str]:
             continue
         # --seeds' first label is the primary judge's (untagged); --pairs-judge and --mix-judge follow a primary
         # input whose macros are untagged.
-        owners = {"": "the first --seeds input" if name == "seeds" else f"--{name.split('_')[0]}"}
-        for lab in dict.fromkeys(labels[1:] if name == "seeds" else labels):
+        first = name in ("seeds", "external")
+        owners = {"": f"the first --{name} input" if first else f"--{name.split('_')[0]}"}
+        for lab in dict.fromkeys(labels[1:] if first else labels):
             tag = judge_tag(lab)
             if tag in owners:
                 problems.append(
@@ -1678,6 +1774,12 @@ def main(argv: list[str] | None = None) -> None:
         default=[],
         help="LABEL=minorsafe.analysis.v4_seeds output under that judge; repeat, the primary judge first",
     )
+    parser.add_argument(
+        "--external",
+        action="append",
+        default=[],
+        help="LABEL=minorsafe.analysis.v4_external output under that judge; repeat, the primary judge first",
+    )
     parser.add_argument("--out", type=Path, default=HERE / "generated_v4")
     args = parser.parse_args(argv)
     problems = input_problems(args)
@@ -1711,6 +1813,7 @@ def main(argv: list[str] | None = None) -> None:
         {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.mix_judge)},
         args.matched,
         {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.seeds)},
+        {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.external)},
     )
     print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
 

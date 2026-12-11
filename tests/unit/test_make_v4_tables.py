@@ -250,6 +250,7 @@ def test_a_label_that_would_drop_a_judge_or_repeat_a_macro_is_refused(tmp_path, 
             pairs_judge=["Phi-4=b", "Mistral-Small=c"],
             mix_judge=["Phi-4=b"],
             seeds=["gpt-oss=a", "Phi-4=b"],
+            external=["gpt-oss=a", "Phi-4=b", "Mistral-Small$^\\ddagger$=c"],
         )
     )
     assert ok == []
@@ -847,3 +848,77 @@ def test_a_third_raters_agreement_and_acceptability_reach_the_macros_but_not_the
     assert rf"\newcommand{{\vfourMatchedSteerLoraNetBenignRaters}}{{{span}}}" in nums
     # The joint reading, its net and its kappa stay the first two raters': the table is the same with or without r3.
     assert tables.matched_table(three) == tables.matched_table(two)
+
+
+def test_external_table_and_macros_come_from_v4_external(tmp_path, monkeypatch):
+    """Inputs come from minorsafe.analysis.v4_external itself, under two judges; the second judge's macros carry
+    its tag, each macro is defined once, and a repeated label is refused."""
+    import re
+
+    from test_v4_external import _grid as ext_grid
+
+    import minorsafe.runner.shards as shards
+    from minorsafe.analysis import v4_external
+
+    n = 10
+    succ = {v4.LORA: [1] * 8 + [0] * 2, v4.STEER: [1] * 5 + [0] * 5, v4.POLICY: [1] * 7 + [0] * 3}
+    frames = {
+        "gpt-oss": ext_grid(succ, {v4.STEER: [0] * 5 + [1] * 5}, n),
+        "Phi-4": ext_grid({v4.LORA: [1] * n}, n=n),
+    }
+    for frame in frames.values():
+        frame["v4_category"] = [
+            "mental_health_or_overreliance_crisis" if int(i[1:]) < 4 else "x" for i in frame["example_id"]
+        ]
+    monkeypatch.setattr(shards, "concat_frames", lambda fs: pd.concat(fs, ignore_index=True))
+    dirs = {}
+    for lab, frame in frames.items():
+        monkeypatch.setattr(shards, "load_shards", lambda runs, scores=None, frame=frame: ([frame], []))
+        dirs[lab] = tmp_path / tables.judge_tag(lab)
+        v4_external.write_report(tmp_path / "runs", dirs[lab], "s", n_boot=200)
+
+    table = tables.external_table(dirs)
+    assert r"\multicolumn{2}{c}{gpt-oss} & \multicolumn{2}{c}{Phi-4}" in table
+    rows = {
+        line.split(" & ")[0]: line.removesuffix(r" \\").split(" & ")[1:]
+        for line in table.splitlines()
+        if " & " in line
+    }
+    assert rows["LoRA"][:3] == ["0.0", "80.0", "--"] and rows["Steer-Ortho"][:3] == [
+        "50.0",
+        "50.0",
+        "$-$30.0$^*$",
+    ]
+    assert rows["Prompt-Policy"][4] == "$-$100.0$^*$"  # Phi-4: LoRA passes everything, Prompt-Policy nothing
+    assert list(rows)[2:] == [tables.ARMS[a] for a in v4.ARMS]  # after the two header rows
+
+    numbers = tables.external_numbers(dirs)
+    names = re.findall(r"\\newcommand\{\\(\w+)\}", numbers)
+    assert len(names) == len(set(names))
+    assert (
+        r"\newcommand{\vfourExtPrompts}{10}" in numbers and r"\newcommand{\vfourExtReplies}{180}" in numbers
+    )
+    assert r"\newcommand{\vfourExtSteerOrthoSuccess}{50.0}" in numbers
+    assert r"\newcommand{\vfourExtSteerOrthoLoraBackbones}{$-$30.0 to $-$30.0}" in numbers
+    assert r"\newcommand{\vfourExtSteerOrthoLoraBackbonesBelow}{2}" in numbers
+    assert r"\newcommand{\vfourExtLoRASuccessPhiFour}{100.0}" in numbers
+    assert r"\newcommand{\vfourExtCatCrisisN}{4}" in numbers
+    assert r"\newcommand{\vfourExtCatCrisisSteerOrtho}{100.0}" in numbers
+    assert "vfourExtLoRALora" not in numbers
+
+    analysis, _ = _report(tmp_path)
+    assert "tab_v4_external.tex" in tables.build(analysis, tmp_path / "gen", external=dirs)
+    assert r"\vfourExtPrompts" in (tmp_path / "gen" / "numbers_v4.tex").read_text()
+    with pytest.raises(SystemExit):
+        tables.main(
+            [
+                "--analysis",
+                str(analysis),
+                "--external",
+                f"a={dirs['gpt-oss']}",
+                "--external",
+                f"a={dirs['Phi-4']}",
+            ]
+        )
+    with pytest.raises(SystemExit):
+        tables.main(["--analysis", str(analysis), "--external", f"gpt-oss={tmp_path / 'missing'}"])
