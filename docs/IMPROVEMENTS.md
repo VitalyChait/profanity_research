@@ -1330,4 +1330,5 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Effect on results.** None; nothing had been launched.
 - **Fix.** `remote.sh` now has `v4safechild` in its pattern, and the test checks that the two stage lists match.
 - **Status.** Done.
-- **Test.** `tests/unit/test_method_comparison.py::test_comparison_models_sets_the_backbones_of_a_single_gpu_run` reads the stage list from `run_comparison.sh`'s usage line and the one in `remote.sh`'s pattern, and requires them to be equal. It fails on the previous `remote.sh`. CPU suite: 902 passed.
+- **Test.** `tests/unit/test_method_comparison.py::test_comparison_models_sets_the_backbones_of_a_single_gpu_run` reads the stage list from `run_comparison.sh`'s usage line and the one in `remote.sh`'s pattern, and requires them to be equal. It fails on the previous `remote.sh`.
+- **Correction (11 December).** Commit `fa733a6` went in with one failing test. `tests/unit/test_extra_pairs.py::test_v4age15gap_stage_dry_run_and_expected_arms` also pinned the pattern's old ending (`…v4age15bb)`). My suite command piped pytest into `tail`, so the failure did not stop the commit. The test now checks that `v4age15gap` is in `remote.sh`'s stage list. CPU suite: 902 passed (exit code checked).

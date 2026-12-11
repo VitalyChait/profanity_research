@@ -111,7 +111,8 @@ def test_v4age15gap_stage_dry_run_and_expected_arms():
     lora = next(ln for ln in lines if "m2_lora" in ln)
     assert "age15_benign" in lora.split("concepts: [", 1)[1].split("]", 1)[0]
     src = (REPO_ROOT / "scripts" / "remote.sh").read_text()
-    assert "v4tunedfull|v4age15gap|v4age15confirm|v4age15alt|v4age15bb)" in src
+    (remote_stages,) = re.findall(r"\^comparison_\(([a-z0-9|]+)\)", src)
+    assert "v4age15gap" in remote_stages.split("|")
 
 
 def test_v4age15gap_can_confirm_on_the_reserve_split_only():
