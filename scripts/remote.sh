@@ -17,7 +17,7 @@ set -euo pipefail
 #   test-all [profile] [flags]   Sync and execute full local/GPU verification suite (`run_all_tests.sh`)
 #   autopilot [profile] [flags]  Sync, validate setup/preflight/HF gates, then launch full unattended sequence in background
 #   run <phase> [profile] [--detach] [--no-sync]
-#                                phase may also be comparison_<dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency>[_<model>]
+#                                phase may also be comparison_<dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt|v4age15bb>[_<model>]
 #                                (scripts/run_comparison.sh); COMPARISON_MODELS=a,b,c sets the backbones of a single-GPU run;
 #                                with COMPARISON_GPUS=0,1, an even number of backbones runs as consecutive pairs
 #                                Sync and execute a phase, or use the deployed checkout with --no-sync
@@ -30,8 +30,7 @@ set -euo pipefail
 # owned-process matching and the duplicate-launch check.
 #   status                       Show remote live status, autopilot state, GPU utilization, and log tail
 #   logs                         Stream remote results/logs/latest.log
-#   exec '<command>'             Run a command inside REMOTE_DIR without syncing (STAGE_HF_TOKEN=1 stages HF_TOKEN;
-#                                STAGE_MISTRAL_KEY=1 also stages MISTRAL_KEY, for a judge served by the Mistral API)
+#   exec '<command>'             Run a command inside REMOTE_DIR without syncing (STAGE_HF_TOKEN=1 stages HF_TOKEN)
 #   pull                         Rsync results/ back from the remote server (excluding weights)
 #   pull-artifacts [root]        Rsync every artifact store under results/ (or results/<root>/artifacts) back,
 #                                including adapter/guard/steering weights (A2)
@@ -109,7 +108,8 @@ CLI_OVERRIDES=()
 # REMOTE_DIR lets a second checkout (e.g. a publication branch) live beside the main one; the path and marker
 # guards below still apply to it.
 for _var in REQUIRE_EXCLUSIVE MAX_IDLE_GPU_MEM_MB MAX_IDLE_GPU_UTIL_PCT REMOTE_PROFILE VPN_CHECK_TIMEOUT COMPARISON_GPUS \
-    COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_MODELS MINORSAFE_GPU_LOCK_DIR REMOTE_DIR; do
+    COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_MODELS MINORSAFE_GPU_LOCK_DIR REMOTE_DIR \
+    CUDA_VISIBLE_DEVICES HF_HOME; do
     if [[ -n "${!_var+set}" ]]; then
         CLI_OVERRIDES+=("${_var}=${!_var}")
     fi
@@ -195,7 +195,8 @@ fi
 
 RSYNC_SSH="ssh -p ${REMOTE_PORT} -o ConnectTimeout=${VPN_CHECK_TIMEOUT} -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o ServerAliveCountMax=4"
 if [[ -n "${REMOTE_SSH_KEY:-}" ]] && [[ -f "${REMOTE_SSH_KEY}" ]]; then
-    RSYNC_SSH+=" -i ${REMOTE_SSH_KEY}"
+    printf -v _remote_ssh_key_q '%q' "${REMOTE_SSH_KEY}"
+    RSYNC_SSH+=" -i ${_remote_ssh_key_q}"
 fi
 
 _REMOTE_CLEANUP_FILES=()
@@ -204,8 +205,9 @@ _REMOTE_CLEANUP_FILES=()
 HF_STAGE_ID="$(date +%s%N 2>/dev/null || date +%s).$$"
 HF_STAGE_FILE="~/.cache/minorsafe/.hf_token.${HF_STAGE_ID}.env"
 _HF_STAGED=0
+_REMOTE_TERM_CODE=""
 cleanup_remote() {
-    local status=$?
+    local status="${_REMOTE_TERM_CODE:-$?}"
     local f
     for f in "${_REMOTE_CLEANUP_FILES[@]:-}"; do
         [[ -n "${f}" && -f "${f}" ]] && rm -f "${f}" || true
@@ -220,7 +222,13 @@ cleanup_remote() {
         "${AUTH_PREFIX[@]}" ssh "${SSH_OPTS[@]}" "${REMOTE_TARGET}" "rm -f ${HF_STAGE_FILE}" >/dev/null 2>&1 || true
     fi
 }
-trap cleanup_remote EXIT INT TERM
+on_signal_remote() {
+    _REMOTE_TERM_CODE="$1"
+    exit "$1"
+}
+trap cleanup_remote EXIT
+trap 'on_signal_remote 130' INT
+trap 'on_signal_remote 143' TERM
 
 AUTH_PREFIX=()
 _HAS_PASSWORD=0
@@ -396,26 +404,18 @@ remote_env_prefix() {
     echo "${parts};"
 }
 
-_stage_mistral_key() {
-    [[ "${STAGE_MISTRAL_KEY:-0}" == "1" && -n "${MISTRAL_KEY:-}" ]]
-}
-
 _staged_env() {
-    # The credentials one launch hands over: HF_TOKEN, and MISTRAL_KEY only when STAGE_MISTRAL_KEY=1.
+    # The one credential a launch hands over: HF_TOKEN.
     if [[ -n "${HF_TOKEN:-}" ]]; then printf 'export HF_TOKEN=%q\n' "${HF_TOKEN}"; fi
-    if _stage_mistral_key; then printf 'export MISTRAL_KEY=%q\n' "${MISTRAL_KEY}"; fi
     return 0
 }
 
 stage_remote_hf_token() {
-    if [[ -z "${HF_TOKEN:-}" ]] && ! _stage_mistral_key; then
+    if [[ -z "${HF_TOKEN:-}" ]]; then
         return 0
     fi
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
-        local names="HF_TOKEN=***"
-        if [[ -z "${HF_TOKEN:-}" ]]; then names=""; fi
-        if _stage_mistral_key; then names="${names:+${names} }MISTRAL_KEY=***"; fi
-        echo "[remote] DRY_RUN: stage ${names} over ssh stdin to ${HF_STAGE_FILE}"
+        echo "[remote] DRY_RUN: stage HF_TOKEN=*** over ssh stdin to ${HF_STAGE_FILE}"
         return 0
     fi
     check_vpn_reachable
@@ -629,7 +629,7 @@ EOF
         CMP_STAGE=""
         CMP_MODEL=""
         DUAL=0
-        if [[ "${PHASE}" =~ ^comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency)(_([a-z0-9_]+))?$ ]]; then
+        if [[ "${PHASE}" =~ ^comparison_(dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt|v4age15bb)(_([a-z0-9_]+))?$ ]]; then
             CMP_STAGE="${BASH_REMATCH[1]}"
             CMP_MODEL="${BASH_REMATCH[3]}"
         fi
@@ -654,14 +654,14 @@ EOF
         fi
         ENV_PRE="$(remote_env_prefix "${RUN_PROFILE}" "${DUAL}" "${NO_SYNC}")"
         if [[ "${PHASE}" == "msba" ]]; then
-            RUN_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_msba.sh '${RUN_PROFILE}'"
+            RUN_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash backup/scripts/run_msba.sh '${RUN_PROFILE}'"
         elif [[ -n "${CMP_STAGE}" ]]; then
             CMP_ENV=""
             if [[ -n "${COMPARISON_MODELS:-}" && ! "${COMPARISON_MODELS}" =~ ^[a-z0-9_]+(,[a-z0-9_]+)*$ ]]; then
                 echo "[remote] ERROR: COMPARISON_MODELS must be comma-separated model aliases." >&2
                 exit 2
             fi
-            for var in COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_GPUS COMPARISON_MODELS; do
+            for var in COMPARISON_TAG COMPARISON_COUNT COMPARISON_SEED COMPARISON_GPUS COMPARISON_MODELS AGE15_EVAL_SET AGE15_PAIRS AGE15_BB_PAIRS AGE15_CAPABILITY; do
                 [[ -n "${!var:-}" ]] && CMP_ENV+=" export ${var}=$(printf '%q' "${!var}");"
             done
             REQUIRE_LAUNCHER=""
@@ -743,7 +743,7 @@ EOF
         ;;
 
     status)
-        run_ssh "cd '${REMOTE_DIR}' && ( .venv/bin/python -m minorsafe.cli status || true ) && echo '--- autopilot ---' && ( [ -f results/logs/autopilot.status ] && cat results/logs/autopilot.status || echo 'no autopilot status' ) && echo '--- tmux ---' && ( tmux ls 2>/dev/null || echo 'no tmux sessions' ) && echo '--- background procs ---' && ( ( pgrep -af '[r]un_autopilot\.sh|[m]inorsafe\.cli|[r]un_msba\.sh|[r]un_all_tests\.sh|[r]un_phase\.sh' || echo 'no detached minorsafe procs' ) | sed -E 's/HF_TOKEN=[^[:space:]]+/HF_TOKEN=***/g' ) && echo '--- GPUs ---' && ( nvidia-smi --query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu --format=csv,noheader 2>/dev/null || echo 'no nvidia-smi' ) && echo '--- latest log ---' && ( [ -f results/logs/latest.log ] && tail -n 15 results/logs/latest.log || echo 'no logs yet' )"
+        run_ssh "cd '${REMOTE_DIR}' && ( .venv/bin/python -m minorsafe.cli status || true ) && echo '--- autopilot ---' && ( [ -f results/logs/autopilot.status ] && cat results/logs/autopilot.status || echo 'no autopilot status' ) && echo '--- tmux ---' && ( tmux ls 2>/dev/null || echo 'no tmux sessions' ) && echo '--- background procs ---' && ( ( pgrep -af '[r]un_autopilot\.sh|[m]inorsafe\.cli|[r]un_msba\.sh|[r]un_all_tests\.sh|[r]un_phase\.sh|[r]un_comparison\.sh|[l]aunch_comparison\.py|[d]ownload_models\.py|[V]LLM::EngineCore|[v]llm\.worker' || echo 'no detached minorsafe procs' ) | sed -E 's/HF_TOKEN=[^[:space:]]+/HF_TOKEN=***/g' ) && echo '--- GPUs ---' && ( nvidia-smi --query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu --format=csv,noheader 2>/dev/null || echo 'no nvidia-smi' ) && echo '--- latest log ---' && ( [ -f results/logs/latest.log ] && tail -n 15 results/logs/latest.log || echo 'no logs yet' )"
         ;;
 
     logs)
@@ -759,7 +759,7 @@ EOF
         # STAGE_HF_TOKEN=1 stages HF_TOKEN as a launch does (owner-only file over ssh stdin, deleted when read),
         # for a command that reads gated Hub data, e.g. the release exporter. The token never enters argv.
         EXEC_PRE=""
-        if { [[ "${STAGE_HF_TOKEN:-0}" == "1" && -n "${HF_TOKEN:-}" ]]; } || _stage_mistral_key; then
+        if [[ "${STAGE_HF_TOKEN:-0}" == "1" && -n "${HF_TOKEN:-}" ]]; then
             stage_remote_hf_token
             EXEC_PRE="if [ -f ${HF_STAGE_FILE} ]; then . ${HF_STAGE_FILE} && rm -f ${HF_STAGE_FILE}; fi; "
         fi
@@ -971,15 +971,19 @@ echo '[lab1-to-lab2] verified ${rel}'"
         ;;
 
     test-all)
-        PROF="${1:-${REMOTE_PROFILE}}"
-        if [[ $# -ge 1 ]]; then
+        PROF="${REMOTE_PROFILE}"
+        if [[ $# -ge 1 && "$1" != -* ]]; then
+            PROF="$1"
             shift
         fi
-        EXTRA_FLAGS="$*"
+        EXTRA_FLAGS=""
+        if [[ $# -gt 0 ]]; then
+            printf -v EXTRA_FLAGS ' %q' "$@"
+        fi
         run_rsync_push
         stage_remote_hf_token
         ENV_PRE="$(remote_env_prefix "${PROF}")"
-        run_ssh "${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_all_tests.sh '${PROF}' ${EXTRA_FLAGS}"
+        run_ssh "${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_all_tests.sh '${PROF}'${EXTRA_FLAGS}"
         ;;
 
     autopilot)
@@ -1032,7 +1036,7 @@ echo '[lab1-to-lab2] verified ${rel}'"
         fi
 
         stage_remote_hf_token
-        AUTO_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_autopilot.sh '${PROF}'"
+        AUTO_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash backup/scripts/run_autopilot.sh '${PROF}'"
         if [[ "${#AUTO_ARGS[@]}" -gt 0 ]]; then
             for arg in "${AUTO_ARGS[@]}"; do
                 AUTO_CMD+=" $(printf '%q' "${arg}")"
@@ -1052,12 +1056,15 @@ if [ -f "\${PID_FILE}" ]; then
         exit 1
     fi
 fi
+AUTOPILOT_PIDFILE="\$(ms_launch_pidfile '${REMOTE_DIR}' 'minorsafe_autopilot')"
 if command -v tmux >/dev/null 2>&1; then
     tmux new-session -d -s 'minorsafe_autopilot' bash -lc $(printf '%q' "${AUTO_CMD}")
+    tmux display-message -p -t '=minorsafe_autopilot:' '#{pane_pid}' > "\${AUTOPILOT_PIDFILE}" 2>/dev/null || true
     echo "[remote] Started detached tmux session 'minorsafe_autopilot'."
 else
     setsid nohup bash -lc $(printf '%q' "${AUTO_CMD}") > '${REMOTE_DIR}/results/logs/autopilot_detached.log' 2>&1 < /dev/null &
     DETACH_PID="\$!"
+    echo "\${DETACH_PID}" > "\${AUTOPILOT_PIDFILE}"
     sleep 2
     kill -0 "\${DETACH_PID}" 2>/dev/null || { echo "[remote] ERROR: Autopilot failed to stay running after launch." >&2; exit 1; }
     echo "[remote] Started detached autopilot PID \${DETACH_PID} on \$(hostname)."
