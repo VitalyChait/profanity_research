@@ -24,7 +24,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - [x] Reproducibility check passed: `prompt_steer_band3` at seed 1 matches the Track C seed-1 parent (`v4age15confirm_c1s1_dual`) on 1,900 of 1,900 replies. The three seed-0 copies, generated on 7 and 8 December, were 100% identical (1,900 of 1,900 replies). So about a quarter of J1 duplicates replies that exist already; the three LoRA arms are new.
 - **Done when** the seed-1 and pooled numbers are logged and ready for the paper's tuned-arm paragraph.
 
-### High-effort re-score of the confirmatory grid [running on lab2 since 15:34]
+### High-effort re-score of the confirmatory grid [done 8 Dec]
 
 - [x] `job_hiall.sh` added the six remaining arms to `method_comparison_v4test_v1_dual_hicore` (done 22:11; 36 of 36 shards carry `f800561402bf`).
 - [x] Restored to lab1, and ran the full `analysis.v4` evaluate and `scripts/v4_rethreshold.py` with `--scores f800561402bf` (22:40; `results/acl2027/v4_analysis_gptoss_high/`, `judge_sensitivity/v4test_high_full_refit_{4553,4535}/`). Same verdicts as the primary except H5: PARTIAL (2/12, Steer-Ortho worse on both Llamas) against NOT_SUPPORTED. See the log. That gives H1–H5 under the high-effort judge, at the runs' rule and at the judge's own Phase 2 rule. No GPU needed.
@@ -115,7 +115,7 @@ Status: **[running]**, **[queued]** (starts by itself), **[needs author]** (wait
   - 19: whether to move the encoder's 46.7% benign fallback (now in the Guards paragraph and Appendix C, IMPROVEMENTS 150) beside H2.
 - [ ] Open (14 recorded as deviations in the Track C spec §8): 17's redistribution decision for the author (release path, round trip and manifest done, IMPROVEMENTS 149; parse counts, 148); 18 (tuned-LoRA forward-only setup tokens: confirmed, deferred until a tuned-arm cost comparison). The `prereg.py` stamp precedence is fixed (IMPROVEMENTS 144).
 
-## 2b. Next research priority: the matched human audit [sheet built; needs author for rating time]
+## 2b. Next research priority: the matched human audit [sheets with the author since 10 Dec 14:48]
 
 Moved up from §5 on 9 December (recommendation 3). The parameter search has recovered the tuned arms, and J2 has shown which findings replicate. The question most likely to change the paper now is whether humans prefer the replies the judges rank higher.
 
@@ -134,7 +134,7 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
   - [x] **[author]** Rating time: the author rates on 10 December (said 9 Dec, 16:00). The sheet goes to the workstation before then.
   - [x] Scorer with tests (`minorsafe.analysis.matched_audit`, IMPROVEMENTS 164); checked end to end on lab1 with a fake sheet. Command in the spec, §7 step 3.
   - [x] Sheet on the workstation (16:15): `profanity_research_acl/results/acl2027/matched_audit/sheet/review/` with `STEPS_WINDOWS.txt` (IMPROVEMENTS 162); the key stays on lab1.
-  - [ ] **[author, 10 Dec]** Rate `rater_1.csv`; send `rater_2.csv` to Julio. Returned sheets go in `returns/`, then Claude snapshots and scores them.
+  - [ ] **[author]** Rate `rater_1.csv`; send `rater_2.csv` to Julio. Both blank sheets and the instructions are in the Windows Downloads folder, `matched_audit_sheets\` (10 Dec, 14:48). Returned sheets go in `returns/` (or tell Claude where they are), then Claude snapshots and scores them.
   - [x] Intake ready (`scripts/intake_matched_returns.py`, IMPROVEMENTS 172), along with the appendix table generator (`make_v4_tables.py --matched`, 171) and the test-mix interval (170).
   - [ ] Appendix paragraph and table.
 
@@ -152,6 +152,7 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
   - the Track B bake-off (reasoning effort as the main confound; 16 configurations; the run-to-run noise of ±0.03 κ);
   - H1–H5 under the high-effort judge (after the re-score) and under refit rules;
   - the tuned arms with J1's seed-1 check;
+  - the seed replication over seeds 0–2 (J2 and J4) under gpt-oss and Phi-4. The generator writes its table and macros (`--seeds`, IMPROVEMENTS 176), and they wait for lab1 to regenerate with both three-seed outputs. Two seed-0 sentences may need a qualifier, which is part of decision 2: the mix paragraph's "the judges split" (gpt-oss's side flips with the seed), and Prompt-Concise's vague-twin rate (2.8% at seed 0, 8.6% at seed 2 under gpt-oss; not under Phi-4);
   - Track C;
   - judge test-retest.
   - Done in Appendix C (9 Dec, exploratory): joint pair success and request-mix sensitivity (IMPROVEMENTS 157–160). Whether either gets a main-text sentence is part of decision 2.
@@ -181,4 +182,4 @@ Updated 9 December, afternoon.
 1. [x] J3's deciding gpt-oss read-out (9 Dec, 14:57): no arm passes §7.5's gate, and the validity check reproduces. Spec outcome: the negative result is reported, with no `v4_test` run. `results/acl2027/age15_gap/bb1_gptoss/`.
 2. [x] The matched audit's sheet builder and sheet (§2b). The author rates on 10 December.
 2b. [x] J4, the seed-2 grid (done 21:31). gpt-oss: H1a and H5 seed-sensitive, the other six robust. Phi-4: all eight robust. Where the seed results go in the paper waits for decision 2.
-3. **Paper:** fold in J1, J2, the joint pair measure and the mix sensitivity (IMPROVEMENTS 157–158), and J3's result, once the author settles the framing decisions in §3.
+3. **Paper:** fold in J1, J2 and J4, the joint pair measure and the mix sensitivity (IMPROVEMENTS 157–158), and J3's result, once the author settles the framing decisions in §3.
