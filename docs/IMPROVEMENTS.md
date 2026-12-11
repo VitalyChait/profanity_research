@@ -1284,3 +1284,15 @@ Each entry records the problem, the fix, its status and the test that verified i
   - The joint reading, its net and its κ stay the first two raters', so the table is identical with or without a third sheet.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py`: the cells and the new macros are checked in `test_matched_audit_table_and_macros_use_the_raters_joint_ordering` and in the new `test_a_third_raters_agreement_and_acceptability_reach_the_macros_but_not_the_joint_reading`. Both tests fail on the previous generator. CPU suite: 898 passed.
+
+### 187. The audit macros weight acceptability back to the test set and show each rater's own net
+
+- **Problem.** The `…Accept<Arm>` macros (IMPROVEMENTS 186) used unweighted shares. The sample oversamples the pairs that gpt-oss splits, where one reply fails by construction, so unweighted acceptance understates it for the test set: for LoRA against Prompt-Policy, 58–77% unweighted against 78–93% weighted. Also, the joint reading keeps only the items on which the two planned raters agree, so its benign net (+28.5 for Prompt-Policy − LoRA) hid a split: two of the three raters, read alone, favoured LoRA on benign prompts.
+- **How it was found.** Drafting the audit's appendix paragraph from the scored summary, 11 December.
+- **Effect on results.** None. The paper did not yet use these macros.
+- **Fix.**
+  - `…Accept<Arm>` and `…AcceptNeither` now take each rater's weighted share.
+  - New `…NetBenignRaters` and `…NetRestrictedRaters` give the range of the raters' own weighted nets, without the joint reading.
+  - New `\vfourMatchedAgreeRange` and `\vfourMatchedAgreeJudgeSplitRange` give the agreement over every judge and comparison, so the text quotes no number by hand.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py`: the three-rater test checks the weighted acceptability range and the per-rater benign range. The joint-ordering test checks the two judge-wide ranges. Both fail on the previous generator. CPU suite: 898 passed.

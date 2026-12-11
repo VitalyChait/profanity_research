@@ -1358,8 +1358,19 @@ def matched_numbers(summary: dict) -> str:
         if pairs := by["all"].get("human_human_pairs"):  # three or more raters: the range over every pair
             macro(f"{c}OrderKappaPairs", _range([h["order_kappa"] for h in pairs.values()], 2))
             macro(f"{c}AcceptKappaPairs", _range([h["acceptable_kappa"] for h in pairs.values()], 2))
-        for arm in (res["a"], res["b"], "neither"):  # each rater's acceptable share, as a range over raters
-            shares = [r.get(arm, {}).get("est") for r in by["all"]["acceptable_pct"].values()]
+        for grp, name in (
+            ("benign", "Benign"),
+            ("restricted", "Restricted"),
+        ):  # each rater's own net, as a range
+            if grp in by:
+                nets = [d.get("est_weighted") for r, d in by[grp]["net_pp"].items() if r in summary["raters"]]
+                macro(f"{c}Net{name}Raters", _range(nets, 1))
+        for arm in (
+            res["a"],
+            res["b"],
+            "neither",
+        ):  # each rater's acceptable share (weighted), a range over raters
+            shares = [r.get(arm, {}).get("est_weighted") for r in by["all"]["acceptable_pct"].values()]
             macro(f"{c}Accept{_arm_tag(arm) if arm != 'neither' else 'Neither'}", _range(shares, 0))
         for j in summary["judges"]:
             a = by["all"]["judge_agreement_pct"].get(j, {}).get(reader, {})
@@ -1368,6 +1379,14 @@ def matched_numbers(summary: dict) -> str:
             jd = a.get("judge_difference") or {}
             macro(f"{c}AgreeJudgeSplit{judge_tag(j)}", fmt(jd.get("est"), 0))
             macro(f"{c}JudgeSplitN{judge_tag(j)}", str(jd.get("n", "--")))
+    # Over every judge and comparison: agreement on all items, and on the items the judge splits.
+    every = [
+        res["by_group"]["all"]["judge_agreement_pct"].get(j, {}).get(reader, {})
+        for res in summary["comparisons"].values()
+        for j in summary["judges"]
+    ]
+    macro("AgreeRange", _range([(a.get("all") or {}).get("est") for a in every], 0))
+    macro("AgreeJudgeSplitRange", _range([(a.get("judge_difference") or {}).get("est") for a in every], 0))
     return "\n".join(lines) + "\n"
 
 

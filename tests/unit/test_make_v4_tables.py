@@ -719,6 +719,14 @@ def test_matched_audit_table_and_macros_use_the_raters_joint_ordering(tmp_path):
     ):
         assert rf"\vfourMatchedSteerLora{name}}}" in nums
     assert "KappaPairs" not in nums  # two raters: the one pair is OrderKappa
+    assert (
+        rf"\newcommand{{\vfourMatchedAgreeJudgeSplitRange}}{{{tables.fmt(ag['judge_difference']['est'], 0)}}}"
+        in nums
+    )
+    assert (
+        rf"\newcommand{{\vfourMatchedAgreeRange}}{{{tables.fmt(allg['judge_agreement_pct']['gpt-oss']['combined']['all']['est'], 0)}}}"
+        in nums
+    )
     analysis = tmp_path / "analysis"
     analysis.mkdir()
     (analysis / "v4_hypotheses.json").write_text(json.dumps({"hypotheses": {}}))
@@ -831,7 +839,10 @@ def test_a_third_raters_agreement_and_acceptability_reach_the_macros_but_not_the
     assert r"\newcommand{\vfourMatchedRaters}{3}" in nums
     kappas = [h["order_kappa"] for h in allg["human_human_pairs"].values()]
     assert rf"\newcommand{{\vfourMatchedSteerLoraOrderKappaPairs}}{{{tables._range(kappas, 2)}}}" in nums
-    shares = [allg["acceptable_pct"][r]["lora"]["est"] for r in ("r1", "r2", "r3")]
+    shares = [allg["acceptable_pct"][r]["lora"]["est_weighted"] for r in ("r1", "r2", "r3")]
     assert rf"\newcommand{{\vfourMatchedSteerLoraAcceptLora}}{{{tables._range(shares, 0)}}}" in nums
+    by = three["comparisons"]["steer_ortho_vs_lora"]["by_group"]
+    nets = [by["benign"]["net_pp"][r]["est_weighted"] for r in ("r1", "r2", "r3")]  # not the joint reading's
+    assert rf"\newcommand{{\vfourMatchedSteerLoraNetBenignRaters}}{{{tables._range(nets, 1)}}}" in nums
     # The joint reading, its net and its kappa stay the first two raters': the table is the same with or without r3.
     assert tables.matched_table(three) == tables.matched_table(two)
