@@ -32,7 +32,9 @@ PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4 <test root>/runs/main_g
     --pairs-judge "gpt-oss high=results/acl2027/v4_pairs/gptoss_high" \
     --mix results/acl2027/v4_mix/gptoss --mix-judge Phi-4=results/acl2027/v4_mix/phi4 \
     --mix-judge "Mistral-Small\$^\\ddagger\$=results/acl2027/v4_mix/msmall" \
-    --mix-judge "gpt-oss high=results/acl2027/v4_mix/gptoss_high"
+    --mix-judge "gpt-oss high=results/acl2027/v4_mix/gptoss_high" \
+    --seeds "gpt-oss (primary)=results/acl2027/v4_seed_replication_s012/gptoss" \
+    --seeds "Phi-4=results/acl2027/v4_seed_replication_s012/phi4"
 .venv/bin/python report/acl2027/make_v4_figures.py \
     --mix gpt-oss=results/acl2027/v4_mix/gptoss --mix Phi-4=results/acl2027/v4_mix/phi4 \
     --mix "Mistral-Small‡=results/acl2027/v4_mix/msmall" --mix "gpt-oss high=results/acl2027/v4_mix/gptoss_high"
@@ -48,6 +50,16 @@ The `--pairs` and `--mix` inputs are exploratory read-outs (IMPROVEMENTS 157–1
 ```bash
 PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4_pairs <test root>/runs/main_grid --scores <digest> --out results/acl2027/v4_pairs/<judge>
 PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4_mix --runs <test root>/runs/main_grid --scores <digest> --out results/acl2027/v4_mix/<judge>
+```
+
+The `--seeds` inputs compare the confirmatory grid at seeds 0, 1 and 2 under one judge each (J2 and J4; seeds after
+the first and the pooled column are exploratory). They give `tab_v4_seeds.tex` and the `\vfourSeeds…` macros
+(IMPROVEMENTS 176):
+
+```bash
+PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4_seeds --runs <seed-0 root>/runs/main_grid \
+    --runs <seed-1 root>/runs/main_grid --runs <seed-2 root>/runs/main_grid --scores <digest> \
+    --out results/acl2027/v4_seed_replication_s012/<judge>
 ```
 
 3. Build `main_v4.pdf` locally (fetches `acl.sty` and `acl_natbib.bst` into `build/` on first run; uses `pdflatex` + `bibtex` in `~/.local/texlive`):

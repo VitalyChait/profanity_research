@@ -152,7 +152,7 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
   - the Track B bake-off (reasoning effort as the main confound; 16 configurations; the run-to-run noise of ±0.03 κ);
   - H1–H5 under the high-effort judge (after the re-score) and under refit rules;
   - the tuned arms with J1's seed-1 check;
-  - the seed replication over seeds 0–2 (J2 and J4) under gpt-oss and Phi-4. The generator writes its table and macros (`--seeds`, IMPROVEMENTS 176), and they wait for lab1 to regenerate with both three-seed outputs. Two seed-0 sentences may need a qualifier, which is part of decision 2: the mix paragraph's "the judges split" (gpt-oss's side flips with the seed), and Prompt-Concise's vague-twin rate (2.8% at seed 0, 8.6% at seed 2 under gpt-oss; not under Phi-4);
+  - the seed replication over seeds 0–2 (J2 and J4) under gpt-oss and Phi-4. Its table and macros are generated from both three-seed outputs (`tab_v4_seeds.tex`, `\vfourSeeds…`; 11 Dec, 14:08). Two seed-0 sentences may need a qualifier, which is part of decision 2: the mix paragraph's "the judges split" (gpt-oss's side flips with the seed), and Prompt-Concise's vague-twin rate (2.8% at seed 0, 8.6% at seed 2 under gpt-oss; not under Phi-4);
   - Track C;
   - judge test-retest.
   - Done in Appendix C (9 Dec, exploratory): joint pair success and request-mix sensitivity (IMPROVEMENTS 157–160). Whether either gets a main-text sentence is part of decision 2.

@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 11 December 2026, 13:19 EST)
+## Current status (updated 11 December 2026, 14:08 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -20,7 +20,7 @@ Keep this block current. The dated entries below it record each session, newest 
   - Under Phi-4, Prompt-Concise's vague twins do not rise at seed 2 (5, 10, 7 of 360). LoRA's do (17, 20, 23).
   - J4 is done. Where the seed results go in the paper is decision 2.
 - *Fixes:* the table generator refuses inputs it would skip, and now has a seed table (IMPROVEMENTS 175–176). A shard whose score file lacks its record is now rejected for that reason (177). The read-out script now restores each score's `.json` record. The generator also refuses a judge label it would drop or whose macros it would define twice (178). Later seeds' macro names never hold a digit (179). The diagnostics summary names the ablation root's rejected shards (180), the mix figure refuses a judge label it would drop (181), and so does the matched-audit scorer for raters and judges (182).
-- *11 December:* the VPN is down again (since at least 10:55). Nothing runs remotely, and the three-seed seed table waits for lab1.
+- *11 December:* the VPN was down from at least 10:55 to 14:07. Then lab1 was synced, and the seed table (`tab_v4_seeds.tex`, `\vfourSeeds…`) was generated from both judges' three-seed outputs and committed. The paper does not use it yet (decision 2).
 
 **9 December, afternoon (from 14:05; four recommendations pasted in: a joint Slice A pair measure, a request-mix sensitivity, the matched human audit moved up, a runner-to-analysis test):**
 - *J3 resumed.* The local chain stopped with the previous session, before syncing lab2 and marking the transfer. Both steps were done by hand at 14:06, and queue 7 (gpt-oss) is scoring the gate run.
