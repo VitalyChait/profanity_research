@@ -708,6 +708,26 @@ def test_a_one_sheet_matched_summary_is_marked_provisional_and_never_joint():
     assert all_row.split(" & ")[4] == "--"  # no second rater, no kappa
 
 
+def test_every_later_seed_gets_a_macro_name_without_digits(tmp_path, monkeypatch):
+    """Seeds were named by a four-entry map, so seed 0 or 5 as a later seed put a digit in a macro name, which
+    LaTeX reads as the name's end."""
+    from test_analysis_v4 import _setup
+    from test_v4_seeds import _seeded
+
+    from minorsafe.analysis import v4_seeds
+
+    roots = {"r0": _seeded(7), "r1": _seeded(0), "r2": _seeded(5)}
+    monkeypatch.setattr(v4_seeds, "load_root", lambda rd, scores: (roots[rd.name], _setup(), ["d"]))
+    v4_seeds.write_replication([tmp_path / r for r in roots], tmp_path / "seeds", "d")
+    names = [
+        line.split("}{")[0].removeprefix(r"\newcommand{")
+        for line in tables.seeds_numbers({"gpt-oss": tmp_path / "seeds"}).splitlines()
+        if line.startswith(r"\newcommand")
+    ]
+    assert r"\vfourSeedsMeanAbsDiffZero" in names and r"\vfourSeedsShareSteerLoraFive" in names
+    assert not any(c.isdigit() for n in names for c in n), names
+
+
 def test_seed_table_and_macros_mark_a_verdict_that_differs_from_the_first_seed(tmp_path, monkeypatch):
     """Inputs come from minorsafe.analysis.v4_seeds itself: under one judge seed 2 shifts Steer-Ortho on m1, under
     the other the three seeds agree."""

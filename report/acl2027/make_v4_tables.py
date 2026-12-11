@@ -1158,7 +1158,6 @@ def mix_numbers(cross: pd.DataFrame, judges: dict[str, pd.DataFrame] | None = No
 SEED_ROWS = (*HYPOTHESES, "H5_no_amplification")
 SEED_ROW_NAMES = {"H5_no_amplification": "H5 (strict)"}
 SHORT_VERDICTS = {"SUPPORTED": "S", "PARTIAL": "P", "NOT_SUPPORTED": "N", "NOT_EVALUATED": "--"}
-_SEED_WORDS = {1: "One", 2: "Two", 3: "Three", 4: "Four"}
 
 
 def _seed_inputs(seeds: dict[str, Path]) -> dict[str, tuple[pd.DataFrame, dict]]:
@@ -1254,7 +1253,7 @@ def seeds_numbers(seeds: dict[str, Path]) -> str:
         macro("Cells", s["n_cells"])
         for k in later:
             d = s[f"{k}_minus_{ref}"]
-            w = _SEED_WORDS.get(int(s["seeds"][k]), str(s["seeds"][k]))
+            w = judge_tag(str(int(s["seeds"][k])))  # a seed in words: a macro name cannot hold a digit
             macro(f"MeanAbsDiff{w}", fmt(d["mean_abs_diff_pp"], 1))
             macro(f"MaxAbsDiff{w}", fmt(d["max_abs_diff_pp"], 1))
             macro(f"ExcludeZero{w}", d["n_interval_excludes_zero"])

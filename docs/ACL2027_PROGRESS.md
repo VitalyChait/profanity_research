@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 11 December 2026, 10:52 EST)
+## Current status (updated 11 December 2026, 13:06 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -19,7 +19,8 @@ Keep this block current. The dated entries below it record each session, newest 
   - Phi-4 keeps Prompt-Policy ahead of LoRA at the test mix at every seed (+1.3 to +1.6). Prompt-Policy has the highest joint pair success at every seed (89.4–90.3%).
   - Under Phi-4, Prompt-Concise's vague twins do not rise at seed 2 (5, 10, 7 of 360). LoRA's do (17, 20, 23).
   - J4 is done. Where the seed results go in the paper is decision 2.
-- *Fixes:* the table generator refuses inputs it would skip, and now has a seed table (IMPROVEMENTS 175–176). A shard whose score file lacks its record is now rejected for that reason (177). The read-out script now restores each score's `.json` record. The generator also refuses a judge label it would drop or whose macros it would define twice (178).
+- *Fixes:* the table generator refuses inputs it would skip, and now has a seed table (IMPROVEMENTS 175–176). A shard whose score file lacks its record is now rejected for that reason (177). The read-out script now restores each score's `.json` record. The generator also refuses a judge label it would drop or whose macros it would define twice (178). Later seeds' macro names never hold a digit (179).
+- *11 December:* the VPN is down again (since at least 10:55). Nothing runs remotely, and the three-seed seed table waits for lab1.
 
 **9 December, afternoon (from 14:05; four recommendations pasted in: a joint Slice A pair measure, a request-mix sensitivity, the matched human audit moved up, a runner-to-analysis test):**
 - *J3 resumed.* The local chain stopped with the previous session, before syncing lab2 and marking the transfer. Both steps were done by hand at 14:06, and queue 7 (gpt-oss) is scoring the gate run.
