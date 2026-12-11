@@ -6,12 +6,6 @@
 
 ---
 
-## 2026-12-11 17:42 — Paper: judge-sensitivity numbers now generated (POST)
-
-- **What.** The main text's "Judge and threshold sensitivity" and Appendix C's "High-effort judge" now use `\vfourHigh…` and `\vfourRefit…` macros (IMPROVEMENTS 194–196) instead of hand-typed figures. lab1 regenerated from `results/acl2027/v4_analysis_gptoss_high` and three `v4_rethreshold` outputs; the other 26 generated files are unchanged.
-- **Correction.** The appendix's "Refit rules leave every verdict unchanged" was true only under the high-effort scores. Under the primary judge's own refit, H3 becomes not supported and H5 partial, and Steer-Ortho − LoRA is +8.4 to +14.6 (as logged on 10 December, "The confirmatory grid re-read under the refit rule"). The sentence now says this, marked exploratory; the preregistered verdicts are unchanged.
-- **Still hand-typed.** The bake-off's κ 0.60, 0.603/0.599, "16 configurations" and 71.3/58.0/88.0; the audit subset's 86.5/54.2/53.1 and κ 0.31/0.30. These are next.
-
 ## Priority Execution Order & Rationale
 
 | Order | User Item | Scope | Why This Priority | Status |
@@ -881,3 +875,9 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
 
   The Limitations sentence on single answers now names seed 0 and the seed replication.
 - **Build.** `build_pdf.sh` gives 20 pages, 0 overfull lines and 0 undefined references. Page 8 ends with the Discussion's last sentence.
+
+## Paper: judge-sensitivity numbers now generated (11 December 2026, 17:42; POST)
+
+- **What.** The main text's "Judge and threshold sensitivity" and Appendix C's "High-effort judge" now use `\vfourHigh…` and `\vfourRefit…` macros (IMPROVEMENTS 194–196) instead of hand-typed figures. lab1 regenerated from `results/acl2027/v4_analysis_gptoss_high` and three `v4_rethreshold` outputs; the other 26 generated files are unchanged.
+- **Correction.** The appendix's "Refit rules leave every verdict unchanged" was true only under the high-effort scores. Under the primary judge's own refit, H3 becomes not supported and H5 partial, and Steer-Ortho − LoRA is +8.4 to +14.6 (as logged on 10 December, "The confirmatory grid re-read under the refit rule"). The sentence now says this, marked exploratory; the preregistered verdicts are unchanged.
+- **Still hand-typed.** The bake-off's κ 0.60, 0.603/0.599, "16 configurations" and 71.3/58.0/88.0; the audit subset's 86.5/54.2/53.1 and κ 0.31/0.30. These are next.
