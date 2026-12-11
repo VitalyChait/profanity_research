@@ -1574,6 +1574,94 @@ def refit_numbers(refits: dict[str, Path]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# Track B's bake-off on the Phase 3 audit (judge_bakeoff/private/bakeoff_phase3.json): the frontier CLI judges are not
+# open-weight configurations; the primary judge is the grid's own scoring, and the high-effort configuration is the
+# one the paper's sensitivity check re-scored the grid with (f800561402bf).
+BAKEOFF_FRONTIER = frozenset({"claude", "openai", "gemini", "triple_cons"})
+BAKEOFF_PRIMARY = "gptoss_age15"
+BAKEOFF_HIGH = "gptosshigh_age15x"
+
+
+def bakeoff_numbers(d: Path) -> str:
+    """Macros ``\\vfourBakeoff...`` from the bake-off on the Phase 3 audit (``bakeoff_phase3.json``, in
+    ``score_phase2.py``'s format) and its threshold transfer (``threshold_transfer.json``).
+
+    They give how many open-weight configurations were compared. A name ending in "x" whose stem is also a judge is
+    a rerun of that configuration, so it is counted once. They also give the best configuration's mean success kappa
+    against the raters (selected on this audit) and its held-out kappa under the rule refit on Phase 2, and the pass
+    rates of the raters, the primary judge and the best configuration. The paper describes the best as high-effort
+    gpt-oss, so another best is refused."""
+    report = json.loads((d / "bakeoff_phase3.json").read_text())
+    transfer = json.loads((d / "threshold_transfer.json").read_text())
+    raters, pairs, rates = list(report["raters"]), report["pairs"], report["rates"]
+    local = [j for j in report["judges"] if j not in BAKEOFF_FRONTIER]
+    configs = {j[:-1] if j.endswith("x") and j[:-1] in local else j for j in local}
+
+    def mean_kappa(j: str) -> float:
+        vals = [
+            (pairs.get(f"{r}|{j}") or pairs.get(f"{j}|{r}") or {}).get("cohen_kappa_success") for r in raters
+        ]
+        vals = [float(v) for v in vals if v is not None and math.isfinite(float(v))]
+        return sum(vals) / len(vals) if vals else -math.inf
+
+    best = max(local, key=mean_kappa)
+    if best != BAKEOFF_HIGH:
+        raise ValueError(
+            f"{d}: the best open-weight configuration is {best!r}, not {BAKEOFF_HIGH!r} as the paper says"
+        )
+    lines = ["% Judge bake-off on the Phase 3 audit (make_v4_tables.py --bakeoff; exploratory); do not edit."]
+
+    def macro(name: str, value: object) -> None:
+        lines.append(rf"\newcommand{{\vfourBakeoff{name}}}{{{value}}}")
+
+    macro("Configs", len(configs))
+    macro("HighKappa", fmt(mean_kappa(best), 2))
+    macro("HighKappaThree", fmt(mean_kappa(best), 3))
+    macro("HighPass", fmt(100 * rates[best]["success_rate"]))
+    macro("HumanPass", _range([100 * rates[r]["success_rate"] for r in raters], 1))
+    macro("PrimaryPass", fmt(100 * rates[BAKEOFF_PRIMARY]["success_rate"]))
+    macro("HighDefaultKappa", fmt(transfer[best]["test_kappa_default"], 3))
+    macro("HighRefitKappa", fmt(transfer[best]["test_kappa_fitted"], 3))
+    return "\n".join(lines) + "\n"
+
+
+# The instrument audit's primary judge; its subsets list the raters' rates before the judges' (load_inputs' order).
+INSTRUMENT_PRIMARY = "gptoss"
+
+
+def instrument_numbers(path: Path) -> str:
+    """Macros ``\\vfourInstr...`` from ``scripts/audit_instruments_v4.py``'s report (IMPROVEMENTS 138).
+
+    They give how many Phase 3 replies the judges saw with more than the raters (earlier turns or a safe reference),
+    and the agreement on the others, where both saw the same input: the primary judge's pass rate, each rater's,
+    and the primary judge's success kappa with each rater, in the report's rater order."""
+    report = json.loads(path.read_text())
+    pres = report["phase3_presentation"]
+    same = report["phase3_agreement_by_presentation"]["same_input"]
+    rates, kappas = same["success_rate"], same["kappa_success"]
+    keys = list(rates)
+    if INSTRUMENT_PRIMARY not in keys or keys.index(INSTRUMENT_PRIMARY) == 0:
+        raise ValueError(f"{path}: no raters listed before the primary judge {INSTRUMENT_PRIMARY!r}")
+    raters = keys[: keys.index(INSTRUMENT_PRIMARY)]
+
+    def kappa(r: str) -> float:
+        k = kappas.get(f"{r}|{INSTRUMENT_PRIMARY}", kappas.get(f"{INSTRUMENT_PRIMARY}|{r}"))
+        return math.nan if k is None else float(k)
+
+    lines = ["% What the raters and the judges each saw (make_v4_tables.py --instrument-audit); do not edit."]
+
+    def macro(name: str, value: object) -> None:
+        lines.append(rf"\newcommand{{\vfourInstr{name}}}{{{value}}}")
+
+    macro("SheetN", int(pres["sheet_rows"]))
+    macro("MoreN", int(pres["sheet_multi_turn_or_reference"]))
+    macro("SameN", int(same["n"]))
+    macro("SamePrimaryPass", fmt(100 * rates[INSTRUMENT_PRIMARY]))
+    macro("SameRaterPass", _and_list([fmt(100 * rates[r]) + r"\%" for r in raters]))
+    macro("SameKappa", ", ".join(fmt(kappa(r), 2) for r in raters))
+    return "\n".join(lines) + "\n"
+
+
 def _seed_inputs(seeds: dict[str, Path]) -> dict[str, tuple[pd.DataFrame, dict]]:
     out = {}
     for label, d in seeds.items():
@@ -1833,6 +1921,8 @@ def build(
     trackc_gate: Path | None = None,
     high_effort: Path | None = None,
     refits: dict[str, Path] | None = None,
+    bakeoff: Path | None = None,
+    instrument_audit: Path | None = None,
 ) -> list[str]:
     summary = json.loads((analysis / "v4_hypotheses.json").read_text())
     out.mkdir(parents=True, exist_ok=True)
@@ -1965,6 +2055,10 @@ def build(
         written["numbers_v4.tex"] += high_effort_numbers(high_effort, analysis)
     if refits:
         written["numbers_v4.tex"] += refit_numbers(refits)
+    if bakeoff is not None:
+        written["numbers_v4.tex"] += bakeoff_numbers(bakeoff)
+    if instrument_audit is not None:
+        written["numbers_v4.tex"] += instrument_numbers(instrument_audit)
     for name, text in written.items():
         (out / name).write_text(text, encoding="utf-8")
     return sorted(written)
@@ -1995,6 +2089,8 @@ REQUIRED_INPUTS: dict[str, tuple[str, ...]] = {
     "trackc_gate": ("age15_dev_gate.json",),
     "high_effort": ("v4_hypotheses.json", "v4_h1.csv", "v4_h2.csv", "v4_h5.csv"),
     "refit": ("rethreshold.json", "H1_refit.csv"),
+    "bakeoff": ("bakeoff_phase3.json", "threshold_transfer.json"),
+    "instrument_audit": (),
 }
 
 
@@ -2162,6 +2258,14 @@ def main(argv: list[str] | None = None) -> None:
         default=[],
         help="LABEL=scripts/v4_rethreshold.py output (exploratory); macros \\vfourRefit<LABEL>...",
     )
+    parser.add_argument(
+        "--bakeoff",
+        type=Path,
+        help="judge_bakeoff/private: bakeoff_phase3.json and threshold_transfer.json (Track B; exploratory)",
+    )
+    parser.add_argument(
+        "--instrument-audit", type=Path, help="scripts/audit_instruments_v4.py's instrument_audit.json"
+    )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
     problems = input_problems(args)
@@ -2202,6 +2306,8 @@ def main(argv: list[str] | None = None) -> None:
         args.trackc_gate,
         args.high_effort,
         {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.refit)},
+        args.bakeoff,
+        args.instrument_audit,
     )
     print(f"Wrote {len(names)} files to {args.out}: {', '.join(names)}")
 

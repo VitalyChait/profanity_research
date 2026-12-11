@@ -1430,3 +1430,33 @@ Each entry records the problem, the fix, its status and the test that verified i
   - Two new macros, `…VerdictsChanged` (e.g. "H3 (partial to not supported) and H5 (not supported to partial)", or "none") and `…HOneAbove` (backbones whose refit H1 interval lies above zero). With them the paper can state which verdicts a refit changes, not only how many.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_high_effort_and_refit_macros_replace_the_hand_copied_numbers` now requires 3 verdicts from a three-row Markdown table, which fails with the header counted (4). It also checks `…VerdictsChanged` for a changed and an unchanged set, and `…HOneAbove`. CPU suite: 911 passed (rc 0).
+
+### 197. Generated macros for the judge bake-off and the instrument audit
+
+- **Problem.** The last hand-typed judge figures in the paper were these:
+  - the sensitivity paragraph's "best of 16 open-weight configurations … (κ 0.60)" and "κ 0.603 vs 0.599";
+  - Appendix C's "71.3% … raters' 58.0% … low-effort judge's 88.0%";
+  - the audit paragraph's "on 54 replies … on the other 96, gpt-oss passed 86.5% against the raters' 54.2% and 53.1% (κ 0.31, 0.30)".
+
+  Their sources were Track B's `judge_bakeoff/private/bakeoff_phase3.json` and `threshold_transfer.json`, and `v4_instrument_audit/instrument_audit.json`, all aggregates.
+- **Fix.**
+  - `make_v4_tables.py --bakeoff DIR` writes `\vfourBakeoff…` macros:
+    - the count of open-weight configurations. The frontier CLI judges are left out, and a name ending in "x" whose stem is also a judge is a rerun of that configuration, counted once (`gptoss_age15x`);
+    - the best configuration's mean success κ against the raters (2 and 3 decimals);
+    - the pass rates of the raters, the primary judge and the best configuration;
+    - the best configuration's held-out κ at the default and the Phase-2-refit rule.
+
+    If the best configuration is not `gptosshigh_age15x` (the high-effort judge the paper describes and re-scored the grid with), it is refused.
+  - `--instrument-audit FILE` writes `\vfourInstr…` macros:
+    - how many sheet replies the judges saw with more context;
+    - on the same-input subset, its size, the primary judge's pass rate, each rater's pass rate and the primary's κ with each rater, in rater order.
+
+    Raters are the subset's keys listed before the primary judge (`load_inputs`' order: raters, then judges). A report without raters before the primary is refused.
+- **Status.** Done; the paper switches once lab1 regenerates.
+- **Test.**
+  - `tests/unit/test_make_v4_tables.py::test_bakeoff_macros_count_configurations_once_and_skip_the_frontier_judges`.
+  - `…::test_a_bakeoff_whose_best_is_not_the_high_effort_judge_is_refused`.
+  - `…::test_instrument_macros_give_the_same_input_subset_in_rater_order`, which also covers the refusal.
+  - `…::test_the_bakeoff_and_instrument_inputs_reach_the_cli`, which also refuses a bake-off folder without `threshold_transfer.json`.
+
+  The fixtures use lab1's values, and each hand-typed figure comes out as typed. CPU suite: 915 passed (rc 0); the generated folder's checksum is unchanged by the suite.

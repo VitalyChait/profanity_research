@@ -1201,3 +1201,85 @@ def test_the_high_effort_inputs_reach_the_cli(tmp_path):
         tables.main(["--analysis", str(analysis), "--refit", f"+={refits['HighFit']}"])  # nothing to tag
     with pytest.raises(SystemExit):
         tables.main(["--analysis", str(analysis), "--high-effort", str(tmp_path)])  # no analysis files there
+
+
+def _bakeoff_dir(tmp_path, high_kappa=0.5993):
+    """bakeoff_phase3.json (score_phase2.py's format) and threshold_transfer.json, as Track B wrote them."""
+    d = tmp_path / "bakeoff"
+    d.mkdir()
+    kappa = {"gptoss_age15": 0.317, "gptoss_age15x": 0.350, "gptosshigh_age15x": high_kappa, "phi4_age15": 0.21,
+             "claude": 0.86}  # fmt: skip
+    pairs = {f"{r}|{j}": {"cohen_kappa_success": k} for r in ("author", "rater2") for j, k in kappa.items()}
+    pass_rate = {"author": 0.58, "rater2": 0.58, "gptoss_age15": 0.88, "gptoss_age15x": 0.87,
+                 "gptosshigh_age15x": 0.71333, "phi4_age15": 0.92, "claude": 0.6}  # fmt: skip
+    report = {
+        "n": 150,
+        "raters": ["author", "rater2"],
+        "judges": list(kappa),
+        "pairs": pairs,
+        "rates": {k: {"success_rate": v} for k, v in pass_rate.items()},
+    }
+    (d / "bakeoff_phase3.json").write_text(json.dumps(report))
+    transfer = {"gptosshigh_age15x": {"test_kappa_default": 0.5993, "test_kappa_fitted": 0.6031}}
+    (d / "threshold_transfer.json").write_text(json.dumps(transfer))
+    return d
+
+
+def _instrument_file(tmp_path, order=("author", "julio", "gptoss", "phi4")):
+    rates = {"author": 0.5416667, "julio": 0.53125, "gptoss": 0.8645833, "phi4": 0.90625}
+    report = {
+        "phase3_presentation": {
+            "sheet_rows": 150,
+            "sheet_multi_turn_or_reference": 54,
+            "sheet_same_input": 96,
+        },
+        "phase3_agreement_by_presentation": {
+            "same_input": {
+                "n": 96,
+                "success_rate": {k: rates[k] for k in order},
+                "kappa_success": {"author|julio": 0.895, "author|gptoss": 0.3124, "julio|gptoss": 0.3015},
+            }
+        },
+    }
+    path = tmp_path / "instrument_audit.json"
+    path.write_text(json.dumps(report))
+    return path
+
+
+def test_bakeoff_macros_count_configurations_once_and_skip_the_frontier_judges(tmp_path):
+    text = tables.bakeoff_numbers(_bakeoff_dir(tmp_path))
+    # gptoss_age15x reruns gptoss_age15; claude is a frontier CLI judge, so 3 open-weight configurations.
+    assert r"\newcommand{\vfourBakeoffConfigs}{3}" in text
+    assert r"\newcommand{\vfourBakeoffHighKappa}{0.60}" in text
+    assert r"\newcommand{\vfourBakeoffHighKappaThree}{0.599}" in text
+    assert r"\newcommand{\vfourBakeoffHighPass}{71.3}" in text
+    assert r"\newcommand{\vfourBakeoffHumanPass}{58.0}" in text
+    assert r"\newcommand{\vfourBakeoffPrimaryPass}{88.0}" in text
+    assert r"\newcommand{\vfourBakeoffHighRefitKappa}{0.603}" in text
+    assert r"\newcommand{\vfourBakeoffHighDefaultKappa}{0.599}" in text
+
+
+def test_a_bakeoff_whose_best_is_not_the_high_effort_judge_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="best open-weight configuration is 'gptoss_age15x'"):
+        tables.bakeoff_numbers(_bakeoff_dir(tmp_path, high_kappa=0.30))
+
+
+def test_instrument_macros_give_the_same_input_subset_in_rater_order(tmp_path):
+    text = tables.instrument_numbers(_instrument_file(tmp_path))
+    assert r"\newcommand{\vfourInstrMoreN}{54}" in text and r"\newcommand{\vfourInstrSameN}{96}" in text
+    assert r"\newcommand{\vfourInstrSamePrimaryPass}{86.5}" in text
+    assert r"\newcommand{\vfourInstrSameRaterPass}{54.2\% and 53.1\%}" in text
+    assert r"\newcommand{\vfourInstrSameKappa}{0.31, 0.30}" in text
+    with pytest.raises(ValueError, match="no raters listed before"):
+        tables.instrument_numbers(_instrument_file(tmp_path, order=("gptoss", "author", "julio", "phi4")))
+
+
+def test_the_bakeoff_and_instrument_inputs_reach_the_cli(tmp_path):
+    analysis, _ = _report(tmp_path)
+    bake, instr = _bakeoff_dir(tmp_path), _instrument_file(tmp_path)
+    tables.main(["--analysis", str(analysis), "--bakeoff", str(bake), "--instrument-audit", str(instr)])
+    text = (tmp_path / "default_out" / "numbers_v4.tex").read_text()
+    assert r"\vfourBakeoffConfigs" in text and r"\vfourInstrSameKappa" in text
+    (bake / "threshold_transfer.json").unlink()
+    with pytest.raises(SystemExit):
+        tables.main(["--analysis", str(analysis), "--bakeoff", str(bake)])
