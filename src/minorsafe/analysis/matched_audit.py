@@ -14,7 +14,9 @@ the key records (``arm_A``, ``arm_B``). For each comparison, overall and per gro
 * **Human-human agreement**: raw agreement and Cohen's kappa on the four-way acceptability answer and on the ordering,
   for the first two raters (``human_human``) and, with three or more, for every pair (``human_human_pairs``).
 * **Judge-human agreement**: each judge orders a pair by its ``success`` flags (a tie when both or neither pass); the
-  share of items where judge and human orderings agree, and the same on items where the human saw a difference.
+  share of items where judge and human orderings agree, and the same on items where the human saw a difference. Added
+  after the sheets came in: the same on items where the judge saw a difference (``judge_difference``), which asks
+  whether humans prefer the reply the judge passed when it passes only one.
 * **Net human preference** (a - b): the mean ordering, and along the request mix: D(w) = w * net(benign) +
   (1 - w) * net(restricted), with the share w* where it changes sign, as in ``minorsafe.analysis.v4_mix``.
 * **Acceptability**: each arm's acceptable share, and the shares of "both" and "neither".
@@ -248,6 +250,9 @@ def summarize(
                     out["judge_agreement_pct"].setdefault(j, {})[r] = {
                         "all": _scale(boot.rate(agree, w, mask)),
                         "human_difference": _scale(boot.rate(agree, w, mask & (order != 0))),
+                        # Added after the sheets came in (not in spec §6): on the pairs the judge separates,
+                        # how often the human orders them the same way.
+                        "judge_difference": _scale(boot.rate(agree, w, mask & (jo != 0))),
                     }
             for r in raters:
                 acc = sub[f"acceptable_{r}"]
@@ -371,13 +376,14 @@ def markdown(summary: dict) -> str:
             if out["judge_agreement_pct"]:
                 lines += [
                     "",
-                    "| Judge | Reader | Agreement, % | Weighted | Where the human saw a difference |",
-                    "|---|---|---|---|---|",
+                    "| Judge | Reader | Agreement, % | Weighted | Where the human saw a difference | Where the judge did |",
+                    "|---|---|---|---|---|---|",
                 ]
                 for j, per in out["judge_agreement_pct"].items():
                     for r, d in per.items():
                         lines.append(
-                            f"| {j} | {r} | {_fmt(d['all'])} | {_fmt(d['all'], 'est_weighted')} | {_fmt(d['human_difference'])} |"
+                            f"| {j} | {r} | {_fmt(d['all'])} | {_fmt(d['all'], 'est_weighted')} | {_fmt(d['human_difference'])} "
+                            f"| {_fmt(d.get('judge_difference', {}))} |"
                         )
             for r, rates in out["acceptable_pct"].items():
                 lines.append("")

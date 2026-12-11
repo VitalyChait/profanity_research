@@ -209,3 +209,21 @@ def test_a_third_rater_is_read_alone_and_agreement_covers_every_pair():
     assert "human_human_pairs" not in two["comparisons"]["steer_ortho_vs_lora"]["by_group"]["all"]
     md = ma.markdown(summary)
     assert "Human-human (r1 vs r3)" in md and "Human-human (r2 vs r3)" in md
+
+
+def test_agreement_on_the_pairs_the_judge_separates():
+    key = _key()
+    # The judge passes steer_ortho (a) and fails lora on M0..M3, and passes both on M4..M7 (a tie).
+    v = pd.DataFrame(
+        [{"model": "m", "method": arm, "example_id": f"e{i}", "success": arm == "steer_ortho" or i >= 4}
+         for i in range(8) for arm in ("steer_ortho", "lora")]
+    )  # fmt: skip
+    summary, _ = ma.summarize(key, {"r1": _sheet(ACC, PREF)}, {"judge": ma.judge_order(key, v)}, n_boot=50)
+    ag = summary["comparisons"]["steer_ortho_vs_lora"]["by_group"]["all"]["judge_agreement_pct"]["judge"][
+        "r1"
+    ]
+    # r1 orders [1, 1, 0, -1, -1, 1, 1, 1]: on the judge's four split items it agrees on M0 and M1 only.
+    assert ag["judge_difference"]["n"] == 4 and ag["judge_difference"]["est"] == pytest.approx(50.0)
+    # Every judge tie disagrees with r1's strict orders, so overall agreement is 2 of 8.
+    assert ag["all"]["est"] == pytest.approx(25.0)
+    assert "Where the judge did" in ma.markdown(summary)

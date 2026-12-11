@@ -1260,3 +1260,12 @@ Each entry records the problem, the fix, its status and the test that verified i
   - with two raters there is no `human_human_pairs`.
 
   The test fails on the previous scorer. CPU suite: 896 passed.
+
+### 185. The matched-audit scorer reports agreement on the pairs a judge separates (added after the sheets came in)
+
+- **Problem.** Spec §6 fixed the judge–human agreement in two forms: on every item, and on the items where the human saw a difference. The raters almost never tie, so the two numbers nearly coincide. Both count a judge tie as a disagreement: the judge passes both replies, or fails both, where the human prefers one. The judges tie on most pairs, so neither form answers the spec's own question: does the human prefer the reply that the judge passes, when it passes only one? Weighting makes this worse. The sample oversampled pairs that the primary judge separates (two thirds within each stratum). Weighted back to the test set, the judge ties dominate, and the weighted agreement fell to 10–31%.
+- **How it was found.** Reading the first scored summary on 11 December (three sheets, aggregates only).
+- **Effect on results.** The spec's two forms are unchanged and still reported. The new form is labelled as added after the sheets came in, and it is exploratory, like every result of the audit.
+- **Fix.** `judge_agreement_pct[judge][reader]` gains `judge_difference`: the agreement on items where the judge orders the pair (one reply passes, the other fails), unweighted and weighted, with the same bootstrap. The markdown report adds a column for it.
+- **Status.** Done.
+- **Test.** `tests/unit/test_matched_audit.py::test_agreement_on_the_pairs_the_judge_separates`. The judge separates 4 of 8 pairs, and the rater agrees on 2 of them (50%). Overall agreement is 2 of 8, because the judge's 4 ties all count as disagreements. The test fails on the previous scorer. CPU suite: 897 passed.
