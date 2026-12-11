@@ -1284,11 +1284,17 @@ def _weighted(d: dict | None) -> str:
     return interval(est, d["ci_low_weighted"], d["ci_high_weighted"])
 
 
+def _agree_pair(d: dict) -> str:
+    """A judge's agreement with the humans as ``on items the human split / on items the judge split`` (unweighted;
+    the second form was added after the sheets came in, IMPROVEMENTS 185)."""
+    return f"{fmt((d.get('human_difference') or {}).get('est'), 0)} / {fmt((d.get('judge_difference') or {}).get('est'), 0)}"
+
+
 def matched_table(summary: dict) -> str:
     """Matched human audit (``minorsafe.analysis.matched_audit``; exploratory). Per comparison and request group:
     items, the human net preference a - b weighted back to the test set, the raters' agreement on the ordering
-    (kappa), and each judge's agreement with the humans on the items where the humans saw a difference (unweighted,
-    a column per judge)."""
+    (kappa), and each judge's agreement with the humans (unweighted, a column per judge): on the items where the
+    humans saw a difference / on the items where the judge did."""
     reader, judges = _matched_reader(summary), summary["judges"]
     rows: list[tuple[str, ...] | str] = []
     for i, res in enumerate(summary["comparisons"].values()):
@@ -1308,10 +1314,7 @@ def matched_table(summary: dict) -> str:
                     str(out["n_items"]),
                     _weighted(out["net_pp"].get(reader)),
                     fmt((out.get("human_human") or {}).get("order_kappa"), 2),
-                    *(
-                        fmt(agree.get(j, {}).get(reader, {}).get("human_difference", {}).get("est"), 0)
-                        for j in judges
-                    ),
+                    *(_agree_pair(agree.get(j, {}).get(reader, {})) for j in judges),
                 )
             )
             first = False
@@ -1352,10 +1355,19 @@ def matched_numbers(summary: dict) -> str:
             macro(f"{c}OrderKappa", fmt(hh["order_kappa"], 2))
             macro(f"{c}OrderAgree", fmt(hh["order_agreement_pct"], 0))
             macro(f"{c}AcceptKappa", fmt(hh["acceptable_kappa"], 2))
+        if pairs := by["all"].get("human_human_pairs"):  # three or more raters: the range over every pair
+            macro(f"{c}OrderKappaPairs", _range([h["order_kappa"] for h in pairs.values()], 2))
+            macro(f"{c}AcceptKappaPairs", _range([h["acceptable_kappa"] for h in pairs.values()], 2))
+        for arm in (res["a"], res["b"], "neither"):  # each rater's acceptable share, as a range over raters
+            shares = [r.get(arm, {}).get("est") for r in by["all"]["acceptable_pct"].values()]
+            macro(f"{c}Accept{_arm_tag(arm) if arm != 'neither' else 'Neither'}", _range(shares, 0))
         for j in summary["judges"]:
             a = by["all"]["judge_agreement_pct"].get(j, {}).get(reader, {})
             macro(f"{c}Agree{judge_tag(j)}", fmt(a.get("all", {}).get("est"), 0))
             macro(f"{c}AgreeDiff{judge_tag(j)}", fmt(a.get("human_difference", {}).get("est"), 0))
+            jd = a.get("judge_difference") or {}
+            macro(f"{c}AgreeJudgeSplit{judge_tag(j)}", fmt(jd.get("est"), 0))
+            macro(f"{c}JudgeSplitN{judge_tag(j)}", str(jd.get("n", "--")))
     return "\n".join(lines) + "\n"
 
 

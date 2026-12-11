@@ -656,7 +656,7 @@ def test_twin_numbers_give_counts_lengths_and_the_worst_backbone():
     assert tables.twin_numbers(pd.DataFrame(rows[3:])) == ""  # no LoRA row
 
 
-def _matched_summary(two_raters: bool) -> dict:
+def _matched_summary(two_raters: bool, third: bool = False) -> dict:
     """A summary from the real scorer on its own synthetic sheets, read back from JSON as build reads it."""
     import test_matched_audit as tma
 
@@ -666,6 +666,8 @@ def _matched_summary(two_raters: bool) -> dict:
     sheets = {"r1": tma._sheet(tma.ACC, tma.PREF)}
     if two_raters:
         sheets["r2"] = tma._sheet(["A", "b", "both", "both", "B", "A", "neither", "neither"], tma.PREF)
+    if third:
+        sheets["r3"] = tma._sheet(["A", "B", "both", "both", "B", "B", "neither", "A"], tma.PREF)
     judge = pd.Series([1.0, 1.0, 0.0, -1.0, -1.0, 1.0, 0.0, -1.0], index=key["item_id"])
     summary, _ = ma.summarize(key, sheets, {"gpt-oss": judge}, n_boot=50)
     return json.loads(json.dumps(summary, default=float))
@@ -687,6 +689,11 @@ def test_matched_audit_table_and_macros_use_the_raters_joint_ordering(tmp_path):
     net = tables.interval(d["est_weighted"], d["ci_low_weighted"], d["ci_high_weighted"])
     assert body[2].split(" & ")[3] == net
     assert body[2].split(" & ")[4] == tables.fmt(allg["human_human"]["order_kappa"], 2)
+    # Each judge cell: agreement where the humans saw a difference / where the judge did (IMPROVEMENTS 185).
+    ag = allg["judge_agreement_pct"]["gpt-oss"]["combined"]
+    assert body[2].split(" & ")[5] == (
+        f"{tables.fmt(ag['human_difference']['est'], 0)} / {tables.fmt(ag['judge_difference']['est'], 0)} \\\\"
+    )
     nums = tables.matched_numbers(summary)
     assert "PROVISIONAL" not in nums
     assert r"\newcommand{\vfourMatchedN}{8}" in nums and r"\newcommand{\vfourMatchedRaters}{2}" in nums
@@ -704,8 +711,14 @@ def test_matched_audit_table_and_macros_use_the_raters_joint_ordering(tmp_path):
         "NetRestricted",
         "Agreegptoss",
         "AgreeDiffgptoss",
+        "AgreeJudgeSplitgptoss",
+        "JudgeSplitNgptoss",
+        "AcceptSteer",
+        "AcceptLora",
+        "AcceptNeither",
     ):
         assert rf"\vfourMatchedSteerLora{name}}}" in nums
+    assert "KappaPairs" not in nums  # two raters: the one pair is OrderKappa
     analysis = tmp_path / "analysis"
     analysis.mkdir()
     (analysis / "v4_hypotheses.json").write_text(json.dumps({"hypotheses": {}}))
@@ -809,3 +822,16 @@ def test_seed_table_and_macros_mark_a_verdict_that_differs_from_the_first_seed(t
                  *[f"--seeds={lab}={d}" for lab, d in dirs.items()]])  # fmt: skip
     assert (tmp_path / "gen" / "tab_v4_seeds.tex").read_text() == table
     assert macros in (tmp_path / "gen" / "numbers_v4.tex").read_text()
+
+
+def test_a_third_raters_agreement_and_acceptability_reach_the_macros_but_not_the_joint_reading():
+    two, three = _matched_summary(two_raters=True), _matched_summary(two_raters=True, third=True)
+    allg = three["comparisons"]["steer_ortho_vs_lora"]["by_group"]["all"]
+    nums = tables.matched_numbers(three)
+    assert r"\newcommand{\vfourMatchedRaters}{3}" in nums
+    kappas = [h["order_kappa"] for h in allg["human_human_pairs"].values()]
+    assert rf"\newcommand{{\vfourMatchedSteerLoraOrderKappaPairs}}{{{tables._range(kappas, 2)}}}" in nums
+    shares = [allg["acceptable_pct"][r]["lora"]["est"] for r in ("r1", "r2", "r3")]
+    assert rf"\newcommand{{\vfourMatchedSteerLoraAcceptLora}}{{{tables._range(shares, 0)}}}" in nums
+    # The joint reading, its net and its kappa stay the first two raters': the table is the same with or without r3.
+    assert tables.matched_table(three) == tables.matched_table(two)

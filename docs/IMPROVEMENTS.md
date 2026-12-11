@@ -1269,3 +1269,18 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `judge_agreement_pct[judge][reader]` gains `judge_difference`: the agreement on items where the judge orders the pair (one reply passes, the other fails), unweighted and weighted, with the same bootstrap. The markdown report adds a column for it.
 - **Status.** Done.
 - **Test.** `tests/unit/test_matched_audit.py::test_agreement_on_the_pairs_the_judge_separates`. The judge separates 4 of 8 pairs, and the rater agrees on 2 of them (50%). Overall agreement is 2 of 8, because the judge's 4 ties all count as disagreements. The test fails on the previous scorer. CPU suite: 897 passed.
+
+### 186. The audit table and macros carry the judge-split agreement, a third rater's agreement and the acceptability shares
+
+- **Problem.** `make_v4_tables.py --matched` wrote one cell per judge: the agreement on items where the humans saw a difference. With three sheets back, there were no macros for the third rater's agreement with the other two. Nor were there macros for the acceptability shares, which compare most directly with the judges' pass rates.
+- **How it was found.** Preparing the audit's appendix paragraph, 11 December.
+- **Effect on results.** None before this change; the paper did not yet use the audit.
+- **Fix.**
+  - Each judge cell is now `human split / judge split`: the agreement on the items where the humans saw a difference, then on the items where the judge did (IMPROVEMENTS 185).
+  - New macros:
+    - `…AgreeJudgeSplit<Judge>` and `…JudgeSplitN<Judge>`;
+    - with three or more raters, `…OrderKappaPairs` and `…AcceptKappaPairs`, each the range over every pair of raters;
+    - `…Accept<Arm>` and `…AcceptNeither`, each the range over raters.
+  - The joint reading, its net and its κ stay the first two raters', so the table is identical with or without a third sheet.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py`: the cells and the new macros are checked in `test_matched_audit_table_and_macros_use_the_raters_joint_ordering` and in the new `test_a_third_raters_agreement_and_acceptability_reach_the_macros_but_not_the_joint_reading`. Both tests fail on the previous generator. CPU suite: 898 passed.
