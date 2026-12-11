@@ -1452,7 +1452,7 @@ Each entry records the problem, the fix, its status and the test that verified i
     - on the same-input subset, its size, the primary judge's pass rate, each rater's pass rate and the primary's κ with each rater, in rater order.
 
     Raters are the subset's keys listed before the primary judge (`load_inputs`' order: raters, then judges). A report without raters before the primary is refused.
-- **Status.** Done; the paper switches once lab1 regenerates.
+- **Status.** Done. lab1 regenerated with `--bakeoff results/acl2027/judge_bakeoff/private --instrument-audit results/acl2027/v4_instrument_audit/instrument_audit.json`, and every macro equals the figure it replaces (16; 0.60; 0.603 vs 0.599; 71.3/58.0/88.0; 54; 96; 86.5; 54.2% and 53.1%; 0.31, 0.30). The other 26 generated files are byte-identical. `main_v4.tex` uses the macros, the PDF text is unchanged, and page 8 still ends with the Discussion.
 - **Test.**
   - `tests/unit/test_make_v4_tables.py::test_bakeoff_macros_count_configurations_once_and_skip_the_frontier_judges`.
   - `…::test_a_bakeoff_whose_best_is_not_the_high_effort_judge_is_refused`.
