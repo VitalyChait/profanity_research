@@ -1,13 +1,15 @@
 """Snapshot and check returned matched-audit sheets before scoring (docs/MATCHED_HUMAN_AUDIT_SPEC.md §7).
 
-    PYTHONPATH=src python scripts/intake_matched_returns.py <sheet dir> [--snapshots DIR]
+    PYTHONPATH=src python scripts/intake_matched_returns.py <sheet dir> [--snapshots DIR] [--blank RATER=BLANK]
 
 Finds the returned sheets under ``<sheet dir>``: ``returns/rater_<n>[_revised].csv`` (where the steps file asks for
 them) and ``review/rater_<n>_completed*.csv`` (where earlier sheets came back), plus any workbook (``.xlsx``) with
 those names. Each file is copied into the snapshot folder (default ``<sheet dir>/snapshots``, mode 600) under its
 SHA-256 and recorded in ``manifest.json``; a file already snapshotted is not copied again.
 
-Each returned sheet is then checked against the blank one it came from (``review/rater_<n>.csv``):
+Each returned sheet is then checked against the blank one it came from (``review/rater_<n>.csv``). A rater who filled
+in another rater's blank sheet (a third rater given a copy of ``rater_1.csv``, saved as ``rater_3.csv``) is checked
+against that sheet with ``--blank rater_3=rater_1``:
 
 * rows and answered rows, and unusable answers by kind (``matched_audit.parse_sheet``);
 * items whose dialogue or replies no longer match the blank sheet. A partial sort in Excel moves answers off their
@@ -108,7 +110,8 @@ def check(path: Path, blank: pd.DataFrame) -> dict:
     }
 
 
-def intake(sheet_dir: Path, snap_dir: Path | None = None) -> list[dict]:
+def intake(sheet_dir: Path, snap_dir: Path | None = None, blanks: dict[str, str] | None = None) -> list[dict]:
+    """``blanks`` maps a rater to the rater whose blank sheet they filled in (default: their own)."""
     sheet_dir = Path(sheet_dir)
     snap_dir = Path(snap_dir) if snap_dir else sheet_dir / "snapshots"
     out = []
@@ -118,7 +121,7 @@ def intake(sheet_dir: Path, snap_dir: Path | None = None) -> list[dict]:
             "file": path.relative_to(sheet_dir).as_posix(),
             **snapshot(path, snap_dir, sheet_dir),
         }
-        blank_path = sheet_dir / "review" / f"{rater}.csv"
+        blank_path = sheet_dir / "review" / f"{(blanks or {}).get(rater, rater)}.csv"
         if not blank_path.exists():
             rec["error"] = f"no blank sheet {blank_path.name} to check against"
         else:
@@ -134,8 +137,18 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("sheet_dir", type=Path)
     parser.add_argument("--snapshots", type=Path)
+    parser.add_argument(
+        "--blank",
+        action="append",
+        default=[],
+        help="RATER=BLANK: RATER filled in BLANK's sheet (review/BLANK.csv); repeat",
+    )
     args = parser.parse_args(argv)
-    records = intake(args.sheet_dir, args.snapshots)
+    bad = [b for b in args.blank if not re.fullmatch(r"rater_\d+=rater_\d+", b)]
+    if bad:
+        parser.error(f"--blank {bad[0]!r} is not rater_<n>=rater_<m>")
+    blanks = dict(b.split("=") for b in args.blank)
+    records = intake(args.sheet_dir, args.snapshots, blanks)
     if not records:
         print(
             f"No returned sheet under {args.sheet_dir} (returns/rater_<n>.csv or review/rater_<n>_completed*.csv)."
@@ -143,6 +156,8 @@ def main(argv: list[str] | None = None) -> None:
         return
     for r in records:
         head = f"{r['rater']}: {r['file']} sha256 {r['sha256'][:12]} -> {r['snapshot']}"
+        if r["rater"] in blanks:
+            head += f" (checked against {blanks[r['rater']]}'s blank sheet)"
         if "error" in r:
             print(f"{head}\n  NOT CHECKED: {r['error']}")
             continue

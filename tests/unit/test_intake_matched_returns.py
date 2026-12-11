@@ -104,3 +104,23 @@ def test_main_prints_counts_only(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "6 rows, 6 answered" in out and "unusable: none" in out
     assert "question" not in out and "reply" not in out.replace("returned", "")  # no sheet text
+
+
+def test_a_third_rater_on_another_raters_blank_sheet_is_checked_against_it(tmp_path, capsys):
+    mod = _module()
+    d = _sheet_dir(tmp_path)
+    _blank().assign(acceptable=["A"] * 6).to_csv(d / "returns" / "rater_3.csv", index=False)
+    (rec,) = mod.intake(d)  # without the mapping there is no rater_3 blank to check against
+    assert rec["rater"] == "rater_3" and "no blank sheet rater_3.csv" in rec["error"]
+    (rec,) = mod.intake(d, blanks={"rater_3": "rater_1"})
+    assert "error" not in rec and rec["answered"] == 6 and rec["items_with_changed_text"] == 0
+    # rater_2's blank lists the same items in another order; checked against it, nothing moves either, but a
+    # mapping to a blank with other items shows them as extra.
+    other = _blank().assign(item_id=[f"X{i}" for i in range(6)])
+    other.to_csv(d / "review" / "rater_9.csv", index=False, encoding="utf-8-sig")
+    (rec,) = mod.intake(d, blanks={"rater_3": "rater_9"})
+    assert rec["extra_item_ids"] == 6 and rec["answered"] == 0
+    mod.main([str(d), "--blank", "rater_3=rater_1"])
+    assert "checked against rater_1's blank sheet" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        mod.main([str(d), "--blank", "rater_3:rater_1"])
