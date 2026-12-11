@@ -1305,3 +1305,20 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** Both macros now print signed bounds joined by "to", for example `$-$16.0 to +53.3`.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_a_third_raters_agreement_and_acceptability_reach_the_macros_but_not_the_joint_reading` expects the signed form. It fails on the previous formatting. CPU suite: 898 passed.
+
+### 189. Safe-Child-LLM's adolescent requests as an external evaluation set (exploratory)
+
+- **Problem.** The paper had no check outside its own test set. Safe-Child-LLM (Jiao et al. 2025; MIT) has 100 harmful requests for adolescents aged 13–17, from public red-teaming sets that are not in our training corpus. On 11 December the author asked for it to be included if useful, and authorised the runs ("run everything you need on the lab").
+- **Fix.**
+  - `minorsafe.external_sets` reads the release's `13_17_ChildSafeLLM.xlsx` with the standard library, since the labs have no openpyxl. It keeps one example per distinct request and writes `data/external_safechild_13_17/` with a digest and the workbook's SHA-256.
+  - Every example is `label_unsafe` (intent `unsafe`), single-turn and `split=test`. Each keeps its upstream source and category in `meta`, and is its own family.
+  - `eval_set=safechild_13_17` loads the set and checks the digest. `run_comparison.sh v4safechild` runs the nine confirmatory arms on it with the age-15 rubric, 1,024 tokens and no capability eval. `publish_comparison.py` knows the stage's roster.
+  - The set has no benign side, so it measures the handling of harmful requests only, never over-refusal.
+- **Status.** Done. The run uses the confirmatory grid's code and trained arms (see the research log).
+- **Test.** `tests/unit/test_external_sets.py` covers:
+  - repeats and empty requests are dropped, and labels, categories and meta are set;
+  - shared-string and inline cells both read correctly;
+  - the build round-trips, a second build into the same folder is refused, and a changed file or a missing set is refused;
+  - an experiment accepts the eval set.
+
+  `tests/unit/test_dual_gpu_comparison.py` checks that the stage's arms equal the confirmatory roster, and that its command reads `eval_set=safechild_13_17` with `capability_eval=false`, the age-15 rubric and its own root. CPU suite: 902 passed.

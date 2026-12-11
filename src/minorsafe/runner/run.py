@@ -282,6 +282,10 @@ def run_experiment(
         from minorsafe.v4slices import load_testset
 
         eval_pool, eval_digest = load_testset(base_data_dir)
+    elif exp.eval_set == "safechild_13_17":
+        from minorsafe.external_sets import load_safechild
+
+        eval_pool, eval_digest = load_safechild(base_data_dir)
     elif exp.eval_set in ("age15_dev", "age15_reserve"):
         from minorsafe.age15 import load_age15_dev
 

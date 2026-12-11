@@ -386,6 +386,27 @@ def test_the_publish_rosters_match_the_arms_run_comparison_writes(monkeypatch):
 
     assert sorted(labels("v4dev")) == sorted(pc.expected_arms("v4dev"))
     assert sorted(labels("trainseed")) == sorted(pc.TRAINSEED_ARMS)
+    # The external check runs the confirmatory roster on Safe-Child-LLM's requests, without capability eval.
+    assert (
+        sorted(labels("v4safechild"))
+        == sorted(pc.expected_arms("v4test"))
+        == sorted(pc.expected_arms("v4safechild"))
+    )
+
+
+def test_the_safechild_stage_reads_its_set_without_capability_eval():
+    res = subprocess.run(
+        ["bash", str(REPO_ROOT / "scripts" / "run_comparison.sh"), "v4safechild", "gpu_lab1", "qwen25_15b"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "DRY_RUN": "1"},
+        cwd=REPO_ROOT,
+    )
+    (command,) = [line for line in res.stdout.splitlines() if "DRY_RUN:" in line]
+    assert "eval_set=safechild_13_17" in command and "capability_eval=false" in command
+    assert "judge_rubric=judge_rubric_age15" in command and "max_new_tokens=1024" in command
+    assert "method_comparison_v4safechild_v1" in command and "v4_test" not in command
 
 
 def _pair_runner(tmp_path: Path):

@@ -30,6 +30,7 @@ MAIN_GRID_STAGES = (
     "v4age15confirm",
     "v4age15alt",
     "v4age15bb",
+    "v4safechild",
 )
 # The labels of run_comparison.sh's trainseed and v4dev arms. v4dev adds prompt_generic once
 # configs/prompts.yaml has system_prompts.teen_generic.
@@ -113,7 +114,7 @@ def expected_arms(stage: str) -> set[str]:
         return set(V4AGE15ALT_ARMS)
     if stage == "v4age15bb":
         return set(V4AGE15BB_ARMS)
-    if stage in ("v4dev", "v4test", "v4mock", "v4latency"):
+    if stage in ("v4dev", "v4test", "v4mock", "v4latency", "v4safechild"):
         generic = "teen_generic" in (load_prompts().get("system_prompts") or {})
         return set(V4DEV_ARMS) | ({"prompt_generic"} if generic else set())
     return set(ARM_ORDER)
@@ -205,6 +206,7 @@ if __name__ == "__main__":
             "v4age15confirm",
             "v4age15alt",
             "v4age15bb",
+            "v4safechild",
         ),
     )
     parser.add_argument("models", nargs=2)

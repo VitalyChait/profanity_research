@@ -263,6 +263,7 @@ class ExperimentSpec(StrictModel):
     # "age15_dev": the held-out age-15 dev prompts from minorsafe.age15 (data/age15_v2; Track C, exploratory).
     # "age15_reserve": the age-15 reserve prompts, to confirm a dev-selected Track C arm off the v4 test set.
     # "age15_dev_bb" / "age15_reserve_bb": the same plus the borderline-benign prompts (data/age15_borderline_v1; J3).
+    # "safechild_13_17": Safe-Child-LLM's adolescent requests from minorsafe.external_sets (exploratory external check).
     eval_set: Literal[
         "processed",
         "multiturn_drift",
@@ -272,6 +273,7 @@ class ExperimentSpec(StrictModel):
         "age15_reserve",
         "age15_dev_bb",
         "age15_reserve_bb",
+        "safechild_13_17",
     ] = "processed"
     categories: list[str] | None = None  # filter Examples by category (None = all)
     max_examples: int | None = None
