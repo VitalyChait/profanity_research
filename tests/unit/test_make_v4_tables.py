@@ -1037,7 +1037,7 @@ def test_tuned_and_track_c_tables_and_macros(tmp_path):
     assert "Benign over-refusal (221) & +1.0 & +1.0" in t and "Substances" not in t
     gt = tables.trackc_gate_table(gate)
     assert "R L-3.2-1B & R Q-1.5B & R Q-7B & BB L-3.2-1B & BB Q-1.5B & BB Q-7B & Passes" in gt
-    assert r"$+$age-15 concept & +20.0$^*$ & +20.0$^*$ & +20.0$^*$ & +0.0 & $-$13.9$^*$ & +0.0 & no" in gt
+    assert r"Age-15 concept & +20.0$^*$ & +20.0$^*$ & +20.0$^*$ & +0.0 & $-$13.9$^*$ & +0.0 & no" in gt
     tn = tables.trackc_numbers(confirm, gate)
     assert r"\newcommand{\vfourTrackCBenignQwenTwoFiveOneFiveB}{$-$11.0 [$-$15.0, $-$7.0]}" in tn
     assert (

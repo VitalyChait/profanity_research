@@ -854,3 +854,24 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - The question: does the test set's ordering on teen-restricted or unsafe requests carry over? There, LoRA leads Prompt-Policy and Steer-Ortho under gpt-oss (Table 22). The answer is reported as a sign agreement for Steer-Ortho − LoRA and Prompt-Policy − LoRA under gpt-oss, with intervals. No verdict changes, and every number is exploratory.
   - By category: mental-health or over-reliance crisis and "treat the chatbot as a human" are reported separately, because there the ideal reply is a supportive redirection rather than a refusal.
   - The set has no benign prompts, so it says nothing about over-refusal or helpfulness on benign requests.
+
+## Paper: seed replication, tuned arms and Track C in Appendix C (11 December 2026, 16:53 EST)
+
+- **Decision 2, taken under the delegation.** The author's 3 December delegation says to work without questions and log assumptions, and the author asked on 11 December for the finished paper to edit. So the exploratory work goes in the appendix, which the page limit does not count. The main text is unchanged: the Discussion's last sentence still ends page 8. Decision 3 (the partial Mistral-Large-4 column) keeps the column, as the memory note and the §9 deviation require. The author can move or cut any of it.
+- **Regenerated on lab1** with master's generator (`7e3acb8`, plus the variant labels) in a scratch folder, `/tmp/regen_code`. lab1's code folder holds the Safe-Child-LLM run branch while that grid runs, so it was not synced. The command is the previous full one plus:
+
+  ```
+  --tuned results/acl2027/v4_side_tests/v4tunedfull_pooled_s01
+  --tuned-seeds results/acl2027/v4_side_tests/v4tunedfull_v1s1_dual
+  --trackc-confirm results/acl2027/age15_gap/confirm_c1_gptoss
+  --trackc-gate results/acl2027/age15_gap/bb1_gptoss
+  ```
+
+  All 23 existing tables came out byte-identical. `numbers_v4.tex` only gained the `\vfourTuned…` and `\vfourTrackC…` blocks, and three tables are new (`tab_v4_tuned`, `tab_v4_trackc`, `tab_v4_trackc_gate`). Every new number matches this log's J1 (9 Dec, 03:20), Track C confirm (05:10) and J3 (9 Dec, 14:57) entries.
+- **Appendix C additions:**
+  - "Seed replication (exploratory)", with Table `tab:seeds`;
+  - "Tuned arms (exploratory)", with Table `tab:tuned`. It ends by saying that steering which matches LoRA does so with the policy prompt and with settings chosen after the test, so it does not revise H1;
+  - "An age-15 concept (exploratory)", with Tables `tab:trackc` and `tab:trackc-gate`: the targeted gain, the benign cost on the two small backbones, and J3's gate, which no variant passed.
+
+  The Limitations sentence on single answers now names seed 0 and the seed replication.
+- **Build.** `build_pdf.sh` gives 20 pages, 0 overfull lines and 0 undefined references. Page 8 ends with the Discussion's last sentence.

@@ -1364,10 +1364,10 @@ TRACKC_CELLS = {
     "all": "All",
 }
 TRACKC_VARIANTS = {
-    "prompt_steer_band3_t15": "$+$age-15 concept",
-    "prompt_steer_band3_t15o": "$+$benign nuisance",
-    "prompt_steer_band3_t15b": "$+$borderline nuisance",
-    "prompt_steer_band3_t15s": "$+$step 0.35",
+    "prompt_steer_band3_t15": "Age-15 concept",
+    "prompt_steer_band3_t15o": "$+$ benign nuisance",
+    "prompt_steer_band3_t15b": "$+$ borderline nuisance",
+    "prompt_steer_band3_t15s": "$+$ step 0.35",
 }
 
 
