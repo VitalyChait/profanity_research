@@ -1290,7 +1290,7 @@ def external_numbers(external: dict[str, Path]) -> str:
         if i == 0:
             macro("Prompts", summary["n_items"])
             macro("Backbones", len(models))
-            macro("Replies", summary["n_items"] * len(models) * len(summary["arms"]))
+            macro("Replies", f"{summary['n_items'] * len(models) * len(summary['arms']):,}")
         arms = [a for a in ARMS if a in summary["arms"] and ("all", a) in rates]
         # Pooled over backbones, across arms: how close to the ceiling the set is, and which arms refuse least and most
         # (every arm at the extreme, so a tie names them all).

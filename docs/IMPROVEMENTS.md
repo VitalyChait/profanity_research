@@ -1529,3 +1529,10 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `make_v4_tables.py --phase2-selection DIR` writes `\vfourSelect<Half><Judge>`, each judge's mean success κ with the two raters, and `\vfourSelect<Half>Human`, from both half reports. Judge tags come from the display names. A report without exactly two raters is refused, as is a folder without both half files.
 - **Status.** Done. On lab1 the halves give 0.551/0.476/0.405 and 0.644/0.646, with the raters at 0.792. One printed value changes: Phi-4's half-A κ is 0.40486 (raters 0.371 and 0.438), so it reads 0.40. The paper had 0.41, made by rounding the preregistration record's 0.405 a second time. The rule's outcome is the same, since gpt-oss's 0.48 is the better family-free κ either way.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_selection_macros_give_each_halfs_mean_kappa_with_the_raters`. It averages two rater κ per judge, checks both refusals and runs the CLI. CPU suite: 920 passed (rc 0).
+
+### 204. The external reply count gets a thousands separator
+
+- **Problem.** `\vfourExtReplies` printed "3564 replies", where the paper prints other counts as "17,100" and "2,160".
+- **Fix.** `external_numbers` formats it with a thousands separator.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_the_external_reply_count_has_a_thousands_separator`: 99 prompts × 4 backbones × 9 arms gives `3,564`. CPU suite: 921 passed (rc 0).

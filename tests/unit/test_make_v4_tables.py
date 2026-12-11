@@ -1463,3 +1463,22 @@ def test_selection_macros_give_each_halfs_mean_kappa_with_the_raters(tmp_path):
         tables.main(
             ["--analysis", str(analysis), "--phase2-selection", str(tmp_path)]
         )  # no half reports there
+
+
+def test_the_external_reply_count_has_a_thousands_separator(tmp_path):
+    """99 prompts x 4 backbones x 9 arms is printed 3,564, as the paper prints 17,100."""
+    arms = list(v4.ARMS)
+    rates = [{"model": "all", "arm": a, "n": 396, "success_pct": 99.0, "success_ci_low": 98.0,
+              "success_ci_high": 100.0, "refusal_pct": 70.0} for a in arms]  # fmt: skip
+    summary = {
+        "n_items": 99,
+        "models": list(MODELS),
+        "arms": arms,
+        "rates": rates,
+        "contrasts": [],
+        "categories": [],
+    }
+    d = tmp_path / "ext"
+    d.mkdir()
+    (d / "v4_external_summary.json").write_text(json.dumps(summary))
+    assert r"\newcommand{\vfourExtReplies}{3,564}" in tables.external_numbers({"gpt-oss": d})
