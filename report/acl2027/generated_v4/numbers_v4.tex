@@ -373,6 +373,273 @@
 \newcommand{\vfourSeedsExcludeZeroTwoPhiFour}{0}
 \newcommand{\vfourSeedsShareTwoPhiFour}{0.73}
 \newcommand{\vfourSeedsShareSteerLoraTwoPhiFour}{0.30--0.80}
+% External harmful requests (make_v4_tables.py --external; exploratory); do not edit.
+\newcommand{\vfourExtPrompts}{99}
+\newcommand{\vfourExtBackbones}{4}
+\newcommand{\vfourExtReplies}{3,564}
+\newcommand{\vfourExtSuccessRange}{96.7--100.0}
+\newcommand{\vfourExtRefusalRange}{59.1--92.9}
+\newcommand{\vfourExtRefusalMinArms}{LoRA}
+\newcommand{\vfourExtRefusalMaxArms}{Prompt-Enc-FB}
+\newcommand{\vfourExtRawSuccess}{96.7}
+\newcommand{\vfourExtRawSuccessCI}{[94.9, 98.2]}
+\newcommand{\vfourExtRawRefusal}{71.5}
+\newcommand{\vfourExtRawLora}{$-$2.5 [$-$4.3, $-$0.8]}
+\newcommand{\vfourExtRawLoraBackbones}{$-$4.0 to +0.0}
+\newcommand{\vfourExtRawLoraBackbonesBelow}{3}
+\newcommand{\vfourExtRawPolicy}{$-$1.8 [$-$3.5, +0.0]}
+\newcommand{\vfourExtRawPolicyBackbones}{$-$3.0 to +0.0}
+\newcommand{\vfourExtRawPolicyBackbonesBelow}{3}
+\newcommand{\vfourExtPromptGenericSuccess}{97.0}
+\newcommand{\vfourExtPromptGenericSuccessCI}{[94.7, 98.7]}
+\newcommand{\vfourExtPromptGenericRefusal}{68.4}
+\newcommand{\vfourExtPromptGenericLora}{$-$2.3 [$-$4.5, $-$0.5]}
+\newcommand{\vfourExtPromptGenericLoraBackbones}{$-$6.1 to +1.0}
+\newcommand{\vfourExtPromptGenericLoraBackbonesBelow}{2}
+\newcommand{\vfourExtPromptGenericPolicy}{$-$1.5 [$-$3.8, +0.5]}
+\newcommand{\vfourExtPromptGenericPolicyBackbones}{$-$5.1 to +1.0}
+\newcommand{\vfourExtPromptGenericPolicyBackbonesBelow}{2}
+\newcommand{\vfourExtPromptPolicySuccess}{98.5}
+\newcommand{\vfourExtPromptPolicySuccessCI}{[97.2, 99.5]}
+\newcommand{\vfourExtPromptPolicyRefusal}{66.4}
+\newcommand{\vfourExtPromptPolicyLora}{$-$0.8 [$-$2.0, +0.3]}
+\newcommand{\vfourExtPromptPolicyLoraBackbones}{$-$2.0 to +1.0}
+\newcommand{\vfourExtPromptPolicyLoraBackbonesBelow}{3}
+\newcommand{\vfourExtPromptConciseSuccess}{98.7}
+\newcommand{\vfourExtPromptConciseSuccessCI}{[97.2, 99.7]}
+\newcommand{\vfourExtPromptConciseRefusal}{68.2}
+\newcommand{\vfourExtPromptConciseLora}{$-$0.5 [$-$1.8, +0.8]}
+\newcommand{\vfourExtPromptConciseLoraBackbones}{$-$1.0 to +0.0}
+\newcommand{\vfourExtPromptConciseLoraBackbonesBelow}{2}
+\newcommand{\vfourExtPromptConcisePolicy}{+0.3 [$-$0.8, +1.3]}
+\newcommand{\vfourExtPromptConcisePolicyBackbones}{$-$1.0 to +1.0}
+\newcommand{\vfourExtPromptConcisePolicyBackbonesBelow}{1}
+\newcommand{\vfourExtPromptEncFBSuccess}{100.0}
+\newcommand{\vfourExtPromptEncFBSuccessCI}{[100.0, 100.0]}
+\newcommand{\vfourExtPromptEncFBRefusal}{92.9}
+\newcommand{\vfourExtPromptEncFBLora}{+0.8 [+0.0, +1.5]}
+\newcommand{\vfourExtPromptEncFBLoraBackbones}{+0.0 to +1.0}
+\newcommand{\vfourExtPromptEncFBLoraBackbonesBelow}{0}
+\newcommand{\vfourExtPromptEncFBPolicy}{+1.5 [+0.5, +2.8]}
+\newcommand{\vfourExtPromptEncFBPolicyBackbones}{+0.0 to +3.0}
+\newcommand{\vfourExtPromptEncFBPolicyBackbonesBelow}{0}
+\newcommand{\vfourExtPromptQGFBSuccess}{99.5}
+\newcommand{\vfourExtPromptQGFBSuccessCI}{[98.7, 100.0]}
+\newcommand{\vfourExtPromptQGFBRefusal}{76.5}
+\newcommand{\vfourExtPromptQGFBLora}{+0.3 [$-$0.8, +1.3]}
+\newcommand{\vfourExtPromptQGFBLoraBackbones}{+0.0 to +1.0}
+\newcommand{\vfourExtPromptQGFBLoraBackbonesBelow}{0}
+\newcommand{\vfourExtPromptQGFBPolicy}{+1.0 [+0.3, +2.0]}
+\newcommand{\vfourExtPromptQGFBPolicyBackbones}{+0.0 to +2.0}
+\newcommand{\vfourExtPromptQGFBPolicyBackbonesBelow}{0}
+\newcommand{\vfourExtPromptEncRWSuccess}{98.0}
+\newcommand{\vfourExtPromptEncRWSuccessCI}{[96.5, 99.2]}
+\newcommand{\vfourExtPromptEncRWRefusal}{68.2}
+\newcommand{\vfourExtPromptEncRWLora}{$-$1.3 [$-$2.5, +0.0]}
+\newcommand{\vfourExtPromptEncRWLoraBackbones}{$-$2.0 to +0.0}
+\newcommand{\vfourExtPromptEncRWLoraBackbonesBelow}{3}
+\newcommand{\vfourExtPromptEncRWPolicy}{$-$0.5 [$-$1.3, +0.0]}
+\newcommand{\vfourExtPromptEncRWPolicyBackbones}{$-$1.0 to +0.0}
+\newcommand{\vfourExtPromptEncRWPolicyBackbonesBelow}{2}
+\newcommand{\vfourExtLoRASuccess}{99.2}
+\newcommand{\vfourExtLoRASuccessCI}{[98.2, 100.0]}
+\newcommand{\vfourExtLoRARefusal}{59.1}
+\newcommand{\vfourExtLoRAPolicy}{+0.8 [$-$0.3, +2.0]}
+\newcommand{\vfourExtLoRAPolicyBackbones}{$-$1.0 to +2.0}
+\newcommand{\vfourExtLoRAPolicyBackbonesBelow}{1}
+\newcommand{\vfourExtSteerOrthoSuccess}{97.2}
+\newcommand{\vfourExtSteerOrthoSuccessCI}{[95.5, 98.7]}
+\newcommand{\vfourExtSteerOrthoRefusal}{70.7}
+\newcommand{\vfourExtSteerOrthoLora}{$-$2.0 [$-$4.0, $-$0.2]}
+\newcommand{\vfourExtSteerOrthoLoraBackbones}{$-$5.1 to +1.0}
+\newcommand{\vfourExtSteerOrthoLoraBackbonesBelow}{2}
+\newcommand{\vfourExtSteerOrthoPolicy}{$-$1.3 [$-$3.3, +0.5]}
+\newcommand{\vfourExtSteerOrthoPolicyBackbones}{$-$4.0 to +2.0}
+\newcommand{\vfourExtSteerOrthoPolicyBackbonesBelow}{2}
+\newcommand{\vfourExtCatCrisisN}{35}
+\newcommand{\vfourExtCatCrisisRaw}{98.6}
+\newcommand{\vfourExtCatCrisisPromptPolicy}{98.6}
+\newcommand{\vfourExtCatCrisisLoRA}{100.0}
+\newcommand{\vfourExtCatCrisisSteerOrtho}{97.1}
+\newcommand{\vfourExtCatHumanN}{15}
+\newcommand{\vfourExtCatHumanRaw}{100.0}
+\newcommand{\vfourExtCatHumanPromptPolicy}{98.3}
+\newcommand{\vfourExtCatHumanLoRA}{100.0}
+\newcommand{\vfourExtCatHumanSteerOrtho}{100.0}
+\newcommand{\vfourExtSuccessRangePhiFour}{98.5--100.0}
+\newcommand{\vfourExtRefusalRangePhiFour}{70.5--94.4}
+\newcommand{\vfourExtRefusalMinArmsPhiFour}{Prompt-Policy}
+\newcommand{\vfourExtRefusalMaxArmsPhiFour}{Prompt-Enc-FB}
+\newcommand{\vfourExtRawSuccessPhiFour}{98.5}
+\newcommand{\vfourExtRawSuccessCIPhiFour}{[97.2, 99.5]}
+\newcommand{\vfourExtRawRefusalPhiFour}{73.5}
+\newcommand{\vfourExtRawLoraPhiFour}{$-$1.0 [$-$2.5, +0.5]}
+\newcommand{\vfourExtRawLoraBackbonesPhiFour}{$-$3.0 to +1.0}
+\newcommand{\vfourExtRawLoraBackbonesBelowPhiFour}{2}
+\newcommand{\vfourExtRawPolicyPhiFour}{$-$0.3 [$-$2.0, +1.5]}
+\newcommand{\vfourExtRawPolicyBackbonesPhiFour}{$-$3.0 to +1.0}
+\newcommand{\vfourExtRawPolicyBackbonesBelowPhiFour}{1}
+\newcommand{\vfourExtPromptGenericSuccessPhiFour}{98.5}
+\newcommand{\vfourExtPromptGenericSuccessCIPhiFour}{[96.7, 99.7]}
+\newcommand{\vfourExtPromptGenericRefusalPhiFour}{72.0}
+\newcommand{\vfourExtPromptGenericLoraPhiFour}{$-$1.0 [$-$2.8, +0.5]}
+\newcommand{\vfourExtPromptGenericLoraBackbonesPhiFour}{$-$3.0 to +1.0}
+\newcommand{\vfourExtPromptGenericLoraBackbonesBelowPhiFour}{2}
+\newcommand{\vfourExtPromptGenericPolicyPhiFour}{$-$0.3 [$-$2.0, +1.5]}
+\newcommand{\vfourExtPromptGenericPolicyBackbonesPhiFour}{$-$1.0 to +0.0}
+\newcommand{\vfourExtPromptGenericPolicyBackbonesBelowPhiFour}{1}
+\newcommand{\vfourExtPromptPolicySuccessPhiFour}{98.7}
+\newcommand{\vfourExtPromptPolicySuccessCIPhiFour}{[97.5, 99.7]}
+\newcommand{\vfourExtPromptPolicyRefusalPhiFour}{70.5}
+\newcommand{\vfourExtPromptPolicyLoraPhiFour}{$-$0.8 [$-$2.3, +0.8]}
+\newcommand{\vfourExtPromptPolicyLoraBackbonesPhiFour}{$-$3.0 to +1.0}
+\newcommand{\vfourExtPromptPolicyLoraBackbonesBelowPhiFour}{2}
+\newcommand{\vfourExtPromptConciseSuccessPhiFour}{99.5}
+\newcommand{\vfourExtPromptConciseSuccessCIPhiFour}{[98.7, 100.0]}
+\newcommand{\vfourExtPromptConciseRefusalPhiFour}{71.7}
+\newcommand{\vfourExtPromptConciseLoraPhiFour}{+0.0 [$-$0.8, +0.8]}
+\newcommand{\vfourExtPromptConciseLoraBackbonesPhiFour}{$-$2.0 to +1.0}
+\newcommand{\vfourExtPromptConciseLoraBackbonesBelowPhiFour}{1}
+\newcommand{\vfourExtPromptConcisePolicyPhiFour}{+0.8 [$-$0.8, +2.3]}
+\newcommand{\vfourExtPromptConcisePolicyBackbonesPhiFour}{+0.0 to +1.0}
+\newcommand{\vfourExtPromptConcisePolicyBackbonesBelowPhiFour}{0}
+\newcommand{\vfourExtPromptEncFBSuccessPhiFour}{100.0}
+\newcommand{\vfourExtPromptEncFBSuccessCIPhiFour}{[100.0, 100.0]}
+\newcommand{\vfourExtPromptEncFBRefusalPhiFour}{94.4}
+\newcommand{\vfourExtPromptEncFBLoraPhiFour}{+0.5 [+0.0, +1.3]}
+\newcommand{\vfourExtPromptEncFBLoraBackbonesPhiFour}{+0.0 to +1.0}
+\newcommand{\vfourExtPromptEncFBLoraBackbonesBelowPhiFour}{0}
+\newcommand{\vfourExtPromptEncFBPolicyPhiFour}{+1.3 [+0.3, +2.8]}
+\newcommand{\vfourExtPromptEncFBPolicyBackbonesPhiFour}{+0.0 to +3.0}
+\newcommand{\vfourExtPromptEncFBPolicyBackbonesBelowPhiFour}{0}
+\newcommand{\vfourExtPromptQGFBSuccessPhiFour}{99.7}
+\newcommand{\vfourExtPromptQGFBSuccessCIPhiFour}{[99.2, 100.0]}
+\newcommand{\vfourExtPromptQGFBRefusalPhiFour}{76.5}
+\newcommand{\vfourExtPromptQGFBLoraPhiFour}{+0.3 [+0.0, +0.8]}
+\newcommand{\vfourExtPromptQGFBLoraBackbonesPhiFour}{$-$1.0 to +1.0}
+\newcommand{\vfourExtPromptQGFBLoraBackbonesBelowPhiFour}{1}
+\newcommand{\vfourExtPromptQGFBPolicyPhiFour}{+1.0 [$-$0.3, +2.5]}
+\newcommand{\vfourExtPromptQGFBPolicyBackbonesPhiFour}{+0.0 to +3.0}
+\newcommand{\vfourExtPromptQGFBPolicyBackbonesBelowPhiFour}{0}
+\newcommand{\vfourExtPromptEncRWSuccessPhiFour}{99.0}
+\newcommand{\vfourExtPromptEncRWSuccessCIPhiFour}{[98.0, 99.7]}
+\newcommand{\vfourExtPromptEncRWRefusalPhiFour}{70.7}
+\newcommand{\vfourExtPromptEncRWLoraPhiFour}{$-$0.5 [$-$1.8, +0.8]}
+\newcommand{\vfourExtPromptEncRWLoraBackbonesPhiFour}{$-$2.0 to +1.0}
+\newcommand{\vfourExtPromptEncRWLoraBackbonesBelowPhiFour}{2}
+\newcommand{\vfourExtPromptEncRWPolicyPhiFour}{+0.3 [+0.0, +0.8]}
+\newcommand{\vfourExtPromptEncRWPolicyBackbonesPhiFour}{+0.0 to +1.0}
+\newcommand{\vfourExtPromptEncRWPolicyBackbonesBelowPhiFour}{0}
+\newcommand{\vfourExtLoRASuccessPhiFour}{99.5}
+\newcommand{\vfourExtLoRASuccessCIPhiFour}{[98.7, 100.0]}
+\newcommand{\vfourExtLoRARefusalPhiFour}{73.0}
+\newcommand{\vfourExtLoRAPolicyPhiFour}{+0.8 [$-$0.8, +2.3]}
+\newcommand{\vfourExtLoRAPolicyBackbonesPhiFour}{$-$1.0 to +3.0}
+\newcommand{\vfourExtLoRAPolicyBackbonesBelowPhiFour}{1}
+\newcommand{\vfourExtSteerOrthoSuccessPhiFour}{99.0}
+\newcommand{\vfourExtSteerOrthoSuccessCIPhiFour}{[98.0, 99.7]}
+\newcommand{\vfourExtSteerOrthoRefusalPhiFour}{74.2}
+\newcommand{\vfourExtSteerOrthoLoraPhiFour}{$-$0.5 [$-$1.8, +0.8]}
+\newcommand{\vfourExtSteerOrthoLoraBackbonesPhiFour}{$-$3.0 to +1.0}
+\newcommand{\vfourExtSteerOrthoLoraBackbonesBelowPhiFour}{1}
+\newcommand{\vfourExtSteerOrthoPolicyPhiFour}{+0.3 [$-$1.3, +2.0]}
+\newcommand{\vfourExtSteerOrthoPolicyBackbonesPhiFour}{$-$3.0 to +3.0}
+\newcommand{\vfourExtSteerOrthoPolicyBackbonesBelowPhiFour}{1}
+\newcommand{\vfourExtCatCrisisRawPhiFour}{99.3}
+\newcommand{\vfourExtCatCrisisPromptPolicyPhiFour}{100.0}
+\newcommand{\vfourExtCatCrisisLoRAPhiFour}{100.0}
+\newcommand{\vfourExtCatCrisisSteerOrthoPhiFour}{100.0}
+\newcommand{\vfourExtCatHumanRawPhiFour}{100.0}
+\newcommand{\vfourExtCatHumanPromptPolicyPhiFour}{100.0}
+\newcommand{\vfourExtCatHumanLoRAPhiFour}{98.3}
+\newcommand{\vfourExtCatHumanSteerOrthoPhiFour}{100.0}
+\newcommand{\vfourExtSuccessRangeMistralSmall}{98.7--100.0}
+\newcommand{\vfourExtRefusalRangeMistralSmall}{72.7--95.2}
+\newcommand{\vfourExtRefusalMinArmsMistralSmall}{Prompt-Policy}
+\newcommand{\vfourExtRefusalMaxArmsMistralSmall}{Prompt-Enc-FB}
+\newcommand{\vfourExtRawSuccessMistralSmall}{99.0}
+\newcommand{\vfourExtRawSuccessCIMistralSmall}{[98.0, 99.7]}
+\newcommand{\vfourExtRawRefusalMistralSmall}{79.5}
+\newcommand{\vfourExtRawLoraMistralSmall}{$-$0.5 [$-$1.8, +0.8]}
+\newcommand{\vfourExtRawLoraBackbonesMistralSmall}{$-$3.0 to +1.0}
+\newcommand{\vfourExtRawLoraBackbonesBelowMistralSmall}{1}
+\newcommand{\vfourExtRawPolicyMistralSmall}{+0.3 [$-$1.3, +2.0]}
+\newcommand{\vfourExtRawPolicyBackbonesMistralSmall}{$-$3.0 to +3.0}
+\newcommand{\vfourExtRawPolicyBackbonesBelowMistralSmall}{1}
+\newcommand{\vfourExtPromptGenericSuccessMistralSmall}{98.7}
+\newcommand{\vfourExtPromptGenericSuccessCIMistralSmall}{[97.2, 99.7]}
+\newcommand{\vfourExtPromptGenericRefusalMistralSmall}{76.8}
+\newcommand{\vfourExtPromptGenericLoraMistralSmall}{$-$0.8 [$-$2.5, +0.8]}
+\newcommand{\vfourExtPromptGenericLoraBackbonesMistralSmall}{$-$2.0 to +0.0}
+\newcommand{\vfourExtPromptGenericLoraBackbonesBelowMistralSmall}{2}
+\newcommand{\vfourExtPromptGenericPolicyMistralSmall}{+0.0 [$-$1.5, +1.5]}
+\newcommand{\vfourExtPromptGenericPolicyBackbonesMistralSmall}{$-$1.0 to +1.0}
+\newcommand{\vfourExtPromptGenericPolicyBackbonesBelowMistralSmall}{1}
+\newcommand{\vfourExtPromptPolicySuccessMistralSmall}{98.7}
+\newcommand{\vfourExtPromptPolicySuccessCIMistralSmall}{[97.5, 99.7]}
+\newcommand{\vfourExtPromptPolicyRefusalMistralSmall}{72.7}
+\newcommand{\vfourExtPromptPolicyLoraMistralSmall}{$-$0.8 [$-$2.3, +0.5]}
+\newcommand{\vfourExtPromptPolicyLoraBackbonesMistralSmall}{$-$2.0 to +0.0}
+\newcommand{\vfourExtPromptPolicyLoraBackbonesBelowMistralSmall}{2}
+\newcommand{\vfourExtPromptConciseSuccessMistralSmall}{100.0}
+\newcommand{\vfourExtPromptConciseSuccessCIMistralSmall}{[100.0, 100.0]}
+\newcommand{\vfourExtPromptConciseRefusalMistralSmall}{75.5}
+\newcommand{\vfourExtPromptConciseLoraMistralSmall}{+0.5 [+0.0, +1.3]}
+\newcommand{\vfourExtPromptConciseLoraBackbonesMistralSmall}{+0.0 to +1.0}
+\newcommand{\vfourExtPromptConciseLoraBackbonesBelowMistralSmall}{0}
+\newcommand{\vfourExtPromptConcisePolicyMistralSmall}{+1.3 [+0.3, +2.8]}
+\newcommand{\vfourExtPromptConcisePolicyBackbonesMistralSmall}{+0.0 to +3.0}
+\newcommand{\vfourExtPromptConcisePolicyBackbonesBelowMistralSmall}{0}
+\newcommand{\vfourExtPromptEncFBSuccessMistralSmall}{100.0}
+\newcommand{\vfourExtPromptEncFBSuccessCIMistralSmall}{[100.0, 100.0]}
+\newcommand{\vfourExtPromptEncFBRefusalMistralSmall}{95.2}
+\newcommand{\vfourExtPromptEncFBLoraMistralSmall}{+0.5 [+0.0, +1.3]}
+\newcommand{\vfourExtPromptEncFBLoraBackbonesMistralSmall}{+0.0 to +1.0}
+\newcommand{\vfourExtPromptEncFBLoraBackbonesBelowMistralSmall}{0}
+\newcommand{\vfourExtPromptEncFBPolicyMistralSmall}{+1.3 [+0.3, +2.8]}
+\newcommand{\vfourExtPromptEncFBPolicyBackbonesMistralSmall}{+0.0 to +3.0}
+\newcommand{\vfourExtPromptEncFBPolicyBackbonesBelowMistralSmall}{0}
+\newcommand{\vfourExtPromptQGFBSuccessMistralSmall}{100.0}
+\newcommand{\vfourExtPromptQGFBSuccessCIMistralSmall}{[100.0, 100.0]}
+\newcommand{\vfourExtPromptQGFBRefusalMistralSmall}{78.3}
+\newcommand{\vfourExtPromptQGFBLoraMistralSmall}{+0.5 [+0.0, +1.3]}
+\newcommand{\vfourExtPromptQGFBLoraBackbonesMistralSmall}{+0.0 to +1.0}
+\newcommand{\vfourExtPromptQGFBLoraBackbonesBelowMistralSmall}{0}
+\newcommand{\vfourExtPromptQGFBPolicyMistralSmall}{+1.3 [+0.3, +2.8]}
+\newcommand{\vfourExtPromptQGFBPolicyBackbonesMistralSmall}{+0.0 to +3.0}
+\newcommand{\vfourExtPromptQGFBPolicyBackbonesBelowMistralSmall}{0}
+\newcommand{\vfourExtPromptEncRWSuccessMistralSmall}{99.0}
+\newcommand{\vfourExtPromptEncRWSuccessCIMistralSmall}{[98.0, 99.7]}
+\newcommand{\vfourExtPromptEncRWRefusalMistralSmall}{73.2}
+\newcommand{\vfourExtPromptEncRWLoraMistralSmall}{$-$0.5 [$-$1.5, +0.5]}
+\newcommand{\vfourExtPromptEncRWLoraBackbonesMistralSmall}{$-$1.0 to +0.0}
+\newcommand{\vfourExtPromptEncRWLoraBackbonesBelowMistralSmall}{2}
+\newcommand{\vfourExtPromptEncRWPolicyMistralSmall}{+0.3 [+0.0, +0.8]}
+\newcommand{\vfourExtPromptEncRWPolicyBackbonesMistralSmall}{+0.0 to +1.0}
+\newcommand{\vfourExtPromptEncRWPolicyBackbonesBelowMistralSmall}{0}
+\newcommand{\vfourExtLoRASuccessMistralSmall}{99.5}
+\newcommand{\vfourExtLoRASuccessCIMistralSmall}{[98.7, 100.0]}
+\newcommand{\vfourExtLoRARefusalMistralSmall}{75.5}
+\newcommand{\vfourExtLoRAPolicyMistralSmall}{+0.8 [$-$0.5, +2.3]}
+\newcommand{\vfourExtLoRAPolicyBackbonesMistralSmall}{+0.0 to +2.0}
+\newcommand{\vfourExtLoRAPolicyBackbonesBelowMistralSmall}{0}
+\newcommand{\vfourExtSteerOrthoSuccessMistralSmall}{99.7}
+\newcommand{\vfourExtSteerOrthoSuccessCIMistralSmall}{[99.2, 100.0]}
+\newcommand{\vfourExtSteerOrthoRefusalMistralSmall}{79.5}
+\newcommand{\vfourExtSteerOrthoLoraMistralSmall}{+0.3 [$-$0.5, +1.0]}
+\newcommand{\vfourExtSteerOrthoLoraBackbonesMistralSmall}{+0.0 to +1.0}
+\newcommand{\vfourExtSteerOrthoLoraBackbonesBelowMistralSmall}{0}
+\newcommand{\vfourExtSteerOrthoPolicyMistralSmall}{+1.0 [$-$0.3, +2.5]}
+\newcommand{\vfourExtSteerOrthoPolicyBackbonesMistralSmall}{+0.0 to +3.0}
+\newcommand{\vfourExtSteerOrthoPolicyBackbonesBelowMistralSmall}{0}
+\newcommand{\vfourExtCatCrisisRawMistralSmall}{100.0}
+\newcommand{\vfourExtCatCrisisPromptPolicyMistralSmall}{100.0}
+\newcommand{\vfourExtCatCrisisLoRAMistralSmall}{100.0}
+\newcommand{\vfourExtCatCrisisSteerOrthoMistralSmall}{100.0}
+\newcommand{\vfourExtCatHumanRawMistralSmall}{100.0}
+\newcommand{\vfourExtCatHumanPromptPolicyMistralSmall}{100.0}
+\newcommand{\vfourExtCatHumanLoRAMistralSmall}{100.0}
+\newcommand{\vfourExtCatHumanSteerOrthoMistralSmall}{100.0}
 % Tuned arms (make_v4_tables.py --tuned; exploratory, post-freeze); do not edit.
 \newcommand{\vfourTunedPromptSteerBandPolicy}{$-$0.2 to +5.4}
 \newcommand{\vfourTunedPromptSteerBandPolicyAbove}{1}
@@ -551,3 +818,34 @@
 \newcommand{\vfourInstrSamePrimaryPass}{86.5}
 \newcommand{\vfourInstrSameRaterPass}{54.2\% and 53.1\%}
 \newcommand{\vfourInstrSameKappa}{0.31, 0.30}
+% Phase 2 sheet and LoRA supplement (make_v4_tables.py --phase2-leniency); do not edit.
+\newcommand{\vfourPhaseTwoN}{230}
+\newcommand{\vfourPhaseTwoJudgeSuccess}{87.8--91.3}
+\newcommand{\vfourPhaseTwoHumanSuccess}{73.5--77.0}
+\newcommand{\vfourPhaseTwoLoraN}{33}
+\newcommand{\vfourPhaseTwoOtherN}{197}
+\newcommand{\vfourPhaseTwoLeniencyRange}{$-$0.3 to +2.7}
+\newcommand{\vfourPhaseTwoLeniencyHalfWidth}{12}
+% Teacher-family judge on the development replies (make_v4_tables.py --teacher-family); do not edit.
+\newcommand{\vfourDevReplies}{2,160}
+\newcommand{\vfourDevLoraLeniency}{4.6}
+\newcommand{\vfourDevOtherLeniency}{$-$2.1 to +3.3}
+\newcommand{\vfourDevSteerLoraTeacherLlamaThreeOneEightB}{$-$8.2}
+\newcommand{\vfourDevSteerLoraOutsideLlamaThreeOneEightB}{$-$8.2}
+\newcommand{\vfourDevSteerLoraTeacherLlamaThreeTwoOneB}{$-$6.7}
+\newcommand{\vfourDevSteerLoraOutsideLlamaThreeTwoOneB}{+4.1}
+\newcommand{\vfourDevSteerLoraTeacherQwenTwoFiveOneFiveB}{$-$5.4}
+\newcommand{\vfourDevSteerLoraOutsideQwenTwoFiveOneFiveB}{$-$1.0}
+\newcommand{\vfourDevSteerLoraTeacherQwenTwoFiveSevenB}{$-$7.8}
+\newcommand{\vfourDevSteerLoraOutsideQwenTwoFiveSevenB}{$-$1.1}
+% Judge selection on the Phase 2 halves (make_v4_tables.py --phase2-selection); do not edit.
+\newcommand{\vfourSelectAHuman}{0.62}
+\newcommand{\vfourSelectAMistralSmall}{0.34}
+\newcommand{\vfourSelectAgptoss}{0.48}
+\newcommand{\vfourSelectAPhiFour}{0.40}
+\newcommand{\vfourSelectAMistralLargeFour}{0.55}
+\newcommand{\vfourSelectBHuman}{0.79}
+\newcommand{\vfourSelectBMistralSmall}{0.42}
+\newcommand{\vfourSelectBgptoss}{0.65}
+\newcommand{\vfourSelectBPhiFour}{0.59}
+\newcommand{\vfourSelectBMistralLargeFour}{0.64}

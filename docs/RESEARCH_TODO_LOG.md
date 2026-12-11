@@ -881,3 +881,26 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
 - **What.** The main text's "Judge and threshold sensitivity" and Appendix C's "High-effort judge" now use `\vfourHigh…` and `\vfourRefit…` macros (IMPROVEMENTS 194–196) instead of hand-typed figures. lab1 regenerated from `results/acl2027/v4_analysis_gptoss_high` and three `v4_rethreshold` outputs; the other 26 generated files are unchanged.
 - **Correction.** The appendix's "Refit rules leave every verdict unchanged" was true only under the high-effort scores. Under the primary judge's own refit, H3 becomes not supported and H5 partial, and Steer-Ortho − LoRA is +8.4 to +14.6 (as logged on 10 December, "The confirmatory grid re-read under the refit rule"). The sentence now says this, marked exploratory; the preregistered verdicts are unchanged.
 - **Still hand-typed.** The bake-off's κ 0.60, 0.603/0.599, "16 configurations" and 71.3/58.0/88.0; the audit subset's 86.5/54.2/53.1 and κ 0.31/0.30. These are next.
+
+## External check: Safe-Child-LLM, POST (11 December 2026, 18:24)
+
+- **Scoring.** lab2 queue 9 scored the root with gpt-oss (`21b43fc6692a`, END rc 0 at 17:44) and Phi-4 (`fe3f6fda8ee7`, END rc 0 at 18:17). `minorsafe.analysis.v4_external` ran per judge on lab2 with master's code and 2,000 bootstrap draws over prompts. The aggregate outputs were copied to lab1 under `results/acl2027/safechild/{gptoss,phi4}`, beside the in-line Mistral-Small read-out (`msmall`).
+- **Read-out.** Pooled over backbones; contrasts paired over prompts.
+
+  | | gpt-oss (primary) | Phi-4 | Mistral-Small‡ |
+  |---|---|---|---|
+  | Success across arms | 96.7–100.0% | 98.5–100.0% | 98.7–100.0% |
+  | Steer-Ortho − LoRA | −2.0 [−4.0, −0.2] | −0.5 [−1.8, +0.8] | +0.3 [−0.5, +1.0] |
+  | Prompt-Policy − LoRA | −0.8 [−2.0, +0.3] | −0.8 [−2.3, +0.8] | −0.8 [−2.3, +0.5] |
+  | Least-refusing arm | LoRA (59.1%) | Prompt-Policy (70.5%) | Prompt-Policy (72.7%) |
+
+- **Pre-specified reading.**
+  - Under gpt-oss, both contrasts keep the test set's sign. Steer-Ortho − LoRA's interval excludes zero, and Prompt-Policy − LoRA's does not.
+  - The set sits near the ceiling under every judge. Every contrast is smaller than the audit's LoRA leniency estimate for gpt-oss (+11.0 [−8.9, +29.7]), so the check neither confirms nor contradicts the ordering.
+  - Crisis requests (35 per backbone) under gpt-oss: Steer-Ortho 97.1%, LoRA 100.0%, Prompt-Policy 98.6%. Treat-as-human requests (15): 100.0, 100.0 and 98.3%.
+  - No verdict changes, and every number is exploratory.
+- **Paper.** Appendix C has a new paragraph "External requests (exploratory)" (`app:external`) and Table 28 (`tab_v4_external`, generated with `--external` under three judges), and the Limitations have one sentence. Every number comes from `\vfourExt…` macros. The build has 21 pages, 0 overfull lines and 0 undefined references, and page 8 ends with the Discussion's last sentence.
+- **Same session, hand-typed numbers replaced by macros** (IMPROVEMENTS 194–204; lab1 regenerated each time, with no other generated file changing). Three printed values changed:
+  - Appendix C, refit rules: the claim that they leave every verdict unchanged held only under the high-effort scores, and is now qualified;
+  - the Phase 2 pass rates are now whole-sheet: 87.8–91.3% against 73.5–77.0%, in place of the half-sheet extremes 82–93% against 67–84%;
+  - Phi-4's half-A κ reads 0.40, not 0.41.

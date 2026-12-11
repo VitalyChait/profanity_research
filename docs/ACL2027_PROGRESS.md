@@ -1,10 +1,24 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 11 December 2026, 16:58 EST)
+## Current status (updated 11 December 2026, 18:24 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
 **Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised (J1–J4, all done: the tuned arms at seed 1, the seed-1 and seed-2 confirmatory grids, and Track C's gate run), the paper update's open decisions, and the author-only items.
+
+**11 December, evening (author: "Keep working, and improving the repo until I command you to stop"):**
+- *Safe-Child-LLM external check, done (exploratory).* gpt-oss and Phi-4 scored all 3,564 replies on lab2 (queue 9, both rc 0, 17:44 and 18:17). `analysis.v4_external` was run per judge, and the outputs went to lab1 under `results/acl2027/safechild/{gptoss,phi4,msmall}`.
+  - The set sits near the ceiling. Every arm passes 96.7–100% under gpt-oss, 98.5–100% under Phi-4 and 98.7–100% under Mistral-Small‡.
+  - The pre-specified reading: both contrasts keep the test set's sign under gpt-oss. Steer-Ortho − LoRA is −2.0 [−4.0, −0.2] and Prompt-Policy − LoRA −0.8 [−2.0, +0.3]. Under Phi-4 they are −0.5 [−1.8, +0.8] and −0.8 [−2.3, +0.8]. All of these are smaller than the audit's LoRA leniency, so the set cannot separate the arms.
+  - LoRA refuses least under gpt-oss (59.1%), but not under Phi-4.
+  - Appendix C has a new paragraph "External requests (exploratory)" and Table 28 (`tab_v4_external`), and the Limitations have one sentence. The PDF has 21 pages, and page 8 still ends with the Discussion.
+- *Hand-typed numbers replaced by generated macros* (IMPROVEMENTS 194–204), covering the judge-sensitivity, bake-off, instrument-audit, Phase 2, judge-selection, teacher-family and source-stratified figures and the Discussion's H1a count. Three corrections came out of it:
+  - "refit rules leave every verdict unchanged" held only under the high-effort scores; under the primary judge's own refit, H3 and H5 change;
+  - the Phase 2 rates "82–93% against 67–84%" spanned the two half-sheets; the whole sheet gives 87.8–91.3% against 73.5–77.0%;
+  - Phi-4's half-A κ is 0.40, not 0.41, which came from rounding 0.405 a second time.
+
+  No verdict changes.
+- *Generator safety:* a CLI test could overwrite the committed tables, and once did (never committed). The tests now redirect the default output (IMPROVEMENTS 195).
 
 **11 December, late afternoon (author: the third rater is a partner of the author, unpaid, consented to use and release; "run everything you need on the lab", then build the PDF for the author to edit):**
 - *Ethics:* the third rater's details are in the Ethics statement, the Limitations and Responsible NLP D2, D3, D5 and A1 (`7edfc24`).

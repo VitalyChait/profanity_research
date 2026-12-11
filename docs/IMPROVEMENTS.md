@@ -1510,7 +1510,7 @@ Each entry records the problem, the fix, its status and the test that verified i
 
     Leniency checks on different replies are refused.
   - The paragraph now reports the whole-sheet rates.
-- **Status.** Done; the paper switches once lab1 regenerates.
+- **Status.** Done. lab1 regenerated, and the Judges paragraph now reads "on the 230 Phase 2 replies (success 87.8–91.3% against 73.5–77.0%)".
 - **Test.** `tests/unit/test_make_v4_tables.py::test_phase2_macros_give_whole_sheet_rates_not_half_sheet_extremes` uses lab1's values. It expects 87.8–91.3% against 73.5–77.0%, −0.3 to +2.7 and ±12, refuses mismatched reply counts, and runs the CLI. CPU suite: 918 passed (rc 0).
 - **Correction (same evening).** The first version printed whole numbers and the test expected 74–77. lab1's regeneration gave 73–77, because the lower rater passed 169 of 230 replies (73.48%). The figures now have one decimal, as the Phase 3 rates do, and the test uses the real counts.
 
@@ -1520,7 +1520,7 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `make_v4_tables.py --teacher-family FILE` writes `\vfourDev…` macros, each comparison under its own estimand as entry 154 established:
   - reply-weighted leniency;
   - family-weighted backbone contrasts under the teacher's family and the outside judge.
-- **Status.** Done; the paper switches once lab1 regenerates. The rendered text is unchanged.
+- **Status.** Done; the Discussion uses the macros, and its rendered text is unchanged.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_teacher_family_macros_use_each_comparisons_own_estimand` uses lab1's values. The family-weighted −6.67/+4.13 are used, not the reply-weighted −5.0/+1.67. The test also runs the CLI. CPU suite: 919 passed (rc 0).
 
 ### 203. The judge-selection κ come from macros
