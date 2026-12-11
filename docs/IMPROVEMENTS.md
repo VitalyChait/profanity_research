@@ -1296,3 +1296,12 @@ Each entry records the problem, the fix, its status and the test that verified i
   - New `\vfourMatchedAgreeRange` and `\vfourMatchedAgreeJudgeSplitRange` give the agreement over every judge and comparison, so the text quotes no number by hand.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py`: the three-rater test checks the weighted acceptability range and the per-rater benign range. The joint-ordering test checks the two judge-wide ranges. Both fail on the previous generator. CPU suite: 898 passed.
+
+### 188. Signed per-rater net ranges read "a to b"
+
+- **Problem.** `…NetBenignRaters` and `…NetRestrictedRaters` (IMPROVEMENTS 187) used the unsigned dash range, so signed nets printed as `$-$49.1--$-$23.0` and `$-$16.0--53.3`, which read as subtraction.
+- **How it was found.** Reading the first regenerated macros on lab1, 11 December.
+- **Effect on results.** None; the macros had not been committed to the generated files.
+- **Fix.** Both macros now print signed bounds joined by "to", for example `$-$16.0 to +53.3`.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_a_third_raters_agreement_and_acceptability_reach_the_macros_but_not_the_joint_reading` expects the signed form. It fails on the previous formatting. CPU suite: 898 passed.

@@ -843,6 +843,7 @@ def test_a_third_raters_agreement_and_acceptability_reach_the_macros_but_not_the
     assert rf"\newcommand{{\vfourMatchedSteerLoraAcceptLora}}{{{tables._range(shares, 0)}}}" in nums
     by = three["comparisons"]["steer_ortho_vs_lora"]["by_group"]
     nets = [by["benign"]["net_pp"][r]["est_weighted"] for r in ("r1", "r2", "r3")]  # not the joint reading's
-    assert rf"\newcommand{{\vfourMatchedSteerLoraNetBenignRaters}}{{{tables._range(nets, 1)}}}" in nums
+    span = f"{tables.fmt(min(nets), sign=True)} to {tables.fmt(max(nets), sign=True)}"
+    assert rf"\newcommand{{\vfourMatchedSteerLoraNetBenignRaters}}{{{span}}}" in nums
     # The joint reading, its net and its kappa stay the first two raters': the table is the same with or without r3.
     assert tables.matched_table(three) == tables.matched_table(two)

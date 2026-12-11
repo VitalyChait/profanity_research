@@ -1364,7 +1364,11 @@ def matched_numbers(summary: dict) -> str:
         ):  # each rater's own net, as a range
             if grp in by:
                 nets = [d.get("est_weighted") for r, d in by[grp]["net_pp"].items() if r in summary["raters"]]
-                macro(f"{c}Net{name}Raters", _range(nets, 1))
+                vals = [float(v) for v in nets if v is not None and math.isfinite(float(v))]
+                macro(  # signed values: "-16.0 to +53.3", not a dash range
+                    f"{c}Net{name}Raters",
+                    f"{fmt(min(vals), sign=True)} to {fmt(max(vals), sign=True)}" if vals else "--",
+                )
         for arm in (
             res["a"],
             res["b"],
