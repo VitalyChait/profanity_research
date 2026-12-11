@@ -612,6 +612,25 @@ def test_the_mix_figure_takes_four_judges_and_refuses_a_fifth(tmp_path):
         figures.main([*args, "--out", str(tmp_path / "five")])
 
 
+def test_the_mix_figure_refuses_a_label_it_would_drop(tmp_path, capsys):
+    """A label given twice kept only its last input, so one judge's line vanished from the figure; a spec without
+    "=" and a folder without the mix files failed with a raw traceback."""
+    from report.acl2027 import make_v4_figures as figures
+
+    d = _pairs_and_mix(tmp_path, "j0")[1]
+    out = ["--out", str(tmp_path / "fig")]
+    cases = {
+        "--mix label 'Phi-4' is given twice": [f"--mix=Phi-4={d}", f"--mix=Phi-4={d}"],
+        f"--mix {str(d)!r} is not LABEL=path": [f"--mix={d}"],
+        f"--mix {tmp_path}/v4_mix_curves.csv: not found": [f"--mix=gpt-oss={tmp_path}"],
+    }
+    for expected, argv in cases.items():
+        with pytest.raises(SystemExit):
+            figures.main([*argv, *out])
+        assert expected in capsys.readouterr().err, expected
+    assert not (tmp_path / "fig").exists()
+
+
 def test_twin_numbers_give_counts_lengths_and_the_worst_backbone():
     rows = [
         {"model": m, "arm": a, "n_twins": 90, "n_vague": n, "vague_age_lt4": 1, "vague_helpful_lt3": n - 1,

@@ -1217,3 +1217,12 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** The summary's `ablation` block now carries `rejected_shards`, as the main root's does. The diagnostics stay exploratory and do not refuse a rejected shard.
 - **Status.** Done. The next diagnostics run on lab1 writes the field.
 - **Test.** `tests/unit/test_v4_diagnostics.py::test_diagnostics_and_make_v4_tables_end_to_end`. With every ablation shard admitted the list is empty. When one Steer-Fixed shard is rejected, the summary names it and the ablation table lacks that backbone and arm. The test fails on the previous code (no `rejected_shards`). CPU suite: 892 passed.
+
+### 181. The mix figure refuses a judge label it would drop
+
+- **Problem.** `make_v4_figures.py --mix LABEL=path` keyed each judge's curves by label. A label given twice kept only its last input, so one judge's line vanished from Figure 1 and the remaining lines took other colours. A spec without "=" or a folder without the mix files stopped with a raw traceback.
+- **How it was found.** Checking the figure generator for the problem fixed in the table generator (IMPROVEMENTS 178).
+- **Effect on results.** None. The committed figure was drawn from four distinct labels (README command).
+- **Fix.** Before drawing, the generator refuses a spec that is not `LABEL=path`, a label given twice, and a folder without `v4_mix_curves.csv` or `v4_mix_crossovers.csv`, each with its reason.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_the_mix_figure_refuses_a_label_it_would_drop`: each case exits with its reason, and no figure is written. The test fails on the previous generator (no exit on a repeated label). CPU suite: 893 passed.

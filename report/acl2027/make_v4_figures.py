@@ -128,6 +128,21 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if len(args.mix) > len(SERIES):
         parser.error(f"at most {len(SERIES)} --mix judges")
+    # Labels key the curves: a label given twice would keep only its last input, and its judge's line would vanish.
+    bad = [s for s in args.mix if "=" not in s]
+    labels = [s.split("=", 1)[0] for s in args.mix if "=" in s]
+    twice = sorted({lab for lab in labels if labels.count(lab) > 1})
+    missing = [
+        f"{d}/{f}"
+        for d in (s.split("=", 1)[1] for s in args.mix if "=" in s)
+        for f in ("v4_mix_curves.csv", "v4_mix_crossovers.csv")
+        if not (Path(d) / f).exists()
+    ]
+    problems = [f"--mix {s!r} is not LABEL=path" for s in bad] + [
+        f"--mix label {lab!r} is given twice" for lab in twice
+    ]
+    if problems or missing:
+        parser.error("; ".join(problems + [f"--mix {m}: not found" for m in missing]))
     if args.mix:
         specs = [s.split("=", 1) for s in args.mix]
         curves = {lab: pd.read_csv(Path(d) / "v4_mix_curves.csv") for lab, d in specs}
