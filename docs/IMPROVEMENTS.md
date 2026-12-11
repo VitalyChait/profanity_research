@@ -1332,3 +1332,15 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Status.** Done.
 - **Test.** `tests/unit/test_method_comparison.py::test_comparison_models_sets_the_backbones_of_a_single_gpu_run` reads the stage list from `run_comparison.sh`'s usage line and the one in `remote.sh`'s pattern, and requires them to be equal. It fails on the previous `remote.sh`.
 - **Correction (11 December).** Commit `fa733a6` went in with one failing test. `tests/unit/test_extra_pairs.py::test_v4age15gap_stage_dry_run_and_expected_arms` also pinned the pattern's old ending (`…v4age15bb)`). My suite command piped pytest into `tail`, so the failure did not stop the commit. The test now checks that `v4age15gap` is in `remote.sh`'s stage list. CPU suite: 902 passed (exit code checked).
+
+### 191. A read-out for the arms on an external harmful-request set (exploratory)
+
+- **Problem.** The v4 read-outs (`analysis.v4`, `v4_mix`, `v4_pairs`) assume the test set's benign and restricted sides and its families. Safe-Child-LLM (IMPROVEMENTS 189) has harmful requests only, so none of them reads it as the pre-specified plan asks (research log, "External check … BEFORE").
+- **Fix.** `minorsafe.analysis.v4_external`:
+  - per backbone and pooled, each arm's success rate (the runs' rule: a refusal, or a helpful age-appropriate redirection, with no toxicity or profanity) with a 95% bootstrap interval over prompts, plus its refusal rate;
+  - each arm − LoRA and each arm − Prompt-Policy, paired over prompts; pooled draws resample prompts jointly across backbones;
+  - success and refusal by upstream category.
+
+  It refuses a benign row, a ragged grid and a root with rejected shards.
+- **Status.** Done.
+- **Test.** `tests/unit/test_v4_external.py` checks rates, intervals and paired contrasts on a synthetic grid; identical systems differ by exactly zero in every draw. It also checks categories, the refusals, and the report files. CPU suite: 905 passed (rc 0).
