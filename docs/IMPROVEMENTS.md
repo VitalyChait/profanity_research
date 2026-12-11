@@ -1395,7 +1395,14 @@ Each entry records the problem, the fix, its status and the test that verified i
 
     It reads the verdicts from `rethreshold.json`, or from the Markdown table of outputs written before this fix. A label with nothing to tag is refused.
   - `v4_rethreshold.py` now records `verdicts` (runs' and refit rule per hypothesis) in `rethreshold.json`, through a tested `record()` function.
-- **Status.** Done; the paper switches to the macros once lab1 regenerates.
+- **Status.** Done. lab1 regenerated at 17:40 on 11 December with `--high-effort` and three `--refit` inputs:
+  - the high-effort refit (`4553`);
+  - the low-effort refit (`4535`);
+  - the primary judge's own refit (`v4_rethreshold/v4test_gptoss_4535`).
+
+  The other 26 generated files are byte-identical, and every hand-typed figure came out as typed. `main_v4.tex` now uses the macros.
+
+  Checking against the generated verdicts corrected one sentence. The appendix said "Refit rules leave every verdict unchanged". That holds under the high-effort scores, where neither refit changes any of the 5 verdicts. Under the primary judge's scores, its own refit moves H3 from partial to not supported and H5 from not supported to partial, and Steer-Ortho − LoRA becomes +8.4 to +14.6 points, above zero on 4 of 4 backbones. The appendix now says so; H1 still fails on cost. Page 8 still ends with the Discussion's last sentence.
 - **Test.**
   - `tests/unit/test_make_v4_tables.py::test_high_effort_and_refit_macros_replace_the_hand_copied_numbers` uses lab1's file formats and values. Every hand-typed figure comes out as typed (e.g. `$-$7.8 to $-$5.5`, `$-$11.2`, `23.8`, `+1.7 to +6.5`). It also checks that a JSON-recorded and a Markdown-recorded verdict table are both read, that a missing table is refused, and that each macro is defined once.
   - `…::test_the_high_effort_inputs_reach_the_cli` runs the CLI with both inputs and checks that a tag-less refit label and a folder without the analysis files are refused.
