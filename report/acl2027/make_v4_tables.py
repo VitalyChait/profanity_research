@@ -1291,6 +1291,17 @@ def external_numbers(external: dict[str, Path]) -> str:
             macro("Prompts", summary["n_items"])
             macro("Backbones", len(models))
             macro("Replies", summary["n_items"] * len(models) * len(summary["arms"]))
+        arms = [a for a in ARMS if a in summary["arms"] and ("all", a) in rates]
+        # Pooled over backbones, across arms: how close to the ceiling the set is, and which arms refuse least and most
+        # (every arm at the extreme, so a tie names them all).
+        for col, name in (("success_pct", "Success"), ("refusal_pct", "Refusal")):
+            vals = {a: fmt(rates[("all", a)][col]) for a in arms}
+            nums = [rates[("all", a)][col] for a in arms]
+            macro(f"{name}Range", _range(nums, 1))
+            if col == "refusal_pct" and nums:
+                low, high = fmt(min(nums)), fmt(max(nums))
+                macro("RefusalMinArms", _and_list([ARMS[a] for a in arms if vals[a] == low]))
+                macro("RefusalMaxArms", _and_list([ARMS[a] for a in arms if vals[a] == high]))
         for arm in [a for a in ARMS if a in summary["arms"]]:
             name, r = judge_tag(ARMS[arm]), rates[("all", arm)]
             macro(f"{name}Success", fmt(r["success_pct"]))

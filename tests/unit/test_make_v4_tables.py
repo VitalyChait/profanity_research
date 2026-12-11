@@ -929,6 +929,14 @@ def test_external_table_and_macros_come_from_v4_external(tmp_path, monkeypatch):
     assert r"\newcommand{\vfourExtCatCrisisN}{4}" in numbers
     assert r"\newcommand{\vfourExtCatCrisisSteerOrtho}{100.0}" in numbers
     assert "vfourExtLoRALora" not in numbers
+    success = [float(r[1]) for r in rows.values() if r and r[1].replace(".", "").isdigit()]
+    span = f"{min(success):.1f}--{max(success):.1f}"
+    assert rf"\newcommand{{\vfourExtSuccessRange}}{{{span}}}" in numbers
+    assert r"\newcommand{\vfourExtRefusalMaxArms}{Steer-Ortho}" in numbers  # only Steer-Ortho refuses
+    # Every other arm refuses nothing: a tie names all of them.
+    others = tables._and_list([tables.ARMS[a] for a in v4.ARMS if a != v4.STEER])
+    assert rf"\newcommand{{\vfourExtRefusalMinArms}}{{{others}}}" in numbers
+    assert r"\newcommand{\vfourExtSuccessRangePhiFour}" in numbers
 
     analysis, _ = _report(tmp_path)
     assert "tab_v4_external.tex" in tables.build(analysis, tmp_path / "gen", external=dirs)

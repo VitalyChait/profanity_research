@@ -1481,3 +1481,18 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `…::test_sensitivity_macros_reach_numbers_for_the_primary_and_each_judge` checks that each macro is defined once.
 
   CPU suite: 917 passed (rc 0).
+
+### 200. External-set macros for the ceiling and the refusal extremes
+
+- **Problem.** The Safe-Child-LLM read-out puts every arm at 95–100% success under gpt-oss. The appendix must say that this is a ceiling, and which arm refuses least (LoRA, as on the test set). The `\vfourExt…` macros gave each arm's rate, but no range across arms and no extremes, so the paragraph would have needed hand-typed figures.
+- **Fix.** `external_numbers` writes, per judge (tagged as before):
+  - `\vfourExtSuccessRange` and `\vfourExtRefusalRange`, pooled over backbones, across arms;
+  - `\vfourExtRefusalMinArms` and `\vfourExtRefusalMaxArms`, every arm at the extreme, so a tie names them all.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_external_table_and_macros_come_from_v4_external`, on inputs written by `v4_external` itself:
+  - the range matches the table's success column;
+  - the single refusing arm is the maximum;
+  - the eight tied arms are all named as the minimum;
+  - the second judge's range is tagged.
+
+  CPU suite: 917 passed (rc 0).
