@@ -1254,14 +1254,14 @@ def external_table(external: dict[str, Path]) -> str:
     data = _external_inputs(external)
     first = next(iter(data.values()))
     spec = "@{}l" + "c" * (1 + 2 * len(data)) + "@{}"
-    top, rules, sub, start = ["", ""], [], ["Arm", "Refusal (\\%)"], 3
-    top[1] = rf"\multicolumn{{1}}{{c}}{{{next(iter(data))}}}"
-    rules.append(r"\cmidrule(lr){2-2}")
-    for lab in data:
-        top.append(rf"\multicolumn{{2}}{{c}}{{{lab}}}")
-        rules.append(rf"\cmidrule(lr){{{start}-{start + 1}}}")
+    # The first judge's group also holds the refusal column, so its name heads three columns once.
+    top, rules, sub, start = [""], [], ["Arm", "Refusal (\\%)"], 2
+    for i, lab in enumerate(data):
+        width = 3 if i == 0 else 2
+        top.append(rf"\multicolumn{{{width}}}{{c}}{{{lab}}}")
+        rules.append(rf"\cmidrule(lr){{{start}-{start + width - 1}}}")
         sub += ["Success (\\%)", "$-$ LoRA (pp)"]
-        start += 2
+        start += width
     lines = [rf"\begin{{tabular}}{{{spec}}}", r"\toprule", " & ".join(top) + r" \\", "".join(rules)]
     lines += [" & ".join(sub) + r" \\", r"\midrule"]
     first_rates = _ext_rows(first, "rates")

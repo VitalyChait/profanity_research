@@ -902,7 +902,9 @@ def test_external_table_and_macros_come_from_v4_external(tmp_path, monkeypatch):
         v4_external.write_report(tmp_path / "runs", dirs[lab], "s", n_boot=200)
 
     table = tables.external_table(dirs)
-    assert r"\multicolumn{2}{c}{gpt-oss} & \multicolumn{2}{c}{Phi-4}" in table
+    # The first judge heads its refusal, success and difference columns once.
+    assert r" & \multicolumn{3}{c}{gpt-oss} & \multicolumn{2}{c}{Phi-4} \\" in table
+    assert table.count("{gpt-oss}") == 1 and r"\cmidrule(lr){2-4}\cmidrule(lr){5-6}" in table
     rows = {
         line.split(" & ")[0]: line.removesuffix(r" \\").split(" & ")[1:]
         for line in table.splitlines()

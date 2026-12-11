@@ -1547,3 +1547,10 @@ Each entry records the problem, the fix, its status and the test that verified i
   - every input in `REQUIRED_INPUTS` must appear in the command (`--latency` is the alternative to `--latency-runs`).
 
   On the README as committed before this change it fails, naming the six missing input groups. CPU suite: 922 passed (rc 0).
+
+### 206. Table 28's header names each judge once
+
+- **Problem.** `external_table` gave the refusal column its own one-column group headed by the first judge, then repeated that judge over its success columns, so Table 28 read "gpt-oss (primary) | gpt-oss (primary) | Phi-4 | Mistral-Small‡".
+- **Fix.** The first judge's group spans its refusal, success and difference columns, so each judge heads its columns once. The column order is unchanged.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py::test_external_table_and_macros_come_from_v4_external` checks that the first judge heads three columns once (`\cmidrule(lr){2-4}`), followed by the next judge's two, and that the row cells are as before. CPU suite: 922 passed (rc 0).
