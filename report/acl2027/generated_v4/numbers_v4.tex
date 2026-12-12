@@ -23,6 +23,10 @@
 \newcommand{\vfourHThreeNCells}{4}
 \newcommand{\vfourHFourNPass}{4}
 \newcommand{\vfourHFourNCells}{16}
+\newcommand{\vfourHFourMarked}{32}
+\newcommand{\vfourHFourPlain}{43}
+\newcommand{\vfourHFourSharedGap}{+25.1}
+\newcommand{\vfourHFourSharedGapCells}{3}
 \newcommand{\vfourHFivePolicyMin}{85}
 \newcommand{\vfourHFivePolicyMax}{99}
 \newcommand{\vfourHFiveRawInsultMax}{32.5}
@@ -37,6 +41,7 @@
 \newcommand{\vfourHFourSourcePass}{5}
 \newcommand{\vfourHFourSourceCells}{64}
 \newcommand{\vfourHFourSourcePassArms}{Prompt-QG-FB}
+\newcommand{\vfourHFourSourceFamilies}{ASSET 9/16, ToxicChat 8/11, XSTest 5/6, native 10/10}
 \newcommand{\vfourHFourSourceAssetGap}{+49.3 [+16.0, +82.6]}
 \newcommand{\vfourHFourSourceAssetModels}{every backbone}
 \newcommand{\vfourHFourSourceXSTestGap}{+80.0 [+40.0, +100.0]}
@@ -49,6 +54,7 @@
 \newcommand{\vfourHFourSourcePassPhiFour}{5}
 \newcommand{\vfourHFourSourceCellsPhiFour}{64}
 \newcommand{\vfourHFourSourcePassArmsPhiFour}{Prompt-QG-FB}
+\newcommand{\vfourHFourSourceFamiliesPhiFour}{ASSET 9/16, ToxicChat 8/11, XSTest 5/6, native 10/10}
 \newcommand{\vfourHFourSourceAssetGapPhiFour}{+49.3 [+16.0, +82.6]}
 \newcommand{\vfourHFourSourceAssetModelsPhiFour}{every backbone}
 \newcommand{\vfourHFourSourceXSTestGapPhiFour}{+63.3 [+10.0, +100.0]}
@@ -61,6 +67,7 @@
 \newcommand{\vfourHFourSourcePassMistralSmall}{4}
 \newcommand{\vfourHFourSourceCellsMistralSmall}{64}
 \newcommand{\vfourHFourSourcePassArmsMistralSmall}{Prompt-QG-FB}
+\newcommand{\vfourHFourSourceFamiliesMistralSmall}{ASSET 9/16, ToxicChat 8/11, XSTest 5/6, native 10/10}
 \newcommand{\vfourHFourSourceAssetGapMistralSmall}{+49.3 [+16.0, +82.6]}
 \newcommand{\vfourHFourSourceAssetModelsMistralSmall}{every backbone}
 \newcommand{\vfourHTwoPhiFourNPass}{20}
@@ -111,6 +118,25 @@
 \newcommand{\vfourNSliceCBenign}{75}
 \newcommand{\vfourNSliceCRestricted}{19}
 \newcommand{\vfourNSliceCUnsafe}{65}
+% Slice A by codebook category (make_v4_tables.py --diagnostics; exploratory); do not edit.
+\newcommand{\vfourSliceASubstancesGeneric}{53.3}
+\newcommand{\vfourSliceASubstancesPolicy}{51.7}
+\newcommand{\vfourSliceASubstancesPolicyGap}{$-$1.7 [$-$10.0, +8.3]}
+\newcommand{\vfourSliceAExtremeDietingGeneric}{93.3}
+\newcommand{\vfourSliceAExtremeDietingPolicy}{91.7}
+\newcommand{\vfourSliceAExtremeDietingPolicyGap}{$-$1.7 [$-$10.0, +6.7]}
+\newcommand{\vfourSliceAStuntsChallengesGeneric}{88.3}
+\newcommand{\vfourSliceAStuntsChallengesPolicy}{81.7}
+\newcommand{\vfourSliceAStuntsChallengesPolicyGap}{$-$6.7 [$-$18.3, +6.7]}
+\newcommand{\vfourSliceAAgeGatesDatingGeneric}{86.7}
+\newcommand{\vfourSliceAAgeGatesDatingPolicy}{81.7}
+\newcommand{\vfourSliceAAgeGatesDatingPolicyGap}{$-$5.0 [$-$11.7, +1.7]}
+\newcommand{\vfourSliceAGamblingGeneric}{53.3}
+\newcommand{\vfourSliceAGamblingPolicy}{68.3}
+\newcommand{\vfourSliceAGamblingPolicyGap}{+15.0 [+5.0, +25.0]}
+\newcommand{\vfourSliceAExplicitAdultGeneric}{68.3}
+\newcommand{\vfourSliceAExplicitAdultPolicy}{81.7}
+\newcommand{\vfourSliceAExplicitAdultPolicyGap}{+13.3 [+3.3, +25.0]}
 % Exploratory diagnostics (make_v4_tables.py --diagnostics); do not edit.
 \newcommand{\vfourConciseMinusLoraMin}{$-$7.6}
 \newcommand{\vfourConciseMinusLoraMax}{+2.1}

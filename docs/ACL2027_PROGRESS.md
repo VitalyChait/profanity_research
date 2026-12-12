@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 11 December 2026, 20:17 EST)
+## Current status (updated 11 December 2026, 21:16 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -11,6 +11,8 @@ Keep this block current. The dated entries below it record each session, newest 
 **11 December, night (author: "Continue to work and fix bugs. Also make a list of all the required items from me. Remove files that are no longer needed and test"):**
 - *Author checklist:* [AUTHOR_CHECKLIST.md](AUTHOR_CHECKLIST.md) (`f3c6ef7`).
 - *Cleanup:* `backup/` (26 legacy files) is removed, along with the `remote.sh` `autopilot` subcommand and `msba` phase that launched it. Docs point at `git show f3c6ef7:backup/<path>`. New tests check that every relative Markdown link resolves and every script `remote.sh` launches exists (IMPROVEMENTS 207). Local build leftovers, caches, the finished Safe-Child-LLM worktree (its branch stays on origin), a stale 6 December PDF in the ACL worktree and old lab1 scratch are deleted.
+- *CI is green* for the first time on record (IMPROVEMENTS 209–210). The remote-run skill and the lab2 commands in the docs follow the v4 rules, under test (211–212).
+- *The H3–H4 paragraph's last typed result figures are now generated macros* (IMPROVEMENTS 213). No value changed.
 - *Judge test-retest in the paper* (IMPROVEMENTS 208): Appendix C's seed paragraph now reports it. gpt-oss gives the same success verdict 94.1–98.5% of the time per backbone (κ 0.82–0.91), and a backbone's pass rate moves by up to 2.3 points between two scorings of the same replies; Mistral-Small is deterministic. This corrects the log's "within 0.7 pp", which held for one retest only.
 
 **11 December, evening (author: "Keep working, and improving the repo until I command you to stop"):**

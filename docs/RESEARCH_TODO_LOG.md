@@ -924,3 +924,9 @@ Author, 11 December: "Continue to work and fix bugs. Also make a list of all the
   - A backbone's pass rate moves by up to 2.3 points between runs. *Correction:* the 9 December entry's "pass rates within 0.7 pp" holds only for the seed-0 retest; the seed-1 retest moves Llama-3.2-1B from 85.5% to 83.2%.
   - In-line Mistral-Small: identical on every field.
   - Appendix C's seed paragraph now says that part of the seed-to-seed noise is the judge's. The PDF has 21 pages, no overfull lines and no undefined references, and page 8 still ends with the Discussion.
+
+### DURING (21:16): CI green; agent docs; last typed figures in the H3–H4 paragraph
+
+- **CI.** GitHub CI had not passed on any of 197 runs on `master`. The last cause was the crosscheck help test, which failed because typer forces colour when `GITHUB_ACTIONS` is set (IMPROVEMENTS 210). The run on `6f194fb` passed on both branches, the first pass on record. The doc-link test now gives the same answer in CI as locally (209).
+- **Agent docs.** The remote-run skill is rewritten for v4, and the instruction docs may name only tracked files (211). lab2 commands in the runbook and the tuning plan now use `python -m minorsafe.cli` (212).
+- **Paper.** The H3–H4 paragraph's Slice A category effects, H4 family counts, the shared +25.1-point guard gap and the per-corpus family counts are now macros (213). Regenerated on lab1, every value equals the typed one. The PDF has 21 pages, no overfull lines and no undefined references, and page 8 still ends with the Discussion.
