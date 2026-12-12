@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 v4 Paper
 
-The anonymous ACL 2027 review manuscript is [main_v4.tex](main_v4.tex) (official [ACL style](https://github.com/acl-org/acl-style-files), 8-page main text limit; [ACL 2027 call](https://2027.aclweb.org/calls/main/)). OpenReview / ARR checklist answers are in [RESPONSIBLE_NLP_V4.md](RESPONSIBLE_NLP_V4.md), asset terms in [ASSET_TERMS.md](ASSET_TERMS.md), and rating/codebook instruments in `review/`. Legacy v3 ACL publication scripts and drafts were archived under [`../../backup/report_acl2027/`](../../backup/report_acl2027/).
+The anonymous ACL 2027 review manuscript is [main_v4.tex](main_v4.tex) (official [ACL style](https://github.com/acl-org/acl-style-files), 8-page main text limit; [ACL 2027 call](https://2027.aclweb.org/calls/main/)). OpenReview / ARR checklist answers are in [RESPONSIBLE_NLP_V4.md](RESPONSIBLE_NLP_V4.md), asset terms in [ASSET_TERMS.md](ASSET_TERMS.md), and rating/codebook instruments in `review/`. Legacy v3 ACL publication scripts were removed with `backup/` on 11 December 2026; `git show f3c6ef7:backup/report_acl2027/<file>` restores one.
 
 ## Generate Tables & Compile PDF
 

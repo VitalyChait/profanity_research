@@ -531,4 +531,4 @@ Keep this block current. The dated entries below it record each session, newest 
 
 ---
 
-> Earlier entries (29 November – 3 December 2026) are archived verbatim in [ACL2027_PROGRESS_full_2026-12-06.md](../backup/docs/ACL2027_PROGRESS_full_2026-12-06.md).
+> Earlier entries (29 November – 3 December 2026) were archived verbatim in `backup/docs/ACL2027_PROGRESS_full_2026-12-06.md`, removed with `backup/` on 11 December 2026; restore it with `git show f3c6ef7:backup/docs/ACL2027_PROGRESS_full_2026-12-06.md`.

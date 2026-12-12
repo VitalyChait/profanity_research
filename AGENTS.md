@@ -11,7 +11,7 @@ Read these before acting, in this order:
 4. `docs/IMPROVEMENTS.md`. Each fix, with its status and the test that verified it. Add an entry for every fix.
 5. `docs/RUNBOOK.md`. How to run stages and analyses on lab1 and lab2.
 
-Legacy v0–v3 scripts, tests, and earlier full logs live under `backup/` (the course paper itself stays frozen on branch `V0`). On 3 December 2026 the author dismissed the 4 December course-paper milestone: the ACL paper (`report/acl2027/main_v4.tex`) is the active target, and `V0` alone protects the course paper.
+Legacy v0–v3 scripts, tests and the full logs before 6 December were removed with `backup/` on 11 December 2026; `git show f3c6ef7:backup/<path>` restores any of them (the course paper itself stays frozen on branch `V0`). On 3 December 2026 the author dismissed the 4 December course-paper milestone: the ACL paper (`report/acl2027/main_v4.tex`) is the active target, and `V0` alone protects the course paper.
 
 ## Rules
 

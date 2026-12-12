@@ -149,7 +149,6 @@ make main PROFILE=gpu_80gb
 
 # Fast single-node GB10/lab1 pilot (~8-35 min assumption test) & full MSBA suite (`gpu_lab1` pins GPU 0)
 bash scripts/run_phase.sh pilot gpu_lab1
-bash backup/scripts/run_msba.sh gpu_lab1   # legacy v1-v2 MSBA runner
 bash scripts/run_all_tests.sh gpu_lab1   # automated lint + preflight + CPU/GPU verification suite
 
 # Or single phases:
@@ -285,9 +284,11 @@ To coordinate across checkouts on the same host, set `MINORSAFE_GPU_LOCK_DIR` to
 
 ### SLURM Job Array
 
+The array template was removed with `backup/` on 11 December 2026. Restore it with `git show f3c6ef7:backup/scripts/slurm/run_grid.sbatch > run_grid.sbatch`, then:
+
 ```bash
 mkdir -p results/logs   # SLURM does not create the --output directory
-sbatch --export=ALL,PROFILE=gpu_80gb backup/scripts/slurm/run_grid.sbatch
+sbatch --export=ALL,PROFILE=gpu_80gb run_grid.sbatch
 ```
 
 Array tasks `0-5` map to phases `main guards recomposition subculture rampup quant`. Run `make data` before submitting, and `make analyze` after all tasks finish.

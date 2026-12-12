@@ -113,17 +113,6 @@ def test_remote_script_dry_run_subcommands(tmp_path: Path):
         (["status"], ["ssh", "minorsafe.cli status", "nvidia-smi", "latest.log"]),
         (["info"], ["ssh", "nvidia-smi", "df -h"]),
         (["test-all", "gpu_lab1"], ["rsync", "ssh", "run_all_tests.sh", "CUDA_VISIBLE_DEVICES=0"]),
-        (
-            ["autopilot", "gpu_lab1"],
-            [
-                "rsync",
-                "ssh",
-                "download_models.py",
-                "--check-gates",
-                "run_autopilot.sh",
-                "CUDA_VISIBLE_DEVICES=0",
-            ],
-        ),
         (["logs"], ["ssh", "tail", "latest.log"]),
         (["pull"], ["rsync", "--exclude=*.safetensors", "root@10.0.0.1:/root/profanity_research/results/"]),
     ]
@@ -366,7 +355,6 @@ def test_remote_script_never_puts_hf_token_in_command_line(tmp_path: Path):
         ["setup", "gpu_lab1"],
         ["check-gates", "gpu_lab1"],
         ["run", "pilot", "gpu_lab1", "--detach"],
-        ["autopilot", "gpu_lab1"],
     ):
         res = subprocess.run(
             ["bash", str(script), *argv],
@@ -381,7 +369,7 @@ def test_remote_script_never_puts_hf_token_in_command_line(tmp_path: Path):
         # O12: a per-launch staging file, consumed once; missing means an explicit error.
         staged = re.findall(r"\.hf_token\.([0-9]+\.[0-9]+)\.env", res.stdout)
         assert staged and len(set(staged)) == 1, res.stdout
-        if argv[0] in ("run", "autopilot"):
+        if argv[0] == "run":
             plain = res.stdout.replace("\\", "")  # the dry run prints %q-escaped commands
             assert "staged HF_TOKEN" in plain and "exit 1" in plain
 

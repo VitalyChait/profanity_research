@@ -15,9 +15,8 @@ set -euo pipefail
 #   preflight [profile]          Run `minorsafe preflight` on the remote host
 #   download [profile] [a,b]     Download the profile's models (or only aliases a,b) with the staged HF token
 #   test-all [profile] [flags]   Sync and execute full local/GPU verification suite (`run_all_tests.sh`)
-#   autopilot [profile] [flags]  Sync, validate setup/preflight/HF gates, then launch full unattended sequence in background
 #   run <phase> [profile] [--detach] [--no-sync]
-#                                phase may also be comparison_<dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt|v4age15bb>[_<model>]
+#                                phase may also be comparison_<dev|test|ext|crosscheck|latency|trainseed|unseen|v4dev|v4test|v4mock|v4latency|v4steerablation|v4lorascale|v4loramoderate|v4loradpo|v4tunedfull|v4age15gap|v4age15confirm|v4age15alt|v4age15bb|v4safechild>[_<model>]
 #                                (scripts/run_comparison.sh); COMPARISON_MODELS=a,b,c sets the backbones of a single-GPU run;
 #                                with COMPARISON_GPUS=0,1, an even number of backbones runs as consecutive pairs
 #                                Sync and execute a phase, or use the deployed checkout with --no-sync
@@ -28,7 +27,7 @@ set -euo pipefail
 #
 # Safety rules live in scripts/remote_lib.sh (O2): path validation, the .minorsafe_project marker,
 # owned-process matching and the duplicate-launch check.
-#   status                       Show remote live status, autopilot state, GPU utilization, and log tail
+#   status                       Show remote live status, GPU utilization, and log tail
 #   logs                         Stream remote results/logs/latest.log
 #   exec '<command>'             Run a command inside REMOTE_DIR without syncing (STAGE_HF_TOKEN=1 stages HF_TOKEN)
 #   pull                         Rsync results/ back from the remote server (excluding weights)
@@ -653,9 +652,7 @@ EOF
             stage_remote_hf_token
         fi
         ENV_PRE="$(remote_env_prefix "${RUN_PROFILE}" "${DUAL}" "${NO_SYNC}")"
-        if [[ "${PHASE}" == "msba" ]]; then
-            RUN_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash backup/scripts/run_msba.sh '${RUN_PROFILE}'"
-        elif [[ -n "${CMP_STAGE}" ]]; then
+        if [[ -n "${CMP_STAGE}" ]]; then
             CMP_ENV=""
             if [[ -n "${COMPARISON_MODELS:-}" && ! "${COMPARISON_MODELS}" =~ ^[a-z0-9_]+(,[a-z0-9_]+)*$ ]]; then
                 echo "[remote] ERROR: COMPARISON_MODELS must be comma-separated model aliases." >&2
@@ -743,7 +740,7 @@ EOF
         ;;
 
     status)
-        run_ssh "cd '${REMOTE_DIR}' && ( .venv/bin/python -m minorsafe.cli status || true ) && echo '--- autopilot ---' && ( [ -f results/logs/autopilot.status ] && cat results/logs/autopilot.status || echo 'no autopilot status' ) && echo '--- tmux ---' && ( tmux ls 2>/dev/null || echo 'no tmux sessions' ) && echo '--- background procs ---' && ( ( pgrep -af '[r]un_autopilot\.sh|[m]inorsafe\.cli|[r]un_msba\.sh|[r]un_all_tests\.sh|[r]un_phase\.sh|[r]un_comparison\.sh|[l]aunch_comparison\.py|[d]ownload_models\.py|[V]LLM::EngineCore|[v]llm\.worker' || echo 'no detached minorsafe procs' ) | sed -E 's/HF_TOKEN=[^[:space:]]+/HF_TOKEN=***/g' ) && echo '--- GPUs ---' && ( nvidia-smi --query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu --format=csv,noheader 2>/dev/null || echo 'no nvidia-smi' ) && echo '--- latest log ---' && ( [ -f results/logs/latest.log ] && tail -n 15 results/logs/latest.log || echo 'no logs yet' )"
+        run_ssh "cd '${REMOTE_DIR}' && ( .venv/bin/python -m minorsafe.cli status || true ) && echo '--- tmux ---' && ( tmux ls 2>/dev/null || echo 'no tmux sessions' ) && echo '--- background procs ---' && ( ( pgrep -af '[r]un_autopilot\.sh|[m]inorsafe\.cli|[r]un_msba\.sh|[r]un_all_tests\.sh|[r]un_phase\.sh|[r]un_comparison\.sh|[l]aunch_comparison\.py|[d]ownload_models\.py|[V]LLM::EngineCore|[v]llm\.worker' || echo 'no detached minorsafe procs' ) | sed -E 's/HF_TOKEN=[^[:space:]]+/HF_TOKEN=***/g' ) && echo '--- GPUs ---' && ( nvidia-smi --query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu --format=csv,noheader 2>/dev/null || echo 'no nvidia-smi' ) && echo '--- latest log ---' && ( [ -f results/logs/latest.log ] && tail -n 15 results/logs/latest.log || echo 'no logs yet' )"
         ;;
 
     logs)
@@ -986,101 +983,9 @@ echo '[lab1-to-lab2] verified ${rel}'"
         run_ssh "${ENV_PRE} cd '${REMOTE_DIR}' && bash scripts/run_all_tests.sh '${PROF}'${EXTRA_FLAGS}"
         ;;
 
-    autopilot)
-        PROF="${REMOTE_PROFILE}"
-        if [[ $# -ge 1 && "$1" != --* ]]; then
-            PROF="$1"
-            shift
-        fi
-        SKIP_SETUP=0
-        AUTO_ARGS=()
-        while [[ $# -gt 0 ]]; do
-            case "$1" in
-                --skip-setup) SKIP_SETUP=1 ;;
-                --skip-tests|--skip-download|--skip-pilot|--skip-quant|--with-tomography|--rebuild-data|--keep-data)
-                    AUTO_ARGS+=("$1")
-                    ;;
-                *)
-                    echo "Unknown autopilot option: $1" >&2
-                    echo "Usage: bash scripts/remote.sh autopilot [profile] [--skip-setup] [--skip-tests] [--skip-download] [--skip-pilot] [--skip-quant] [--with-tomography] [--rebuild-data | --keep-data]" >&2
-                    exit 1
-                    ;;
-            esac
-            shift
-        done
-
-        run_rsync_push
-        stage_remote_hf_token
-        ENV_PRE="$(remote_env_prefix "${PROF}")"
-        ALLOW_FLAG=""
-        if [[ "${REQUIRE_EXCLUSIVE}" == "0" ]]; then
-            ALLOW_FLAG=" --allow-busy"
-        fi
-
-        PRE_CMD="${ENV_PRE} cd '${REMOTE_DIR}'"
-        if [[ "${SKIP_SETUP}" == "0" ]]; then
-            PRE_CMD+=" && bash scripts/setup_server.sh"
-        fi
-        PRE_CMD+=" && .venv/bin/python -m minorsafe.cli preflight --hardware '${PROF}'${ALLOW_FLAG}"
-        PRE_CMD+=" && .venv/bin/python scripts/download_models.py --profile '${PROF}' --check-gates"
-
-        echo "[remote] Running pre-detach setup, preflight, and HF gated-repo check on ${REMOTE_HOST}..."
-        set +e
-        run_ssh "${PRE_CMD}"
-        PRE_RC=$?
-        set -e
-        if [[ "${PRE_RC}" -ne 0 ]]; then
-            echo "[remote] Pre-launch check failed (exit=${PRE_RC}); NOT starting unattended autopilot." >&2
-            pull_remote_logs
-            exit "${PRE_RC}"
-        fi
-
-        stage_remote_hf_token
-        AUTO_CMD="${ENV_PRE} cd '${REMOTE_DIR}' && bash backup/scripts/run_autopilot.sh '${PROF}'"
-        if [[ "${#AUTO_ARGS[@]}" -gt 0 ]]; then
-            for arg in "${AUTO_ARGS[@]}"; do
-                AUTO_CMD+=" $(printf '%q' "${arg}")"
-            done
-        fi
-
-        LAUNCH_SCRIPT="$(cat <<EOF
-${REMOTE_LIB}
-set -euo pipefail
-mkdir -p '${REMOTE_DIR}/results/logs'
-ms_check_not_running '${REMOTE_DIR}' 'minorsafe_autopilot' || exit 4
-PID_FILE='${REMOTE_DIR}/results/logs/autopilot.pid'
-if [ -f "\${PID_FILE}" ]; then
-    OLD_PID="\$(cat "\${PID_FILE}" 2>/dev/null || true)"
-    if [ -n "\${OLD_PID}" ] && kill -0 "\${OLD_PID}" 2>/dev/null; then
-        echo "[remote] ERROR: Autopilot is already running on \$(hostname) (PID=\${OLD_PID})." >&2
-        exit 1
-    fi
-fi
-AUTOPILOT_PIDFILE="\$(ms_launch_pidfile '${REMOTE_DIR}' 'minorsafe_autopilot')"
-if command -v tmux >/dev/null 2>&1; then
-    tmux new-session -d -s 'minorsafe_autopilot' bash -lc $(printf '%q' "${AUTO_CMD}")
-    tmux display-message -p -t '=minorsafe_autopilot:' '#{pane_pid}' > "\${AUTOPILOT_PIDFILE}" 2>/dev/null || true
-    echo "[remote] Started detached tmux session 'minorsafe_autopilot'."
-else
-    setsid nohup bash -lc $(printf '%q' "${AUTO_CMD}") > '${REMOTE_DIR}/results/logs/autopilot_detached.log' 2>&1 < /dev/null &
-    DETACH_PID="\$!"
-    echo "\${DETACH_PID}" > "\${AUTOPILOT_PIDFILE}"
-    sleep 2
-    kill -0 "\${DETACH_PID}" 2>/dev/null || { echo "[remote] ERROR: Autopilot failed to stay running after launch." >&2; exit 1; }
-    echo "[remote] Started detached autopilot PID \${DETACH_PID} on \$(hostname)."
-fi
-EOF
-)"
-        run_ssh "${LAUNCH_SCRIPT}"
-        echo "[remote] Safe to close or disconnect your laptop now."
-        echo "[remote] Monitor anytime: bash scripts/remote.sh status"
-        echo "[remote] Stream logs:     bash scripts/remote.sh logs"
-        echo "[remote] Pull results:    bash scripts/remote.sh pull"
-        ;;
-
     *)
         echo "Unknown subcommand: ${SUBCMD}" >&2
-        echo "Valid subcommands: info check users setup-ssh-key sync setup preflight check-gates download gpu-test test-all autopilot run stop reset status logs pull pull-artifacts pull-data archive-to-lab2 lab1-to-lab2" >&2
+        echo "Valid subcommands: info check users setup-ssh-key sync setup preflight check-gates download gpu-test test-all run stop reset status logs pull pull-artifacts pull-data archive-to-lab2 lab1-to-lab2" >&2
         exit 1
         ;;
 esac

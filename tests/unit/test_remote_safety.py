@@ -349,3 +349,21 @@ def test_sync_never_sends_worktree_links_or_its_git_file(tmp_path: Path):
         assert (remote / name / "keep" / "file").read_text() == "remote", name
     assert (remote / "code.py").exists()
     assert not (remote / ".git").exists()
+
+
+def test_every_script_remote_sh_launches_is_in_the_repo(tmp_path: Path):
+    """remote.sh runs scripts from the synced checkout; a launcher for a removed script would fail on the server."""
+    text = REMOTE_SH.read_text()
+    launched = set(re.findall(r"\b(?:bash|python)\s+((?:scripts|backup)/[\w/.-]+\.(?:sh|py))", text))
+    launched |= set(re.findall(r"test -f ((?:scripts|backup)/[\w/.-]+\.(?:sh|py))", text))
+    assert {"scripts/run_comparison.sh", "scripts/run_phase.sh", "scripts/run_all_tests.sh"} <= launched
+    assert sorted(p for p in launched if not (REPO / p).is_file()) == []
+    assert "backup/" not in text
+
+
+def test_the_removed_legacy_autopilot_is_an_unknown_subcommand(tmp_path: Path):
+    """The v1-v2 autopilot launched backup/scripts/run_autopilot.sh, removed with backup/ on 11 Dec 2026."""
+    r = _remote_sh(tmp_path, "autopilot", "gpu_lab1", remote_dir="/home/tester/work/profanity_research_v3")
+    assert r.returncode == 1
+    assert "Unknown subcommand: autopilot" in r.stderr
+    assert "autopilot" not in r.stderr.split("Valid subcommands:", 1)[1]

@@ -2,7 +2,7 @@
 
 Each entry records the problem, the fix, its status and the test that verified it. Commits are on `master` and `pub/acl2027`. "Verified" means the named test fails before the fix and passes after it, or the stated check was run on real outputs.
 
-> Earlier v0–v3 entries (#1–#80, 30 November – 4 December 2026) are archived verbatim in [IMPROVEMENTS_full_2026-12-06.md](../backup/docs/IMPROVEMENTS_full_2026-12-06.md).
+> Earlier v0–v3 entries (#1–#80, 30 November – 4 December 2026) were archived verbatim in `backup/docs/IMPROVEMENTS_full_2026-12-06.md`, removed with `backup/` on 11 December 2026; restore it with `git show f3c6ef7:backup/docs/IMPROVEMENTS_full_2026-12-06.md`.
 
 ### 81. The documented latency-cost step could not run
 
@@ -1554,3 +1554,15 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** The first judge's group spans its refusal, success and difference columns, so each judge heads its columns once. The column order is unchanged.
 - **Status.** Done.
 - **Test.** `tests/unit/test_make_v4_tables.py::test_external_table_and_macros_come_from_v4_external` checks that the first judge heads three columns once (`\cmidrule(lr){2-4}`), followed by the next judge's two, and that the row cells are as before. CPU suite: 922 passed (rc 0).
+
+### 207. The legacy `backup/` folder is removed, with the two `remote.sh` paths that launched it
+
+- **Problem.** `backup/` held 26 files of v0–v3 scripts, tests and full logs that the v4 workflow does not use; `pytest` never collected its tests. All 75 dead relative links in the repository's Markdown were inside it. `scripts/remote.sh` still offered `autopilot` and a `run msba` phase, which only launched `backup/scripts/run_autopilot.sh` and `run_msba.sh`, the v1–v2 unattended full-sequence runners. Nothing guarded against a launcher for a missing script or against dead doc links.
+- **Fix.**
+  - `git rm -r backup`. Every file stays in history: `git show f3c6ef7:backup/<path>` restores it, and the course paper stays on `V0`.
+  - `remote.sh` drops the `autopilot` subcommand, the `msba` phase and the status line for the autopilot's state file. Its usage text gains the `v4safechild` stage it already accepted.
+  - AGENTS.md, the RUNBOOK (MSBA line; the SLURM template now comes from git), the remote-run skill, `report/acl2027/README.md`, the IMPROVEMENTS and progress archive notes and `pyproject.toml`'s ruff exclude no longer point into `backup/`.
+- **Status.** Done. The process pattern in `remote_lib.sh` still matches the old runner names, so `stop` and `status` would still see one left running.
+- **Test.**
+  - `tests/unit/test_doc_links.py`: every relative link in a tracked Markdown file resolves (web links, anchors and code are skipped; a fixture checks the checker). Before the removal it fails with 75 dead links, all under `backup/`.
+  - `tests/unit/test_remote_safety.py::test_every_script_remote_sh_launches_is_in_the_repo` and `::test_the_removed_legacy_autopilot_is_an_unknown_subcommand`; the autopilot cases in `tests/unit/test_scripts.py` are removed.
