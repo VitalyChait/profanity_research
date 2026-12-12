@@ -1641,3 +1641,12 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Test.** `tests/unit/test_make_v4_tables.py`:
   - `::test_slice_a_category_macros_match_the_table_rows` (macros against the table's cells, pooled rows only, the tag clash, and the CLI path through `--diagnostics`);
   - `::test_h4_macros_give_family_counts_and_the_gap_the_shared_guard_repeats` (32/43, +25.1 on 3 of 4 passing cells, refusal of unequal counts, and corpus order independent of row order).
+
+### 214. Five functions nothing called are removed, and a test keeps the count at zero
+
+- **Problem.** Five functions were named nowhere in the repository except at their own definition, not even in a test: `eval.semantic.compute_bertscore_batch` (`compute_recomposition_metrics_batch` in the same module does the batched BERTScore pass), `hardware.gpu_is_exclusive` (`check_server_exclusivity` queries `nvidia-smi --query-compute-apps` instead), `EncoderGuard.attribute_spans` (callers use `attribute_spans_with_tokens`), `telemetry.gpu.nvml_device_used_mb` (`GPUSampler` reads NVML memory itself) and `TimingLogitsProcessor.seq_e2e_s`. Together they were 82 lines that no run, analysis or test executed.
+- **Fix.** All five are deleted. None of the five modules feeds the corpus fingerprint or a method-artifact cache key (`methods.artifacts.code_digest` hashes only `methods.lora.train`, `methods.determinism`, `methods.steering.{extract,sweep,hooks,tomography}` and `methods.guards.train_encoder`), so no corpus or cached artifact goes stale.
+- **Status.** Done.
+- **Test.** New `tests/unit/test_dead_code.py`:
+  - `::test_every_project_function_is_named_outside_its_definition` counts identifiers across every tracked Python and shell file, tests included, and fails on any undecorated, non-dunder function outside the frozen corpus modules whose name occurs only once. It failed on the five before the removal and passes after.
+  - `::test_the_dead_code_check_skips_framework_hooks_and_counts_callers_in_tests_and_scripts` and `::test_the_frozen_corpus_modules_are_never_flagged` check the scanner on a fixture.

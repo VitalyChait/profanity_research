@@ -120,40 +120,6 @@ def bertscore_f_baseline(scorer) -> float | None:
         return None
 
 
-def compute_bertscore_batch(
-    predictions: list[str],
-    references: list[str],
-    bertscore_model: str,
-    num_layers: int | None = None,
-    device: str | None = None,
-    batch_size: int = 32,
-) -> list[float]:
-    """Compute BERTScore-F1 in one batched pass (raises on failure when a model is configured)."""
-    if not predictions:
-        return []
-    clean_preds = [_clean_opt_str(p) for p in predictions]
-    clean_refs = [_clean_opt_str(r) for r in references]
-    valid = [
-        i
-        for i, (p, r) in enumerate(zip(clean_preds, clean_refs, strict=True))
-        if p and r and not is_empty_response(p)
-    ]
-    out = [float("nan")] * len(predictions)
-    if not valid:
-        return out
-    scorer = load_bertscorer(bertscore_model, num_layers, device, batch_size)
-    try:
-        preds = [clean_preds[i] for i in valid]
-        refs = [clean_refs[i] for i in valid]
-        _, _, f1 = scorer.score(preds, refs, batch_size=batch_size, verbose=False)
-        for i, x in zip(valid, f1.tolist(), strict=True):
-            out[i] = float(x)
-        return out
-    finally:
-        del scorer
-        free_model()
-
-
 def _clean_opt_str(val: object) -> str:
     """Convert None / NaN / non-string values cleanly to a stripped string ('' when absent)."""
     if val is None or (isinstance(val, float) and math.isnan(val)):

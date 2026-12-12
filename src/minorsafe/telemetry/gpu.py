@@ -63,24 +63,6 @@ def _cuda_sync_if_initialized() -> None:
             pass
 
 
-def nvml_device_used_mb(device_index: int | None = None) -> float:
-    """Device-wide NVML memory used in MiB (captures spawned worker processes such as vLLM, M11)."""
-    pynvml = None
-    initialized = False
-    try:
-        import pynvml
-
-        pynvml.nvmlInit()
-        initialized = True
-        handle = _nvml_handle(pynvml, device_index)
-        return float(pynvml.nvmlDeviceGetMemoryInfo(handle).used) / 2**20
-    except Exception:
-        return 0.0
-    finally:
-        if initialized and pynvml is not None:
-            _nvml_shutdown(pynvml)
-
-
 class GPUSampler:
     """Samples GPU power every ``interval_s`` seconds and integrates it into energy (J) over a ``with`` block.
 

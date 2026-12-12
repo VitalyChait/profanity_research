@@ -283,11 +283,6 @@ class EncoderGuard:
             spans.append((a + lead, b - trail))
         return sorted(spans), used
 
-    def attribute_spans(self, text: str, top_k: int = 4, prompt: str = "") -> list[str]:
-        """The attributed words themselves (see ``attribute_spans_with_tokens``)."""
-        text = nfc(text or "")
-        return [text[a:b] for a, b in self.attribute_spans_with_tokens(text, top_k=top_k, prompt=prompt)[0]]
-
     def close(self) -> None:
         held = self.model is not None or self.tok is not None
         self.model = None

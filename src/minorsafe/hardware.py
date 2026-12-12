@@ -204,20 +204,6 @@ def gpu_summary() -> list[dict]:
     return [asdict(g) for g in detect_gpus()]
 
 
-def gpu_is_exclusive(device_index: int = 0) -> bool:
-    """True when no *other* process holds memory on the GPU (best-effort, via NVML)."""
-    try:
-        import pynvml
-
-        pynvml.nvmlInit()
-        h = pynvml.nvmlDeviceGetHandleByIndex(device_index)
-        procs = pynvml.nvmlDeviceGetComputeRunningProcesses(h)
-        me = os.getpid()
-        return all(p.pid == me for p in procs)
-    except Exception:
-        return True
-
-
 _DESKTOP_GPU_PROCS = {
     "xorg",
     "xwayland",

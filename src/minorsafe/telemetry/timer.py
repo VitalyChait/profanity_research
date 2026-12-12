@@ -99,14 +99,3 @@ class TimingLogitsProcessor:
         n = n_eff - 1
         dt = self.decode_seconds(n_tokens=n_tokens)
         return n / dt if dt > 0 and n > 0 else float("nan")
-
-    def seq_e2e_s(self, n_tokens: int | None = None) -> float:
-        """Wall seconds from prefill start until ``n_tokens`` steps finished (M1)."""
-        if self.t_start is None or not self.step_times:
-            return float("nan")
-        if n_tokens is not None and int(n_tokens) <= 0:
-            return max(0.0, (self.step_times[0] - self.t_start) / 1e9)
-        end_idx = len(self.step_times) - 1
-        if n_tokens is not None:
-            end_idx = min(int(n_tokens) - 1, end_idx)
-        return max(0.0, (self.step_times[end_idx] - self.t_start) / 1e9)
