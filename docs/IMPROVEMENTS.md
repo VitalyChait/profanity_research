@@ -1587,5 +1587,12 @@ Each entry records the problem, the fix, its status and the test that verified i
 
 - **Problem.** `test_doc_links.py` (IMPROVEMENTS 207) counted a link as alive if its target existed locally. 21 links point into gitignored outputs (`results/`, `triple_judge/runs/`) that a fresh clone lacks, so GitHub CI failed on `575d4b1`. A link to an untracked but present file would also pass locally and fail in CI.
 - **Fix.** A target must be a tracked file or a folder holding one; targets git ignores are skipped (`git check-ignore --no-index`).
-- **Status.** Done. CI still has one older failure: `tests/unit/test_judge_m15_v1_v2.py::test_phi4_crosscheck_sample_and_cli_help` expects `--secondary-model` in a help text that the CLI's styling wraps in terminal colour codes on CI. It passes locally and is not fixed yet.
+- **Status.** Done. The one other CI failure is fixed in IMPROVEMENTS 210.
 - **Test.** `tests/unit/test_doc_links.py` passes with `results/` moved aside, as in CI, and with it present. `::test_links_into_ignored_local_outputs_are_skipped_but_untracked_files_are_not` checks the ignore lookup.
+
+### 210. The crosscheck help test passes on GitHub CI
+
+- **Problem.** None of the 197 CI runs on `master` had passed. The latest failure was `tests/unit/test_judge_m15_v1_v2.py::test_phi4_crosscheck_sample_and_cli_help`. Typer's rich help forces colour when `GITHUB_ACTIONS` is set, so escape codes split `--secondary-model` and the plain substring check failed. Locally the variable is unset, so the test passed.
+- **Fix.** The test strips the colour codes before looking for the option. The CLI is unchanged.
+- **Status.** Done. Whether earlier CI runs failed for other reasons was not checked; the run on this commit is the check.
+- **Test.** The CPU suite passes with `GITHUB_ACTIONS=true` set, as on CI (929 passed, rc 0), and without it (929 passed, rc 0). Before the fix, `GITHUB_ACTIONS=true` reproduced the CI failure.

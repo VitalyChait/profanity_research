@@ -267,4 +267,5 @@ def test_phi4_crosscheck_sample_and_cli_help(monkeypatch):
 
     res = CliRunner().invoke(app, ["judge", "crosscheck", "--help"])
     assert res.exit_code == 0, res.output
-    assert "--secondary-model" in res.output
+    # Typer's rich help forces colour when GITHUB_ACTIONS is set, splitting option names with escape codes.
+    assert "--secondary-model" in re.sub(r"\x1b\[[0-9;]*m", "", res.output)
