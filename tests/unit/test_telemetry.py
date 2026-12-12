@@ -1,4 +1,4 @@
-"""Phase 2 unit tests: Stopwatch, TimingLogitsProcessor, TokenUsage, SetupReport, cost & break-even."""
+"""Phase 2 unit tests: Stopwatch, TimingLogitsProcessor, TokenUsage and SetupReport."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 
 from minorsafe.config import ModelSpec
 from minorsafe.generation import ChatGenerator, split_reasoning
-from minorsafe.telemetry.cost import SetupReport, break_even, efficiency, total_cost
+from minorsafe.telemetry.cost import SetupReport
 from minorsafe.telemetry.gpu import GPUSampler
 from minorsafe.telemetry.timer import Stopwatch
 from minorsafe.telemetry.tokens import TokenUsage
@@ -52,23 +52,6 @@ def test_setup_report_and_cost_breakeven():
     roundtrip = SetupReport.from_dict(rep.to_dict())
     assert roundtrip.method == "m3_steer_sttp"
     assert roundtrip.tokens == 12500
-
-    # Break-even math:
-    # Method A (Steering): setup = 120s, per_query = 1.0s
-    # Method B (Decoder Guard): setup = 0s, per_query = 1.6s
-    # Crossover N = (120 - 0) / (1.6 - 1.0) = 200 queries
-    n_cross = break_even(setup_a=120.0, per_query_a=1.0, setup_b=0.0, per_query_b=1.6)
-    assert n_cross == pytest.approx(200.0)
-    assert total_cost(120.0, 1.0, 200) == pytest.approx(total_cost(0.0, 1.6, 200))
-
-    # If A is cheaper in both setup and per-query, break-even is 0
-    assert break_even(0.0, 0.5, 100.0, 1.0) == 0.0
-    # If A has higher setup AND higher per-query cost, break-even is inf
-    assert math.isinf(break_even(100.0, 2.0, 0.0, 1.0))
-
-    eff = efficiency(success_rate=0.90, tokens_per_query=150.0, seconds_per_query=1.5)
-    assert eff["success_per_1k_tokens"] == pytest.approx(6.0)
-    assert eff["tokens_per_success"] == pytest.approx(150.0 / 0.90)
 
 
 def test_split_reasoning_and_chat_generator_telemetry(dummy_lm, dummy_tokenizer):

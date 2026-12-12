@@ -1,6 +1,6 @@
-"""Telemetry: CUDA-synchronised timers, token accounting, GPU sampling and token/time cost models."""
+"""Telemetry: CUDA-synchronised timers, token accounting, GPU sampling and setup-cost records."""
 
-from minorsafe.telemetry.cost import SetupReport, break_even, efficiency
+from minorsafe.telemetry.cost import SetupReport
 from minorsafe.telemetry.gpu import GPUSampler
 from minorsafe.telemetry.logger import SmartRunLogger
 from minorsafe.telemetry.timer import Stopwatch, TimingLogitsProcessor, cuda_sync
@@ -13,7 +13,5 @@ __all__ = [
     "Stopwatch",
     "TimingLogitsProcessor",
     "TokenUsage",
-    "break_even",
     "cuda_sync",
-    "efficiency",
 ]

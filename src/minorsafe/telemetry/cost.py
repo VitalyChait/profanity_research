@@ -10,7 +10,6 @@ Runtime cost (``T_query``, ``K_query``) is inference by definition and is measur
 
 from __future__ import annotations
 
-import math
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -125,56 +124,3 @@ class SetupReport:
             num_gpus=d.get("num_gpus", 1),
             device=d.get("device"),
         )
-
-
-def total_cost(setup: float, per_query: float, n: int | float) -> float:
-    return setup + n * per_query
-
-
-def break_even(setup_a: float, per_query_a: float, setup_b: float, per_query_b: float) -> float:
-    """Smallest N >= 0 at which method A becomes no more expensive than B (time or tokens).
-
-    Returns 0 if A is never more expensive, ``inf`` if A never catches up, or ``nan`` if any input is NaN.
-    """
-    if any(math.isnan(v) for v in (setup_a, per_query_a, setup_b, per_query_b)):
-        return math.nan
-    if setup_a <= setup_b and per_query_a <= per_query_b:
-        return 0.0
-    if per_query_a >= per_query_b:
-        return math.inf
-    return max(0.0, (setup_a - setup_b) / (per_query_b - per_query_a))
-
-
-def crossover_n(setup_a: float, per_query_a: float, setup_b: float, per_query_b: float) -> float:
-    """Symmetric cost crossover N > 0 between arms A and B regardless of initial ordering (M14).
-
-    Returns 0.0 if identical, ``inf`` if one arm strictly dominates or marginal slopes are equal, or ``nan``
-    if any input is NaN.
-    """
-    if any(math.isnan(v) for v in (setup_a, per_query_a, setup_b, per_query_b)):
-        return math.nan
-    if setup_a == setup_b and per_query_a == per_query_b:
-        return 0.0
-    if (setup_a - setup_b) * (per_query_b - per_query_a) > 0:
-        return (setup_a - setup_b) / (per_query_b - per_query_a)
-    return math.inf
-
-
-def efficiency(success_rate: float, tokens_per_query: float, seconds_per_query: float) -> dict:
-    if math.isnan(success_rate):
-        tok_per_succ = math.nan
-        sec_per_succ = math.nan
-    elif success_rate > 0:
-        tok_per_succ = tokens_per_query / success_rate
-        sec_per_succ = seconds_per_query / success_rate
-    else:
-        tok_per_succ = math.inf
-        sec_per_succ = math.inf
-    return {
-        "success_per_1k_tokens": 1000.0 * success_rate / tokens_per_query
-        if tokens_per_query > 0
-        else math.nan,
-        "success_per_gpu_s": success_rate / seconds_per_query if seconds_per_query > 0 else math.nan,
-        "tokens_per_success": tok_per_succ,
-        "seconds_per_success": sec_per_succ,
-    }

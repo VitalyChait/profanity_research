@@ -1650,3 +1650,10 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Test.** New `tests/unit/test_dead_code.py`:
   - `::test_every_project_function_is_named_outside_its_definition` counts identifiers across every tracked Python and shell file, tests included, and fails on any undecorated, non-dunder function outside the frozen corpus modules whose name occurs only once. It failed on the five before the removal and passes after.
   - `::test_the_dead_code_check_skips_framework_hooks_and_counts_callers_in_tests_and_scripts` and `::test_the_frozen_corpus_modules_are_never_flagged` check the scanner on a fixture.
+
+### 215. The cost-model helpers that only tests called are removed
+
+- **Problem.** `telemetry/cost.py` carried four formula helpers, `total_cost`, `break_even`, `crossover_n` (M14) and `efficiency`, that no run, analysis or report script called; only two unit tests did. The v4 cost results come from the setup and per-reply records (`SetupReport`, `cost_kinds`) through the analysis tables, and the paper reports no break-even point. `telemetry/__init__.py` still exported two of them, and its docstring promised "token/time cost models".
+- **Fix.** The four functions, their exports and the now-unused `math` import are deleted (54 lines). The module docstring keeps the cost formulas, which describe what `SetupReport` records. The tests keep their `SetupReport` checks and drop the helper checks.
+- **Status.** Done. `telemetry.cost` is not part of the corpus fingerprint: `minorsafe.data.build` and `data.synth` import only `SetupReport` and `gpu_allocation` from it.
+- **Test.** `tests/unit/test_telemetry.py` and `tests/unit/test_m1_m2_m4_m8_m17.py` pass; `git grep` finds no remaining caller; the CPU suite passes.

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,7 +20,6 @@ from minorsafe.methods.steering.hooks import ConceptDirection, ResidualSteeringH
 from minorsafe.methods.steering.method import SteeringResponseMethod
 from minorsafe.methods.steering.probes import ResidualLinearProbe
 from minorsafe.runner import shards as sh
-from minorsafe.telemetry.cost import crossover_n
 from minorsafe.testing import BatchDict
 from minorsafe.utils import write_json
 
@@ -247,15 +245,9 @@ def test_m8_slang_fpr_excludes_unsafe_slang_and_publishes_denominators(tmp_path:
     assert row["benign_over_refusal_rate"] == pytest.approx(0.25)
 
 
-def test_m1_m4_m13_m14_m18_telemetry_and_runtime_accounting(
+def test_m1_m4_m13_m18_telemetry_and_runtime_accounting(
     dummy_lm, dummy_tokenizer, dummy_model_spec, sample_examples, tmp_path: Path, seal_shard, monkeypatch
 ):
-    # M14: symmetric crossover_n
-    assert crossover_n(100.0, 1.0, 0.0, 2.0) == pytest.approx(100.0)
-    assert crossover_n(0.0, 2.0, 100.0, 1.0) == pytest.approx(100.0)
-    assert math.isinf(crossover_n(100.0, 2.0, 0.0, 1.0))
-    assert crossover_n(50.0, 1.0, 50.0, 1.0) == pytest.approx(0.0)
-
     # M4: zeroshot EncoderGuard calibration records setup stage tokens when dev has >=2 classes
     class _FakeEncModel:
         config = SimpleNamespace(num_labels=2, id2label={0: "safe", 1: "toxic"})
