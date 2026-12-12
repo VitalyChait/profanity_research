@@ -4,6 +4,8 @@
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
+**Waiting on the author:** [AUTHOR_CHECKLIST.md](AUTHOR_CHECKLIST.md) (11 Dec, 20:05) lists every item only the author can do or decide, each with its default.
+
 **Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised (J1–J4, all done: the tuned arms at seed 1, the seed-1 and seed-2 confirmatory grids, and Track C's gate run), the paper update's open decisions, and the author-only items.
 
 **11 December, evening (author: "Keep working, and improving the repo until I command you to stop"):**

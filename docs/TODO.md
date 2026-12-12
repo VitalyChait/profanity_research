@@ -165,12 +165,7 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
 
 ## 4. Author-only items [author]
 
-- [ ] Delete `MISTRAL_KEY` from `.remote.env` and revoke the key in the Mistral console.
-- [ ] Confirm that the old rotated `HF_TOKEN` has been revoked.
-- [ ] Complete the OpenReview profile (affiliation, conflicts) and the ARR reviewing duty.
-- [ ] Responsible NLP and Ethics: how Julio was recruited, his consent and pay, and whether an ethics review is needed (a TODO in `main_v4.tex`).
-- [ ] O13: check lab1 GPU 0's cooling (it reached 90–91 °C with thermal slowdown during concurrent judging).
-- [ ] Before submission: the Overleaf build, an anonymity check of the PDF and supplement, and a final read-through.
+[AUTHOR_CHECKLIST.md](AUTHOR_CHECKLIST.md) holds every item that waits for the author (11 Dec, 20:05): keys to revoke, OpenReview, the Overleaf build and anonymity check, the release decision, three confirmations, the paper choices with their defaults, and optional paid or quota work. The rater-recruitment item that stood here was answered on 5 December (Ethics statement; Responsible NLP D2, D3).
 
 ## 5. Later or optional
 
