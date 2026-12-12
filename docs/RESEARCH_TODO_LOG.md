@@ -904,3 +904,14 @@ Across `1,900` prompts per arm (`4` backbones × `475` `v4_test` prompts, `329` 
   - Appendix C, refit rules: the claim that they leave every verdict unchanged held only under the high-effort scores, and is now qualified;
   - the Phase 2 pass rates are now whole-sheet: 87.8–91.3% against 73.5–77.0%, in place of the half-sheet extremes 82–93% against 67–84%;
   - Phi-4's half-A κ reads 0.40, not 0.41.
+
+## Repo cleanup, author checklist and further fixes (11 December 2026, from 19:55; BEFORE)
+
+Author, 11 December: "Continue to work and fix bugs. Also make a list of all the required items from me. Remove files that are no longer needed and test".
+
+- **Plan.**
+  1. One checklist of everything that waits for the author: `docs/AUTHOR_CHECKLIST.md`, linked from TODO §4.
+  2. Remove what the v4 workflow no longer uses, starting with the legacy `backup/` folder and the `remote.sh` subcommands that only launch its scripts. Git history keeps every file, and the course paper stays on `V0`.
+  3. Delete local build leftovers and caches, and the finished Safe-Child-LLM worktree; its branch stays on origin.
+  4. Keep fixing bugs, one tested commit each. Next candidate: the judge test-retest already ran (gpt-oss success κ 0.82–0.91) but the paper does not report it.
+- **Baseline.** `master` at `06b73ed`, CPU suite 922 passed (rc 0), `ruff check` and `ruff format --check` clean.
