@@ -1,12 +1,15 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 11 December 2026, 21:16 EST)
+## Current status (updated 12 December 2026, 14:27 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
 **Waiting on the author:** [AUTHOR_CHECKLIST.md](AUTHOR_CHECKLIST.md) (11 Dec, 20:05) lists every item only the author can do or decide, each with its default.
 
 **Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised (J1–J4, all done: the tuned arms at seed 1, the seed-1 and seed-2 confirmatory grids, and Track C's gate run), the paper update's open decisions, and the author-only items.
+
+**12 December (author answered checklist items 7–9, then: "keep working and testing. Find more code blocks you can remove"):**
+- *Checklist:* items 7 (no AI tools in any rating) and 8 (no ethics review needed) are confirmed, so the Ethics statement stays. Item 9 (lab1 GPU 0 cooling) stays open on the author's "maybe"; it does not block submission.
 
 **11 December, night (author: "Continue to work and fix bugs. Also make a list of all the required items from me. Remove files that are no longer needed and test"):**
 - *Author checklist:* [AUTHOR_CHECKLIST.md](AUTHOR_CHECKLIST.md) (`f3c6ef7`).

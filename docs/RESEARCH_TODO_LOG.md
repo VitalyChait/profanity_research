@@ -930,3 +930,14 @@ Author, 11 December: "Continue to work and fix bugs. Also make a list of all the
 - **CI.** GitHub CI had not passed on any of 197 runs on `master`. The last cause was the crosscheck help test, which failed because typer forces colour when `GITHUB_ACTIONS` is set (IMPROVEMENTS 210). The run on `6f194fb` passed on both branches, the first pass on record. The doc-link test now gives the same answer in CI as locally (209).
 - **Agent docs.** The remote-run skill is rewritten for v4, and the instruction docs may name only tracked files (211). lab2 commands in the runbook and the tuning plan now use `python -m minorsafe.cli` (212).
 - **Paper.** The H3–H4 paragraph's Slice A category effects, H4 family counts, the shared +25.1-point guard gap and the per-corpus family counts are now macros (213). Regenerated on lab1, every value equals the typed one. The PDF has 21 pages, no overfull lines and no undefined references, and page 8 still ends with the Discussion.
+
+## Author answers and dead-code removal (12 December 2026, from 14:23; BEFORE)
+
+Author, 12 December: checklist items 7–9 answered ("all three raters rated without AI tools: yes"; item 8 confirmed as "no review was needed"; lab1 GPU 0: "maybe"), then "keep working and testing. Find more code blocks you can remove".
+
+- **Plan.**
+  1. Record the three answers in `docs/AUTHOR_CHECKLIST.md`. Items 7 and 8 are closed and the Ethics statement stays. Item 9 stays open; at 14:24 both lab1 GPUs were idle at 32 °C with no thermal slowdown.
+  2. Remove functions nothing calls. A scan of every tracked Python file outside the frozen modules found five functions whose names appear only at their definition: `eval.semantic.compute_bertscore_batch`, `hardware.gpu_is_exclusive`, `EncoderGuard.attribute_spans`, `telemetry.gpu.nvml_device_used_mb` and `StepTimer.seq_e2e_s`. A new test keeps the count at zero.
+  3. Then remove helpers that only tests call: the cost helpers in `telemetry/cost.py` and `placeholders.require_real_backend`, whose docstring claims a guard no component uses.
+  4. Untouchable, because their source feeds the corpus fingerprint or method-artifact cache keys: `minorsafe.data.*`, `eval/safety.py`, `generation.py`, the hashed `utils` helpers, `methods.lora.train`, `methods.determinism`, `methods.steering.{extract,sweep,hooks,tomography}` and `methods.guards.train_encoder`.
+- **Baseline.** `master` at `8c2e0af`, CPU suite 935 passed (rc 0) on 11 December; GitHub CI green on `8c2e0af` on both branches.

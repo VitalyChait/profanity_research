@@ -15,9 +15,9 @@ Tick an item here, or tell Claude the answer, and Claude updates the paper and t
 
 ## B. Confirm (a yes or no each)
 
-7. [ ] **No AI tools in the ratings.** The Ethics statement and Responsible NLP E1 say "every human rating was made without AI tools". Does that hold for all three raters, including the matched-audit third rater?
-8. [ ] **No ethics review.** The Ethics statement says no ethics review was required (you confirmed this on 5 December). Does that still hold under your institution's rules now that a third volunteer rated?
-9. [ ] **lab1 GPU 0 cooling (O13).** It reached 90–91 °C with thermal slowdown during concurrent judging. Tell the lab admin, or say it is handled.
+7. [x] **No AI tools in the ratings.** The Ethics statement and Responsible NLP E1 say "every human rating was made without AI tools". Does that hold for all three raters, including the matched-audit third rater? *Author, 12 December: yes. The text stays.*
+8. [x] **No ethics review.** The Ethics statement says no ethics review was required (you confirmed this on 5 December). Does that still hold under your institution's rules now that a third volunteer rated? *Author, 12 December: no review was needed. The text stays.*
+9. [ ] **lab1 GPU 0 cooling (O13).** It reached 90–91 °C with thermal slowdown during concurrent judging. Tell the lab admin, or say it is handled. *Author, 12 December: maybe someone is handling it. Still open, but it does not block submission: no further GPU job is planned, and at 14:24 EST on 12 December both lab1 GPUs sat idle at 32 °C with no thermal slowdown. Recheck the temperature before any new multi-hour GPU job.*
 
 ## C. Paper choices (a default is in place; change only if you disagree)
 
