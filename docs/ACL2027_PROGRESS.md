@@ -1,12 +1,17 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 11 December 2026, 18:24 EST)
+## Current status (updated 11 December 2026, 20:17 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
 **Waiting on the author:** [AUTHOR_CHECKLIST.md](AUTHOR_CHECKLIST.md) (11 Dec, 20:05) lists every item only the author can do or decide, each with its default.
 
 **Next steps:** [docs/TODO.md](TODO.md) lists what runs now, the jobs the author authorised (J1–J4, all done: the tuned arms at seed 1, the seed-1 and seed-2 confirmatory grids, and Track C's gate run), the paper update's open decisions, and the author-only items.
+
+**11 December, night (author: "Continue to work and fix bugs. Also make a list of all the required items from me. Remove files that are no longer needed and test"):**
+- *Author checklist:* [AUTHOR_CHECKLIST.md](AUTHOR_CHECKLIST.md) (`f3c6ef7`).
+- *Cleanup:* `backup/` (26 legacy files) is removed, along with the `remote.sh` `autopilot` subcommand and `msba` phase that launched it. Docs point at `git show f3c6ef7:backup/<path>`. New tests check that every relative Markdown link resolves and every script `remote.sh` launches exists (IMPROVEMENTS 207). Local build leftovers, caches, the finished Safe-Child-LLM worktree (its branch stays on origin), a stale 6 December PDF in the ACL worktree and old lab1 scratch are deleted.
+- *Judge test-retest in the paper* (IMPROVEMENTS 208): Appendix C's seed paragraph now reports it. gpt-oss gives the same success verdict 94.1–98.5% of the time per backbone (κ 0.82–0.91), and a backbone's pass rate moves by up to 2.3 points between two scorings of the same replies; Mistral-Small is deterministic. This corrects the log's "within 0.7 pp", which held for one retest only.
 
 **11 December, evening (author: "Keep working, and improving the repo until I command you to stop"):**
 - *Safe-Child-LLM external check, done (exploratory).* gpt-oss and Phi-4 scored all 3,564 replies on lab2 (queue 9, both rc 0, 17:44 and 18:17). `analysis.v4_external` was run per judge, and the outputs went to lab1 under `results/acl2027/safechild/{gptoss,phi4,msmall}`.

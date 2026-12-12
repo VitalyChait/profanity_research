@@ -157,7 +157,7 @@ The judges pass 88–92% of Phase 3 replies where the raters pass 58%, and at th
   - [x] the tuned arms with J1's seed-1 check (Appendix C, 11 Dec);
   - [x] (Appendix C, 11 Dec) the seed replication over seeds 0–2 (J2 and J4) under gpt-oss and Phi-4. Its table and macros are generated from both three-seed outputs (`tab_v4_seeds.tex`, `\vfourSeeds…`; 11 Dec, 14:08). Two seed-0 sentences may need a qualifier, which is part of decision 2: the mix paragraph's "the judges split" (gpt-oss's side flips with the seed), and Prompt-Concise's vague-twin rate (2.8% at seed 0, 8.6% at seed 2 under gpt-oss; not under Phi-4);
   - [x] Track C: the confirmatory read-out and J3's gate (Appendix C, 11 Dec);
-  - judge test-retest.
+  - [x] judge test-retest (Appendix C's seed paragraph, 11 Dec 20:17; `\vfourRetest…` from `make_v4_tables --retest`, IMPROVEMENTS 208).
   - Done in Appendix C (9 Dec, exploratory): joint pair success and request-mix sensitivity (IMPROVEMENTS 157–160). Whether either gets a main-text sentence is part of decision 2.
 
   Numbers come only from generated files, so `report/acl2027/make_v4_tables.py` needs the new tables and macros, with tests.

@@ -915,3 +915,12 @@ Author, 11 December: "Continue to work and fix bugs. Also make a list of all the
   3. Delete local build leftovers and caches, and the finished Safe-Child-LLM worktree; its branch stays on origin.
   4. Keep fixing bugs, one tested commit each. Next candidate: the judge test-retest already ran (gpt-oss success κ 0.82–0.91) but the paper does not report it.
 - **Baseline.** `master` at `06b73ed`, CPU suite 922 passed (rc 0), `ruff check` and `ruff format --check` clean.
+
+### DURING (20:17): judge test-retest in the paper
+
+- **Done so far.** `docs/AUTHOR_CHECKLIST.md` (`f3c6ef7`); `backup/` and the `remote.sh` autopilot and `msba` paths removed, with a dead-link test (`575d4b1`); local build leftovers, caches, the Safe-Child-LLM worktree, a stale 6 December PDF in the ACL worktree and 1.2 MB of old scratch in lab1's `/tmp` deleted.
+- **Judge test-retest.** `make_v4_tables --retest` (IMPROVEMENTS 208) regenerated on lab1 from `results/acl2027/judge_retest/{c1_vs_a1_gptoss, c1s1_vs_a1s1_gptoss, c1_vs_a1_msmall}`. Only the new macros changed in `numbers_v4.tex`.
+  - gpt-oss (`21b43fc6692a`), two retests of 1,900 byte-identical replies: success agreement 94.1–98.5% per backbone, κ 0.82–0.91, refusal κ 0.77–0.95.
+  - A backbone's pass rate moves by up to 2.3 points between runs. *Correction:* the 9 December entry's "pass rates within 0.7 pp" holds only for the seed-0 retest; the seed-1 retest moves Llama-3.2-1B from 85.5% to 83.2%.
+  - In-line Mistral-Small: identical on every field.
+  - Appendix C's seed paragraph now says that part of the seed-to-seed noise is the judge's. The PDF has 21 pages, no overfull lines and no undefined references, and page 8 still ends with the Discussion.
