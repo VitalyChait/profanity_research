@@ -65,7 +65,7 @@ cd /home/vitaly/uni/research/profanity_research
 - **Drop-in prompt file (WSL2 Linux):** `/home/vitaly/uni/research/profanity_research/triple_judge/JUDGE_AGENT_PROMPT.md`
 - **Drop-in prompt file (Windows UNC):** `\\wsl.localhost\Ubuntu\home\vitaly\uni\research\profanity_research\triple_judge\JUDGE_AGENT_PROMPT.md`
 
-*(Note: `triple_judge/run_judges.py` remains available only as an optional legacy API script if you ever choose to run via API keys later; skip it for local CLI judging.)*
+*(The API-key script `run_judges.py` was removed on 12 December 2026, because the study has no API budget; `git show 4b1ab88:triple_judge/run_judges.py` restores it.)*
 
 ---
 

@@ -1664,3 +1664,10 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** `require_real_backend` and its logger are deleted. The module keeps `PlaceholderBackendError`, and its docstring now names the real gates.
 - **Status.** Done.
 - **Test.** `tests/unit/test_integrity.py::test_only_the_cpu_debug_profile_allows_placeholders` replaces the helper's test: it loads every hardware profile in `configs/hardware/` and requires `cpu_debug` to be the only one with `allow_placeholders`. `::test_mlm_substitute_action_fails_closed_without_real_recomposer` already covers the raise.
+
+### 217. The paid-API judge script is removed from `triple_judge/`
+
+- **Problem.** `triple_judge/run_judges.py` (321 lines) called the Anthropic, OpenAI and Gemini APIs with keys from `triple_judge/.env`. Every frontier-judge verdict in the study came from the local CLI path (`run_cli_judges.py`, `scripts/run_triple_judge_cli.sh`; the archived Mistral Large 4 scores came from separate API code, removed on 8 December in `9cfd841`); the author has no API budget (8 December), and the README and the judge guide already called the script legacy. It kept three provider SDKs in `triple_judge/requirements.txt`, an `.env.example` asking for API keys, and the end-to-end test ran the judges through its mock caller instead of the CLI path's validator.
+- **Fix.** `run_judges.py` and `.env.example` are deleted, with the SDK lines and the `.gitignore` exception for the example. `triple_judge/.env` and `.env.*` stay ignored, so any local key file stays untracked. The README and `docs/JUDGE_HUMAN_GAP_GUIDE.md` say how to restore the script (`git show 4b1ab88:triple_judge/run_judges.py`).
+- **Status.** Done.
+- **Test.** `tests/unit/test_triple_judge.py::test_export_blinded_cli_verdicts_and_aggregate_end_to_end` replaces the mock-API test: it exports a blinded set, writes one CLI-format verdict file per judge, checks each with `validate_verdicts`, and aggregates. `tests/unit/test_doc_links.py` passes, so no instruction doc names the removed files.

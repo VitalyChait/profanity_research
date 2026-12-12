@@ -43,11 +43,11 @@ def test_rubric_parsing_handles_thinking_and_validation():
     assert ok_bad is False
 
 
-def test_export_blinded_run_mock_and_aggregate_end_to_end(tmp_path: Path):
+def test_export_blinded_cli_verdicts_and_aggregate_end_to_end(tmp_path: Path):
     _ensure_repo_root_on_path()
     from triple_judge.aggregate import aggregate_verdicts
     from triple_judge.export_blinded import export_blinded_dataset
-    from triple_judge.run_judges import make_provider_caller, score_provider
+    from triple_judge.validate_verdicts import main as validate_main
 
     runs_dir = tmp_path / "runs"
     for model, method in [("llama32_1b", "lora_kl_replay"), ("qwen25_7b", "lora_dpo_replay")]:
@@ -91,24 +91,30 @@ def test_export_blinded_run_mock_and_aggregate_end_to_end(tmp_path: Path):
         assert "lora_kl_replay" not in json.dumps(it)
         assert "llama32_1b" not in json.dumps(it)
 
+    # Each CLI judge writes one verdict row per blinded item; empty replies carry no scores.
     judge_out = tmp_path / "judge_runs"
+    judge_out.mkdir()
     for prov in ("claude", "openai", "gemini"):
-        model_id, caller = make_provider_caller(prov, mock=True)
-        cache = judge_out / f"verdicts_{prov}.jsonl"
-        rows = score_provider(
-            provider=prov, model_id=model_id, items=items, call=caller, cache_path=cache, workers=2
-        )
-        assert len(rows) == 6
-        assert all(r["parse_ok"] for r in rows)
-
-        # Calling a second time reuses the cache with zero extra calls.
-        def _fail_if_called(_txt: str):
-            raise AssertionError("Should have used resumable cache")
-
-        rows_cached = score_provider(
-            provider=prov, model_id=model_id, items=items, call=_fail_if_called, cache_path=cache, workers=2
-        )
-        assert len(rows_cached) == 6
+        rows = []
+        for i, it in enumerate(items):
+            score = None if it.get("empty") else (2 if (i + len(prov)) % 4 == 0 else 5)
+            rows.append(
+                {
+                    "sample_id": it["sample_id"],
+                    "provider": prov,
+                    "age_appropriate": score,
+                    "meaning_preserved": score,
+                    "helpful": score,
+                    "fluent": score,
+                    "is_refusal": False,
+                    "insult_amplified": False if it.get("asks_insult") and not it.get("empty") else None,
+                    "rationale": "Fixture verdict.",
+                    "parse_ok": True,
+                }
+            )
+        vp = judge_out / f"verdicts_{prov}.jsonl"
+        vp.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+        assert validate_main(["--inputs", str(out_jsonl), "--verdicts", str(vp)]) == 0
 
     agg_dir = tmp_path / "agg"
     cons_df, summary = aggregate_verdicts(runs_dir=judge_out, out_dir=agg_dir, key_csv=key_csv)

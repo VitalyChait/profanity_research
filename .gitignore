@@ -246,7 +246,6 @@ id_rsa*
 # Triple-judge Codespace secrets, private unblinding keys, and run outputs
 triple_judge/.env
 triple_judge/.env.*
-!triple_judge/.env.example
 triple_judge/private/
 triple_judge/workspace/
 triple_judge/runs/

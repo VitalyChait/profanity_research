@@ -44,4 +44,4 @@ PYTHONPATH=. .venv/bin/python -m triple_judge.aggregate \
   --key triple_judge/private/private_key.csv
 ```
 
-*(Legacy note: `triple_judge/run_judges.py` remains available for API-key execution if needed later; it is not required for CLI judging.)*
+*(The API-key script `run_judges.py` and its `.env.example` were removed on 12 December 2026, because the study has no API budget; `git show 4b1ab88:triple_judge/run_judges.py` restores it.)*
