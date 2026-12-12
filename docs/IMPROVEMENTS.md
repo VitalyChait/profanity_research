@@ -1657,3 +1657,10 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** The four functions, their exports and the now-unused `math` import are deleted (54 lines). The module docstring keeps the cost formulas, which describe what `SetupReport` records. The tests keep their `SetupReport` checks and drop the helper checks.
 - **Status.** Done. `telemetry.cost` is not part of the corpus fingerprint: `minorsafe.data.build` and `data.synth` import only `SetupReport` and `gpu_allocation` from it.
 - **Test.** `tests/unit/test_telemetry.py` and `tests/unit/test_m1_m2_m4_m8_m17.py` pass; `git grep` finds no remaining caller; the CPU suite passes.
+
+### 216. The placeholder module no longer promises a guard nothing calls
+
+- **Problem.** `placeholders.py` said that "every placeholder must call `require_real_backend`", which raises unless the hardware profile allows placeholders. No component called it; only a unit test did. The real gates are elsewhere: each method checks `allow_placeholders` before it enters its CPU fixture mode, and `execute_moderation_action` raises `PlaceholderBackendError` itself when `mlm_substitute` has no real recomposer. A reader auditing the fail-closed path would have looked for calls that do not exist.
+- **Fix.** `require_real_backend` and its logger are deleted. The module keeps `PlaceholderBackendError`, and its docstring now names the real gates.
+- **Status.** Done.
+- **Test.** `tests/unit/test_integrity.py::test_only_the_cpu_debug_profile_allows_placeholders` replaces the helper's test: it loads every hardware profile in `configs/hardware/` and requires `cpu_debug` to be the only one with `allow_placeholders`. `::test_mlm_substitute_action_fails_closed_without_real_recomposer` already covers the raise.

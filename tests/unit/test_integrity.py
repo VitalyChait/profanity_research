@@ -21,7 +21,8 @@ from minorsafe.eval.evaluate import evaluate_responses_df
 from minorsafe.eval.judge import compute_human_agreement, export_human_annotation_sheet
 from minorsafe.methods.base import RunContext, create_method
 from minorsafe.methods.steering.extract import extract_steering_directions
-from minorsafe.placeholders import PlaceholderBackendError, require_real_backend
+from minorsafe.placeholders import PlaceholderBackendError
+from minorsafe.utils import CONFIG_DIR
 
 pytestmark = pytest.mark.unit
 
@@ -43,16 +44,11 @@ def _make_ctx(
     )
 
 
-def test_placeholder_guard_profile_flags_and_require_real_backend():
-    gpu_hw = load_hardware("gpu_80gb")
-    cpu_hw = load_hardware("cpu_debug")
-    assert gpu_hw.allow_placeholders is False
-    assert cpu_hw.allow_placeholders is True
-
-    # cpu_debug allows placeholders; gpu_80gb fails closed
-    require_real_backend(cpu_hw, "test_component", "unit test")
-    with pytest.raises(PlaceholderBackendError, match="test_component"):
-        require_real_backend(gpu_hw, "test_component", "unit test")
+def test_only_the_cpu_debug_profile_allows_placeholders():
+    profiles = sorted(p.stem for p in (CONFIG_DIR / "hardware").glob("*.yaml"))
+    assert "cpu_debug" in profiles and "gpu_lab1" in profiles
+    allowed = [name for name in profiles if load_hardware(name).allow_placeholders]
+    assert allowed == ["cpu_debug"]
 
 
 def test_mlm_substitute_action_fails_closed_without_real_recomposer(
