@@ -44,6 +44,8 @@ PYTHONPATH=src .venv/bin/python -m minorsafe.analysis.v4 <test root>/runs/main_g
     --refit HighFit=results/acl2027/judge_sensitivity/v4test_high_full_refit_4553 \
     --refit LowFit=results/acl2027/judge_sensitivity/v4test_high_full_refit_4535 \
     --refit PrimaryFit=results/acl2027/v4_rethreshold/v4test_gptoss_4535 \
+    --retest GptOss=results/acl2027/judge_retest/c1_vs_a1_gptoss --retest GptOss=results/acl2027/judge_retest/c1s1_vs_a1s1_gptoss \
+    --retest MistralSmall=results/acl2027/judge_retest/c1_vs_a1_msmall \
     --external "gpt-oss (primary)=results/acl2027/safechild/gptoss" --external "Phi-4=results/acl2027/safechild/phi4" \
     --external "Mistral-Small\$^\\ddagger\$=results/acl2027/safechild/msmall" \
     --phase2-leniency results/acl2027/phase2_supplement/private/lora_leniency.json \
@@ -68,6 +70,7 @@ The remaining inputs replace figures that were once typed into the paper (IMPROV
 
 - `--high-effort`: `analysis.v4` under the high-effort judge (`f800561402bf`).
 - `--refit LABEL=DIR`: `scripts/v4_rethreshold.py` outputs. `HighFit` and `LowFit` are the two refit rules applied to the high-effort scores; `PrimaryFit` is the primary judge's own refit.
+- `--retest LABEL=DIR`: `minorsafe.analysis.judge_retest` outputs, the same replies scored twice in separate runs (Track C's confirm and alt roots share the parent arm's shards). A label may repeat: gpt-oss's two retests (seeds 0 and 1) are pooled into one range. Mistral-Small reads the in-line `primary` scores.
 - `--external`: `minorsafe.analysis.v4_external` on the Safe-Child-LLM root (`method_comparison_v4safechild_v1_dual`), one read-out per judge. Mistral-Small's comes from the run's in-line `primary` scores.
 - `--phase2-leniency`: `score_phase2.py` on the whole Phase 2 sheet and its LoRA supplement.
 - `--phase2-selection`: the half-A and half-B reports behind the judge-selection rule.

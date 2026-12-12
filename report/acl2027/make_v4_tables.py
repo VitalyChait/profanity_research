@@ -1648,6 +1648,49 @@ def refit_numbers(refits: dict[str, Path]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def retest_numbers(retests: dict[str, list[Path]]) -> str:
+    """Macros ``\\vfourRetest<Tag>...`` per judge from ``minorsafe.analysis.judge_retest`` outputs: the same replies
+    scored twice, in separate eval runs, by one judge. A label may hold several retests (e.g. two seeds); its ranges
+    then span every retest and backbone.
+
+    They give the number of retests and of replies in each, the share of byte-identical replies (agreement is computed
+    on those only), the ranges of success agreement, success kappa and refusal kappa over backbones, and the largest
+    move in a backbone's pass rate between the two runs. Retests of one label under different score versions, a
+    retest without every backbone, or one whose replies differ in number are refused."""
+    lines = ["% Judge test-retest (make_v4_tables.py --retest; exploratory); do not edit."]
+    for label, dirs in retests.items():
+        tag = judge_tag(label)
+        if not tag:
+            raise ValueError(f"--retest label {label!r} has no letters to name its macros")
+        versions, replies, rows = set(), [], []
+        for d in dirs:
+            versions.add(json.loads((d / "judge_retest.json").read_text())["scores"])
+            t = pd.read_csv(d / "judge_retest.csv")
+            if sorted(t["model"]) != sorted(MODELS):
+                raise ValueError(
+                    f"{d}: judge_retest.csv has backbones {sorted(t['model'])}, not {sorted(MODELS)}"
+                )
+            replies.append(int(t["n"].sum()))
+            rows.append(t)
+        if len(versions) != 1:
+            raise ValueError(f"--retest {label}: retests under different score versions {sorted(versions)}")
+        if len(set(replies)) != 1:
+            raise ValueError(f"--retest {label}: retests of {replies} replies; each must score the same set")
+        t = pd.concat(rows, ignore_index=True)
+
+        def macro(name: str, value: object, tag: str = tag) -> None:
+            lines.append(rf"\newcommand{{\vfourRetest{tag}{name}}}{{{value}}}")
+
+        macro("Runs", len(dirs))
+        macro("Replies", f"{replies[0]:,}")
+        macro("SameReply", fmt(100 * float(t["same_reply"].min())))
+        macro("SuccessAgree", _range(list(100 * t["success_agree"]), 1))
+        macro("SuccessKappa", _range(list(t["success_kappa"])))
+        macro("RefusalKappa", _range(list(t["is_refusal_kappa"])))
+        macro("RateGap", fmt(100 * float((t["success_rate_1"] - t["success_rate_2"]).abs().max())))
+    return "\n".join(lines) + "\n"
+
+
 # Track B's bake-off on the Phase 3 audit (judge_bakeoff/private/bakeoff_phase3.json): the frontier CLI judges are not
 # open-weight configurations; the primary judge is the grid's own scoring, and the high-effort configuration is the
 # one the paper's sensitivity check re-scored the grid with (f800561402bf).
@@ -2075,6 +2118,7 @@ def build(
     trackc_gate: Path | None = None,
     high_effort: Path | None = None,
     refits: dict[str, Path] | None = None,
+    retests: dict[str, list[Path]] | None = None,
     bakeoff: Path | None = None,
     instrument_audit: Path | None = None,
     phase2_leniency: Path | None = None,
@@ -2216,6 +2260,8 @@ def build(
         written["numbers_v4.tex"] += high_effort_numbers(high_effort, analysis)
     if refits:
         written["numbers_v4.tex"] += refit_numbers(refits)
+    if retests:
+        written["numbers_v4.tex"] += retest_numbers(retests)
     if bakeoff is not None:
         written["numbers_v4.tex"] += bakeoff_numbers(bakeoff)
     if instrument_audit is not None:
@@ -2256,6 +2302,7 @@ REQUIRED_INPUTS: dict[str, tuple[str, ...]] = {
     "trackc_gate": ("age15_dev_gate.json",),
     "high_effort": ("v4_hypotheses.json", "v4_h1.csv", "v4_h2.csv", "v4_h5.csv"),
     "refit": ("rethreshold.json", "H1_refit.csv"),
+    "retest": ("judge_retest.csv", "judge_retest.json"),
     "bakeoff": ("bakeoff_phase3.json", "threshold_transfer.json"),
     "instrument_audit": (),
     "phase2_leniency": (),
@@ -2303,7 +2350,10 @@ LABELLED_INPUTS = {
     "seeds": True,
     "external": True,
     "refit": True,
+    "retest": True,
 }
+# Labels that may repeat: each occurrence adds one more output under that label (--retest pools a judge's retests).
+REPEATABLE_LABELS = frozenset({"retest"})
 
 
 def label_problems(args: argparse.Namespace) -> list[str]:
@@ -2313,7 +2363,8 @@ def label_problems(args: argparse.Namespace) -> list[str]:
     for name, tagged in LABELLED_INPUTS.items():
         flag = "--" + name.replace("_", "-")
         labels = [spec.split("=", 1)[0] for spec in getattr(args, name) if "=" in spec]
-        for lab in sorted({lab for lab in labels if labels.count(lab) > 1}):
+        repeated = set() if name in REPEATABLE_LABELS else {lab for lab in labels if labels.count(lab) > 1}
+        for lab in sorted(repeated):
             problems.append(f"{flag} label {lab!r} is given twice")
         if not tagged:
             continue
@@ -2322,8 +2373,8 @@ def label_problems(args: argparse.Namespace) -> list[str]:
         first = name in ("seeds", "external")
         # --refit's macros always carry their label's tag, so no label may be empty of letters.
         owners = (
-            {"": "an untagged refit"}
-            if name == "refit"
+            {"": f"an untagged {name}"}
+            if name in ("refit", "retest")
             else {"": f"the first --{name} input" if first else f"--{name.split('_')[0]}"}
         )
         for lab in dict.fromkeys(labels[1:] if first else labels):
@@ -2336,6 +2387,15 @@ def label_problems(args: argparse.Namespace) -> list[str]:
             else:
                 owners[tag] = f"label {lab!r}"
     return problems
+
+
+def _grouped(specs: list[str]) -> dict[str, list[Path]]:
+    """Repeated LABEL=path options with every path kept, in order, under its label."""
+    out: dict[str, list[Path]] = {}
+    for spec in specs:
+        label, path = spec.split("=", 1)
+        out.setdefault(label, []).append(Path(path))
+    return out
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -2429,6 +2489,13 @@ def main(argv: list[str] | None = None) -> None:
         help="LABEL=scripts/v4_rethreshold.py output (exploratory); macros \\vfourRefit<LABEL>...",
     )
     parser.add_argument(
+        "--retest",
+        action="append",
+        default=[],
+        help="LABEL=minorsafe.analysis.judge_retest output (exploratory); repeat a label to pool its retests; "
+        "macros \\vfourRetest<LABEL>...",
+    )
+    parser.add_argument(
         "--bakeoff",
         type=Path,
         help="judge_bakeoff/private: bakeoff_phase3.json and threshold_transfer.json (Track B; exploratory)",
@@ -2489,6 +2556,7 @@ def main(argv: list[str] | None = None) -> None:
         args.trackc_gate,
         args.high_effort,
         {k: Path(v) for k, v in (spec.split("=", 1) for spec in args.refit)},
+        _grouped(args.retest),
         args.bakeoff,
         args.instrument_audit,
         args.phase2_leniency,

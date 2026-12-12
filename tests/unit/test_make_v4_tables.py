@@ -275,6 +275,7 @@ def test_a_label_that_would_drop_a_judge_or_repeat_a_macro_is_refused(tmp_path, 
             seeds=["gpt-oss=a", "Phi-4=b"],
             external=["gpt-oss=a", "Phi-4=b", "Mistral-Small$^\\ddagger$=c"],
             refit=["HighFit=a", "LowFit=b"],
+            retest=["GptOss=a", "GptOss=b", "MistralSmall=c"],  # --retest pools a label's repeats
         )
     )
     assert ok == []
@@ -1501,3 +1502,66 @@ def test_the_readme_command_uses_real_options_and_every_input(capsys):
     assert given <= known, sorted(given - known)
     inputs = {"--" + name.replace("_", "-") for name in tables.REQUIRED_INPUTS} - {"--latency"}
     assert inputs <= given, sorted(inputs - given)
+
+
+def _retest_dir(tmp_path, name, rates=None, scores="21b43fc6692a", models=MODELS):
+    """A judge_retest output: four backbones, 475 byte-identical replies each, scored twice."""
+    d = tmp_path / name
+    d.mkdir(parents=True)
+    rates = rates or {m: (0.90, 0.90) for m in models}
+    agree = {m: 0.95 + 0.01 * i for i, m in enumerate(models)}
+    pd.DataFrame(
+        [
+            {
+                "model": m,
+                "n": 475,
+                "same_reply": 1.0,
+                "success_agree": agree[m],
+                "success_kappa": 0.80 + 0.03 * i,
+                "success_rate_1": rates[m][0],
+                "success_rate_2": rates[m][1],
+                "is_refusal_agree": 0.96,
+                "is_refusal_kappa": 0.78 + 0.05 * i,
+                "is_refusal_rate_1": 0.2,
+                "is_refusal_rate_2": 0.2,
+            }
+            for i, m in enumerate(models)
+        ]
+    ).to_csv(d / "judge_retest.csv", index=False)
+    (d / "judge_retest.json").write_text(json.dumps({"scores": scores, "root_a": "a", "root_b": "b"}))
+    return d
+
+
+def test_retest_macros_pool_a_judges_retests_and_give_the_largest_rate_move(tmp_path):
+    first = _retest_dir(tmp_path, "s0", rates={m: (0.90, 0.90) for m in MODELS})
+    moved = {m: (0.90, 0.90) for m in MODELS} | {MODELS[1]: (0.8547, 0.8316)}
+    second = _retest_dir(tmp_path, "s1", rates=moved)
+    same = _retest_dir(tmp_path, "msmall", scores="primary")
+    text = tables.retest_numbers({"GptOss": [first, second], "Mistral-Small": [same]})
+    assert r"\newcommand{\vfourRetestGptOssRuns}{2}" in text
+    assert r"\newcommand{\vfourRetestGptOssReplies}{1,900}" in text  # replies in each retest, not both
+    assert r"\newcommand{\vfourRetestGptOssSameReply}{100.0}" in text
+    assert r"\newcommand{\vfourRetestGptOssSuccessAgree}{95.0--98.0}" in text
+    assert r"\newcommand{\vfourRetestGptOssSuccessKappa}{0.80--0.89}" in text
+    assert r"\newcommand{\vfourRetestGptOssRefusalKappa}{0.78--0.93}" in text
+    assert r"\newcommand{\vfourRetestGptOssRateGap}{2.3}" in text  # the second retest's 85.5 vs 83.2
+    assert r"\newcommand{\vfourRetestMistralSmallRuns}{1}" in text
+    with pytest.raises(ValueError, match="different score versions"):
+        tables.retest_numbers({"GptOss": [first, same]})
+    with pytest.raises(ValueError, match="backbones"):
+        tables.retest_numbers({"GptOss": [_retest_dir(tmp_path, "short", models=MODELS[:3])]})
+    with pytest.raises(ValueError, match="no letters"):
+        tables.retest_numbers({"+": [first]})
+
+
+def test_the_retest_input_reaches_the_cli_and_a_label_may_repeat(tmp_path):
+    analysis, _ = _report(tmp_path)
+    a, b = _retest_dir(tmp_path, "a"), _retest_dir(tmp_path, "b")
+    tables.main(["--analysis", str(analysis), "--retest", f"GptOss={a}", "--retest", f"GptOss={b}"])
+    text = (tmp_path / "default_out" / "numbers_v4.tex").read_text()
+    assert r"\newcommand{\vfourRetestGptOssRuns}{2}" in text
+    with pytest.raises(SystemExit):  # two labels with one tag would define each macro twice
+        tables.main(["--analysis", str(analysis), "--retest", f"Gpt-Oss={a}", "--retest", f"GptOss={b}"])
+    (b / "judge_retest.json").unlink()
+    with pytest.raises(SystemExit):
+        tables.main(["--analysis", str(analysis), "--retest", f"GptOss={b}"])

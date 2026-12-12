@@ -1566,3 +1566,19 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Test.**
   - `tests/unit/test_doc_links.py`: every relative link in a tracked Markdown file resolves (web links, anchors and code are skipped; a fixture checks the checker). Before the removal it fails with 75 dead links, all under `backup/`.
   - `tests/unit/test_remote_safety.py::test_every_script_remote_sh_launches_is_in_the_repo` and `::test_the_removed_legacy_autopilot_is_an_unknown_subcommand`; the autopilot cases in `tests/unit/test_scripts.py` are removed.
+
+### 208. `make_v4_tables --retest`: the judge test-retest as generated macros
+
+- **Problem.** The judge test-retest (IMPROVEMENTS 122, 129) ran on 8–9 December: the same 1,900 replies scored twice in separate runs, at seeds 0 and 1. The paper did not report it, although the seed paragraph attributes seed-to-seed differences to decoding noise, and part of that noise is the judge's. TODO §3 listed it as still to add. No generator input could carry its numbers, and the research log's "pass rates within 0.7 pp" held only for the seed-0 retest.
+- **Fix.** `make_v4_tables.py --retest LABEL=DIR` reads `judge_retest.csv` and `.json`, and writes `\vfourRetest<Tag>{Runs, Replies, SameReply, SuccessAgree, SuccessKappa, RefusalKappa, RateGap}`. A label may repeat, so one judge's retests pool into one range (`REPEATABLE_LABELS`; every other labelled input still refuses a repeated label). It refuses:
+  - retests of one label under different score versions;
+  - a retest without all four backbones;
+  - retests of different sizes;
+  - a label with no letters, or two labels with one tag.
+
+  `RateGap` is the largest move in a backbone's pass rate between the two runs. The README command and its notes list the input.
+- **Status.** Done.
+- **Test.** `tests/unit/test_make_v4_tables.py`:
+  - `::test_retest_macros_pool_a_judges_retests_and_give_the_largest_rate_move` (ranges over both retests, replies per retest, the largest move 2.3 from 85.5 vs 83.2, and each refusal);
+  - `::test_the_retest_input_reaches_the_cli_and_a_label_may_repeat`;
+  - the label test accepts a repeated `--retest` label.
