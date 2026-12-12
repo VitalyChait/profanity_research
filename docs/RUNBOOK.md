@@ -200,8 +200,9 @@ Two more stages share the launcher. `ext` runs the plan's "if time opens up" arm
 # auto-selects gpu_48gb (both GPUs, a larger roster) and fails the disk check on lab1.
 export REMOTE_DIR=/home/vitaly/profanity_research_v3
 COMPARISON_TAG="smoke_$(date +%Y%m%d_%H%M%S)" REQUIRE_EXCLUSIVE=0 bash scripts/remote.sh --host lab1 run comparison_v4dev_qwen25_15b gpu_lab1 --detach
-# Re-score saved shards on lab2 with the gpt-oss-120b judge (gpu_gb10 profile), as a separate score version:
-.venv/bin/minorsafe eval --experiment main_grid --hardware gpu_gb10 --runs <root>/runs
+# Re-score saved shards on lab2 with the gpt-oss-120b judge (gpu_gb10 profile), as a separate score version. On lab2 use
+# python -m minorsafe.cli (its .venv/bin/minorsafe is stale) and never source scripts/env_sandbox.sh:
+PYTHONPATH=src HF_HOME=/home/std-ai/.cache/huggingface VLLM_WORKER_MULTIPROC_METHOD=spawn MINORSAFE_EVICT_HF_CACHE=1 .venv/bin/python -m minorsafe.cli eval --experiment main_grid --hardware gpu_gb10 --runs <root>/runs
 # What a system prompt costs with and without vLLM prefix caching (100 dev prompts, batch 1). Offline mode keeps vLLM
 # from asking the Hub for gated models (Llama returned 401 without it); results/logs/prefix_cache/run.sh on lab1 has the full env:
 HF_HUB_OFFLINE=1 CUDA_DEVICE_ORDER=PCI_BUS_ID .venv/bin/python scripts/bench_prefix_cache_cost.py --model qwen25_15b --n 100 --out results/logs/prefix_cache/qwen25_15b.json

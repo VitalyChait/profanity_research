@@ -90,7 +90,7 @@ REMOTE_DIR=/home/vitaly/profanity_research_v3 \
 ```bash
 # On lab2 (REMOTE_DIR_LAB2=/home/std-ai/profanity_research_v3):
 bash scripts/remote.sh --host lab2 exec \
-  "HF_HOME=/home/std-ai/.cache/huggingface VLLM_WORKER_MULTIPROC_METHOD=spawn MINORSAFE_EVICT_HF_CACHE=1 bash -lc 'source scripts/env_sandbox.sh && PYTHONPATH=src .venv/bin/minorsafe eval -e main_grid --runs /home/std-ai/minorsafe_archive/lab1_home/profanity_research_v3/results/${ROOT_NAME}/runs --hardware gpu_gb10 --judge-rubric judge_rubric_age15'"
+  "PYTHONPATH=src HF_HOME=/home/std-ai/.cache/huggingface VLLM_WORKER_MULTIPROC_METHOD=spawn MINORSAFE_EVICT_HF_CACHE=1 .venv/bin/python -m minorsafe.cli eval -e main_grid --runs /home/std-ai/minorsafe_archive/lab1_home/profanity_research_v3/results/${ROOT_NAME}/runs --hardware gpu_gb10 --judge-rubric judge_rubric_age15"
 ```
 
 *(Note: verify `minorsafe eval` rubric/digest matches `21b43fc6692a` in shard `scores/` before restoring; omit `--judge-rubric` if `configs/hardware/gpu_gb10.yaml` already sets `judge_rubric_age15` — check with `minorsafe analysis.v4 ... --list-scores`.)*

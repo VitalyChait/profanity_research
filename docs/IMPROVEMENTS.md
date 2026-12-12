@@ -1613,3 +1613,14 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `tests/unit/test_doc_links.py::test_instruction_docs_name_only_files_that_exist`: the skill as committed before this change gives `scripts/run_msba.sh` and `scripts/slurm/run_grid.sbatch`.
   - `::test_named_paths_skip_git_revisions_and_nested_result_folders`.
   - `tests/unit/test_cli_entrypoints.py::test_doc_commands_parse[gpu_skill]` parses the skill's lab2 scoring command (`minorsafe.cli eval -e main_grid --hardware gpu_gb10`). CPU suite: 931 passed (rc 0).
+
+### 212. lab2 commands in the docs follow the lab2 invocation rule
+
+- **Problem.** On lab2, `.venv/bin/minorsafe` points at a stale install that lacks `--runs`, and `scripts/env_sandbox.sh` does not exist; AGENTS.md and the author's rules require `.venv/bin/python -m minorsafe.cli` with `PYTHONPATH=src` and the HF cache settings. Two docs still gave commands that broke this rule:
+  - `docs/RUNBOOK.md`'s gpt-oss re-score command called `.venv/bin/minorsafe eval ... --hardware gpu_gb10`;
+  - `docs/MODERATE_TUNING_PLAN.md`'s lab2 scoring command sourced `env_sandbox.sh` before `.venv/bin/minorsafe eval`.
+- **Fix.** Both now use `PYTHONPATH=src HF_HOME=/home/std-ai/.cache/huggingface VLLM_WORKER_MULTIPROC_METHOD=spawn MINORSAFE_EVICT_HF_CACHE=1 .venv/bin/python -m minorsafe.cli eval ...`.
+- **Status.** Done.
+- **Test.** `tests/unit/test_doc_links.py`:
+  - `::test_lab2_commands_in_the_docs_use_python_m_minorsafe_cli`: no code-block line that names `gpu_gb10`, `/home/std-ai` or `--host lab2` may call `.venv/bin/minorsafe` or `env_sandbox.sh`. It covers the instruction docs, the tuning plan and the skills, and finds one break in each of the two docs as committed before this change.
+  - `::test_the_lab2_check_reads_only_code_blocks`.

@@ -161,3 +161,34 @@ def test_named_paths_skip_git_revisions_and_nested_result_folders():
         "see results/acl2027/triple_judge/h2h/summary.md and scripts/gone.py."
     )
     assert _named_paths(text) == {"scripts/run_phase.sh", "scripts/gone.py"}
+
+
+LAB2_MARKERS = ("gpu_gb10", "/home/std-ai", "--host lab2")
+
+
+def _lab2_rule_breaks(text: str) -> list[str]:
+    """Shell lines in code blocks that run on lab2 but call its stale console script or source env_sandbox.sh."""
+    bad, in_code = [], False
+    for line in text.splitlines():
+        if FENCE.match(line):
+            in_code = not in_code
+            continue
+        if in_code and any(m in line for m in LAB2_MARKERS):
+            if ".venv/bin/minorsafe " in line or "env_sandbox.sh" in line:
+                bad.append(line.strip())
+    return bad
+
+
+def test_lab2_commands_in_the_docs_use_python_m_minorsafe_cli():
+    """lab2's .venv/bin/minorsafe points at a stale install and env_sandbox.sh is absent there (AGENTS.md)."""
+    tracked = set(_git_lines("ls-files"))
+    docs = [*INSTRUCTION_DOCS, "docs/MODERATE_TUNING_PLAN.md"]
+    docs += [p for p in tracked if p.startswith(".agents/skills/") and p.endswith("SKILL.md")]
+    breaks = {doc: _lab2_rule_breaks((ROOT / doc).read_text(encoding="utf-8")) for doc in docs}
+    assert {doc: lines for doc, lines in breaks.items() if lines} == {}
+
+
+def test_the_lab2_check_reads_only_code_blocks():
+    text = "On lab2 never call `.venv/bin/minorsafe eval --hardware gpu_gb10`.\n```bash\n"
+    text += ".venv/bin/minorsafe eval --hardware gpu_gb10\n.venv/bin/python -m minorsafe.cli eval --hardware gpu_gb10\n```\n"
+    assert _lab2_rule_breaks(text) == [".venv/bin/minorsafe eval --hardware gpu_gb10"]
