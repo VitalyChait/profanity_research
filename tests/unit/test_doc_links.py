@@ -38,14 +38,44 @@ def _relative_links(path: Path) -> list[tuple[int, str]]:
     return links
 
 
+def _git_lines(*args: str, stdin: str | None = None) -> list[str]:
+    out = subprocess.run(["git", *args], cwd=ROOT, input=stdin, capture_output=True, text=True).stdout
+    return [line for line in out.splitlines() if line]
+
+
 def _dead_links(files: list[Path], root: Path = ROOT) -> list[str]:
-    dead = []
+    """Links whose target is neither a tracked file nor a folder holding one. Targets git ignores (local outputs
+    such as results/) are skipped, so the check gives the same answer in a fresh clone as on the workstation."""
+    in_repo = root == ROOT
+    tracked = set(_git_lines("ls-files")) if in_repo else set()
+    folders = {str(Path(t).parent) for t in tracked}
+    for t in list(folders):
+        while t not in ("", "."):
+            t = str(Path(t).parent)
+            folders.add(t)
+    candidates = []
     for path in files:
         for number, target in _relative_links(path):
             file_part = target.split("#", 1)[0]
-            if file_part and not (path.parent / file_part).exists():
-                dead.append(f"{path.relative_to(root)}:{number}: {target}")
-    return dead
+            if not file_part:
+                continue
+            resolved = (path.parent / file_part).resolve()
+            if in_repo:
+                rel = str(resolved.relative_to(root)) if resolved.is_relative_to(root) else str(resolved)
+                if rel in tracked or rel in folders:
+                    continue
+            elif resolved.exists():
+                continue
+            candidates.append((path, number, target, resolved))
+    ignored = set()
+    if in_repo and candidates:
+        rels = [str(c[3].relative_to(root)) for c in candidates if c[3].is_relative_to(root)]
+        ignored = set(_git_lines("check-ignore", "--no-index", "--stdin", stdin="\n".join(rels) + "\n"))
+    return [
+        f"{path.relative_to(root)}:{number}: {target}"
+        for path, number, target, resolved in candidates
+        if not (resolved.is_relative_to(root) and str(resolved.relative_to(root)) in ignored)
+    ]
 
 
 def test_every_relative_markdown_link_resolves():
@@ -72,3 +102,12 @@ def test_the_checker_finds_a_dead_link_and_skips_code_and_web_links(tmp_path: Pa
     )
     dead = [d.split(": ", 1)[1] for d in _dead_links([doc], root=tmp_path)]
     assert dead == ["missing.md"]
+
+
+def test_links_into_ignored_local_outputs_are_skipped_but_untracked_files_are_not():
+    doc = ROOT / "docs" / "TODO.md"
+    ignored = [
+        line for line in _git_lines("check-ignore", "--no-index", "--stdin", stdin="results/x/report.md\n")
+    ]
+    assert ignored == ["results/x/report.md"]
+    assert _dead_links([doc]) == []

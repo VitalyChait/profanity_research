@@ -1582,3 +1582,10 @@ Each entry records the problem, the fix, its status and the test that verified i
   - `::test_retest_macros_pool_a_judges_retests_and_give_the_largest_rate_move` (ranges over both retests, replies per retest, the largest move 2.3 from 85.5 vs 83.2, and each refusal);
   - `::test_the_retest_input_reaches_the_cli_and_a_label_may_repeat`;
   - the label test accepts a repeated `--retest` label.
+
+### 209. The doc-link test gives the same answer in CI as on the workstation
+
+- **Problem.** `test_doc_links.py` (IMPROVEMENTS 207) counted a link as alive if its target existed locally. 21 links point into gitignored outputs (`results/`, `triple_judge/runs/`) that a fresh clone lacks, so GitHub CI failed on `575d4b1`. A link to an untracked but present file would also pass locally and fail in CI.
+- **Fix.** A target must be a tracked file or a folder holding one; targets git ignores are skipped (`git check-ignore --no-index`).
+- **Status.** Done. CI still has one older failure: `tests/unit/test_judge_m15_v1_v2.py::test_phi4_crosscheck_sample_and_cli_help` expects `--secondary-model` in a help text that the CLI's styling wraps in terminal colour codes on CI. It passes locally and is not fixed yet.
+- **Test.** `tests/unit/test_doc_links.py` passes with `results/` moved aside, as in CI, and with it present. `::test_links_into_ignored_local_outputs_are_skipped_but_untracked_files_are_not` checks the ignore lookup.
