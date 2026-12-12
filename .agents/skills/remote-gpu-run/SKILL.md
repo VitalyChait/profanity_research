@@ -1,103 +1,64 @@
 ---
 name: remote-gpu-run
 description: >-
-  Run, verify, and troubleshoot the MinorSafe benchmark on a remote Linux server
-  with CUDA GPUs or SLURM. Use when setting up a GPU server, pre-downloading
-  HuggingFace models, running experiment phases, or debugging GPU profile failures.
+  Run, check and troubleshoot MinorSafe v4 jobs on the lab GPU servers (lab1 generates, lab2 judges) over the
+  University VPN. Use when syncing code, launching a comparison stage, scoring shards, copying results between hosts
+  or regenerating the paper's tables.
 ---
 
-# Running MinorSafe on a Remote Linux GPU Server
+# Running MinorSafe v4 on the lab servers
 
-Supports both **automated execution over University VPN** (from your local workstation via gitignored `.remote.env`) and **manual activation** directly on the server. See `docs/RUNBOOK.md` for full details.
+Read `AGENTS.md` first: its rules override anything here. `docs/RUNBOOK.md` has the full commands, and the header of
+`scripts/remote.sh` lists every subcommand and comparison stage. This skill lists what is most often got wrong.
 
-## 0. Automated Remote Execution Over University VPN
+## Hosts
 
-Connect to the University VPN, then create your gitignored `.remote.env` (never committed to this public repo) and install the pre-commit secret guard:
+- **lab1** (two GPUs; generation). Use only `REMOTE_DIR=/home/vitaly/profanity_research_v3`. Never touch
+  `/home/vitaly/profanity_research`, the course checkout. GPU 1 is shared with other lab users: respect a "busy"
+  refusal. The disk is about 90% full, so delete your own scratch outputs.
+- **lab2** (GB10; judging). Always invoke the CLI as
+  `PYTHONPATH=src HF_HOME=/home/std-ai/.cache/huggingface VLLM_WORKER_MULTIPROC_METHOD=spawn MINORSAFE_EVICT_HF_CACHE=1 .venv/bin/python -m minorsafe.cli ...`.
+  Do not use `.venv/bin/minorsafe` or `source scripts/env_sandbox.sh` there. To score a grid copied from lab1 (the
+  `gpu_gb10` profile's judge is gpt-oss; the scores land as a separate score version, which the analysis selects
+  with `--scores <evaluator digest>`):
 
-```bash
-cp .remote.env.example .remote.env
-chmod 600 .remote.env
-# Edit .remote.env, connect to University VPN, then run the repo entry point:
-./setup.sh                                    # (or `make bootstrap`) hooks + local .venv + SSH key + check + remote setup
+  ```bash
+  PYTHONPATH=src HF_HOME=/home/std-ai/.cache/huggingface VLLM_WORKER_MULTIPROC_METHOD=spawn MINORSAFE_EVICT_HF_CACHE=1 .venv/bin/python -m minorsafe.cli eval -e main_grid --runs <copy>/runs --hardware gpu_gb10
+  ```
 
-make remote-check                             # VPN TCP check + exclusivity (`who` + GPU idle)
-bash scripts/remote.sh setup-ssh-key          # installs SSH key (uses OpenSSH askpass if REMOTE_PASSWORD set; no sshpass needed)
-make remote-setup                             # rsync + setup_server.sh + remote preflight
-bash scripts/remote.sh run main gpu_80gb --detach
-make remote-status                            # live ETA status, tmux, GPUs, latest log tail
-make remote-logs                              # follow results/logs/latest.log
-make remote-pull                              # rsync results/ back (excludes *.safetensors, *.pt)
-```
-
-## 1. Manual Activation & Bootstrap (On Server)
+## Commands
 
 ```bash
-# Quick manual activation + preflight checks (sources .remote.env if present, activates .venv)
-source scripts/activate.sh auto
-
-# First-time bootstrap (installs uv if missing, runs `uv sync --extra gpu --extra vllm --extra dev`, runs info)
-export HF_TOKEN="hf_your_token_here"
-export HF_HOME="/scratch/$USER/hf_cache"
-bash scripts/setup_server.sh
-source scripts/activate.sh auto
+bash scripts/remote.sh check                                   # VPN, other users, GPU idle
+REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh status
+REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh sync     # never while a grid runs
+REMOTE_DIR=/home/vitaly/profanity_research_v3 bash scripts/remote.sh exec '<command>'
+COMPARISON_GPUS=0,1 bash scripts/remote.sh run comparison_<stage> gpu_lab1 --detach   # stages: remote.sh header
+bash scripts/remote.sh lab1-to-lab2 <path under the lab1 home>                 # checksum-verified copy
+bash scripts/remote.sh --host lab2 exec '<command>'
 ```
 
-## 2. Pre-Flight Verification & Model Download
+- Send a multi-line script through `exec` as `echo <base64> | base64 -d | bash`, so quoting survives.
+- `pgrep -f` inside `exec` matches its own shell; use a `[p]attern` bracket.
+- When jobs are active in the checkout, use `run --no-sync`.
 
-Available GPU profiles in `configs/hardware/`: `gpu_24gb`, `gpu_48gb`, `gpu_80gb`, `multi_gpu_80gb`.
+## Before launching
 
-```bash
-minorsafe preflight --hardware gpu_80gb
-minorsafe info --profile gpu_80gb
-python scripts/download_models.py --profile gpu_80gb --dry-run
-python scripts/download_models.py --profile gpu_80gb --verify
-make test
-minorsafe smoke
-```
+- Ask the author before full grids, multi-hour GPU jobs, v3r seeds 1–2, the unseen-term grid or the Phase 3
+  confirmatory grid.
+- One evaluator per grid: while a grid stage runs, change no code it uses and do not run `sync`. Put post-hoc
+  measurements in new files or new result roots.
+- Never resume a completed v3 root with `minorsafe run`, and never rebuild corpus v3.
+- Every v4 instrument classifies as if the user is about 15 (`judge_rubric_age15`). Keep the default `judge_rubric`
+  text unchanged.
 
-## 3. Dataset Build
+## After a run
 
-```bash
-bash scripts/run_phase.sh data
-# Equivalent: minorsafe data build (or make data)
-```
+- Paper tables and macros come from `report/acl2027/make_v4_tables.py`, run on lab1 where the results live; the
+  command and every input are in `report/acl2027/README.md`. Numbers in the paper come only from generated files.
+- Build the PDF with `bash report/acl2027/build_pdf.sh`, and only when the author asks.
 
-## 4. Running Experiments (with Preflight & Smart Logging)
+## Removed
 
-`scripts/run_phase.sh <phase> <profile>` runs `minorsafe preflight`, logs batch ETAs + `live_status.json` + `events.jsonl`, and samples GPU telemetry to `results/logs/*.gpu.csv`.
-
-```bash
-bash scripts/run_phase.sh pilot gpu_lab1
-bash scripts/run_all_tests.sh gpu_lab1
-bash scripts/run_phase.sh main gpu_80gb
-bash scripts/run_phase.sh guards gpu_80gb
-bash scripts/run_phase.sh recomposition gpu_80gb
-bash scripts/run_phase.sh subculture gpu_80gb
-bash scripts/run_phase.sh rampup gpu_80gb
-bash scripts/run_phase.sh tomography gpu_80gb
-bash scripts/run_phase.sh quant gpu_80gb
-```
-
-### SLURM Job Array
-
-`scripts/slurm/run_grid.sbatch` runs array tasks `0-5` (`main guards recomposition subculture rampup quant`):
-
-```bash
-mkdir -p results/logs
-sbatch --export=ALL,PROFILE=gpu_80gb scripts/slurm/run_grid.sbatch
-```
-
-## 5. Human Calibration & Analysis
-
-```bash
-minorsafe judge export-human --n 300 --out results/human_eval_300.csv
-# After labeling:
-minorsafe judge agreement --csv results/human_eval_300_labeled.csv --out results/human_judge_agreement.json
-bash scripts/run_phase.sh analyze
-```
-
-## Known Repo Gotchas
-
-- **Aligned `Makefile` / CLI / `run_phase.sh` targets**: `make smoke`, `make data`, `make preflight`, `make main`, `make remote-*`, and `scripts/run_phase.sh` phase aliases (`pilot`, `rampup`/`ramp_up`, `guards`, `main`/`main_grid`, `recomposition`, `subculture`/`subculture_audit`, `quant`/`quant_grid`, `tomography`, `multiturn`, `analyze`) are aligned and verified by `tests/unit/test_cli_entrypoints.py`. Use `gpu_gb10` + `scripts/run_msba.sh` for the 8-model single-GB10 MSBA suite.
-- **Exclusivity guard**: CUDA runs (`run_experiment` and `run_phase.sh`) abort if another user is logged in (`who`), a foreign GPU compute process is active, or `.minorsafe.lock` is held. Pass `--allow-busy` to `preflight` or set `MINORSAFE_ALLOW_BUSY=1` (`REQUIRE_EXCLUSIVE=0` in `.remote.env`) only when intentionally sharing.
-- **GPU backends & placeholder guard (`src/minorsafe/placeholders.py`)**: All benchmark methods (`m1_encoder_guard`, `m1_decoder_guard`, `MLMRecomposer`, `m2_lora`, `m3_steer_*`, `tomography`), evaluators (`LLMJudge`, `BERTScorer`, reference-LM PPL, `tinyMMLU`/`tinyGSM8K` capability retention), and teacher synthesis use real GPU implementations on `gpu_*` profiles. Placeholder fallbacks (`allow_placeholders: true`) are strictly restricted to `cpu_debug` tests and raise `PlaceholderBackendError` if called on GPU profiles.
+The v1–v2 autopilot, the MSBA runner and the SLURM array template were removed with `backup/` on 11 December 2026.
+`git show f3c6ef7:backup/<path>` restores any of them.

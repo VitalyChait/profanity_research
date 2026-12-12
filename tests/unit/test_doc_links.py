@@ -111,3 +111,53 @@ def test_links_into_ignored_local_outputs_are_skipped_but_untracked_files_are_no
     ]
     assert ignored == ["results/x/report.md"]
     assert _dead_links([doc]) == []
+
+
+INSTRUCTION_DOCS = (
+    "AGENTS.md",
+    "README.md",
+    "docs/RUNBOOK.md",
+    "report/acl2027/README.md",
+    "triple_judge/README.md",
+)
+REPO_PATH = re.compile(
+    r"(?<![\w/.:-])((?:scripts|configs|src|report|docs|tests|triple_judge|envs)/[\w./-]*\w\."
+    r"(?:sh|py|md|yaml|yml|tex|json|sbatch|txt|bib|csv))\b"
+)
+
+
+def _named_paths(text: str) -> set[str]:
+    return set(REPO_PATH.findall(text))
+
+
+def test_instruction_docs_name_only_files_that_exist():
+    """Agents follow AGENTS.md, the runbooks and the skills literally; a command naming a removed script fails."""
+    tracked = set(_git_lines("ls-files"))
+    docs = [
+        *INSTRUCTION_DOCS,
+        *(p for p in tracked if p.startswith(".agents/skills/") and p.endswith("SKILL.md")),
+    ]
+    missing = {
+        f"{doc}: {path}"
+        for doc in docs
+        for path in _named_paths((ROOT / doc).read_text(encoding="utf-8"))
+        if path not in tracked
+    }
+    # Paths git ignores are outputs the docs describe (e.g. triple_judge/private/), not files to run.
+    ignored = set(
+        _git_lines(
+            "check-ignore",
+            "--no-index",
+            "--stdin",
+            stdin="\n".join(m.split(": ", 1)[1] for m in missing) + "\n",
+        )
+    )
+    assert sorted(m for m in missing if m.split(": ", 1)[1] not in ignored) == []
+
+
+def test_named_paths_skip_git_revisions_and_nested_result_folders():
+    text = (
+        "run `bash scripts/run_phase.sh`; restore `git show f3c6ef7:backup/scripts/slurm/run_grid.sbatch`; "
+        "see results/acl2027/triple_judge/h2h/summary.md and scripts/gone.py."
+    )
+    assert _named_paths(text) == {"scripts/run_phase.sh", "scripts/gone.py"}

@@ -1596,3 +1596,20 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Fix.** The test strips the colour codes before looking for the option. The CLI is unchanged.
 - **Status.** Done. Whether earlier CI runs failed for other reasons was not checked; the run on this commit is the check.
 - **Test.** The CPU suite passes with `GITHUB_ACTIONS=true` set, as on CI (929 passed, rc 0), and without it (929 passed, rc 0). Before the fix, `GITHUB_ACTIONS=true` reproduced the CI failure.
+
+### 211. The remote-run skill describes the v4 workflow, and instruction docs may name only real files
+
+- **Problem.** `.agents/skills/remote-gpu-run/SKILL.md`, which coding agents load for lab work, still described the v1–v3 workflow:
+  - `make main` on `gpu_80gb`;
+  - `scripts/slurm/run_grid.sbatch` and `scripts/run_msba.sh`, neither of which exists;
+  - nothing on the lab1 folder rule, lab2's CLI invocation, the authorisation list or the no-sync rule.
+
+  An agent following it could launch a v1 full grid or call a missing script. The link test (IMPROVEMENTS 207) checks only Markdown links, not paths in commands.
+- **Fix.**
+  - The skill is rewritten for v4. It covers the hosts and their rules, the `remote.sh` commands in use, what needs the author's go-ahead, table regeneration and the PDF build, and how to restore what was removed. It defers to `AGENTS.md` and the runbook.
+  - A new test checks `AGENTS.md`, `README.md`, the runbook, the paper README, `triple_judge/README.md` and every skill: each repository path they name must be tracked. Paths git ignores, such as `triple_judge/private/`, are allowed, since the docs describe outputs there.
+- **Status.** Done.
+- **Test.**
+  - `tests/unit/test_doc_links.py::test_instruction_docs_name_only_files_that_exist`: the skill as committed before this change gives `scripts/run_msba.sh` and `scripts/slurm/run_grid.sbatch`.
+  - `::test_named_paths_skip_git_revisions_and_nested_result_folders`.
+  - `tests/unit/test_cli_entrypoints.py::test_doc_commands_parse[gpu_skill]` parses the skill's lab2 scoring command (`minorsafe.cli eval -e main_grid --hardware gpu_gb10`). CPU suite: 931 passed (rc 0).
