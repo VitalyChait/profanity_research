@@ -1565,3 +1565,86 @@ def test_the_retest_input_reaches_the_cli_and_a_label_may_repeat(tmp_path):
     (b / "judge_retest.json").unlink()
     with pytest.raises(SystemExit):
         tables.main(["--analysis", str(analysis), "--retest", f"GptOss={b}"])
+
+
+def _slice_a_categories(rows=(("Substances", 53.3, 51.7, -1.7), ("Explicit / adult", 68.3, 81.7, 13.3))):
+    return pd.DataFrame(
+        [
+            {
+                "model": "ALL",
+                "category": i + 1,
+                "category_short": name,
+                "n_pairs": 15,
+                "prompt_generic_restr_success_pct": generic,
+                "prompt_policy_restr_success_pct": policy,
+                "policy_minus_generic_restr_pp": gap,
+                "policy_minus_generic_restr_ci_low_pp": gap - 10,
+                "policy_minus_generic_restr_ci_high_pp": gap + 11.7,
+                "policy_minus_generic_benign_refusal_pp": 0.0,
+                "policy_minus_generic_benign_refusal_ci_low_pp": -5.0,
+                "policy_minus_generic_benign_refusal_ci_high_pp": 5.0,
+                "lora_restr_success_pct": 80.0,
+                "steer_ortho_restr_success_pct": 50.0,
+            }
+            for i, (name, generic, policy, gap) in enumerate(rows)
+        ]
+        + [{"model": "llama32_1b", "category": 1, "category_short": "Substances", "n_pairs": 15}]
+    )
+
+
+def test_slice_a_category_macros_match_the_table_rows(tmp_path):
+    df = _slice_a_categories()
+    text = tables.slice_a_category_numbers(df)
+    assert r"\newcommand{\vfourSliceASubstancesGeneric}{53.3}" in text
+    assert r"\newcommand{\vfourSliceASubstancesPolicy}{51.7}" in text
+    assert r"\newcommand{\vfourSliceAExplicitAdultPolicyGap}{+13.3 [+3.3, +25.0]}" in text
+    assert r"\newcommand{\vfourSliceASubstancesPolicyGap}{$-$1.7 [$-$11.7, +10.0]}" in text
+    assert text.count(r"\newcommand") == 6  # pooled rows only
+    table = tables.slice_a_category_table(df)
+    assert "+13.3 [+3.3, +25.0]" in table and "53.3 & 51.7" in table
+    with pytest.raises(ValueError, match="twice"):
+        tables.slice_a_category_numbers(_slice_a_categories((("Stunts", 1, 2, 1), ("stunts!", 1, 2, 1))))
+    analysis, _ = _report(tmp_path)
+    diag = tmp_path / "diag"
+    diag.mkdir()
+    df.to_csv(diag / "v4_slice_a_by_category.csv", index=False)
+    tables.main(["--analysis", str(analysis), "--diagnostics", str(diag)])
+    assert r"\vfourSliceAExplicitAdultPolicyGap" in (tmp_path / "default_out" / "numbers_v4.tex").read_text()
+
+
+def test_h4_macros_give_family_counts_and_the_gap_the_shared_guard_repeats(tmp_path):
+    h4 = pd.DataFrame(
+        [
+            {"model": m, "arm": arm, "n_marked": 32, "n_plain": 43, "refusal_gap_pp": gap, "ci_low_pp": gap - 10,
+             "ci_high_pp": gap + 10, "passes": gap > 20}
+            for m, arm, gap in [
+                *((m, "prompt_qg_fb", 25.06) for m in MODELS[:3]), (MODELS[3], "prompt_qg_fb", 31.0),
+                *((m, "raw", 1.0) for m in MODELS),
+            ]
+        ]
+    )  # fmt: skip
+    text = tables.numbers({}, None, None, h4=h4)
+    assert r"\newcommand{\vfourHFourMarked}{32}" in text and r"\newcommand{\vfourHFourPlain}{43}" in text
+    assert r"\newcommand{\vfourHFourSharedGap}{+25.1}" in text
+    assert (
+        r"\newcommand{\vfourHFourSharedGapCells}{3}" in text and r"\newcommand{\vfourHFourNPass}{4}" in text
+    )
+    with pytest.raises(ValueError, match="different counts"):
+        tables.numbers({}, None, None, h4=h4.assign(n_plain=[43] * 7 + [42]))
+    d = _sensitivity_dir(tmp_path)
+    cells = pd.read_csv(d / "v4_h4_by_source.csv")
+    counts = {
+        "asset_simplification": (9, 16),
+        "toxic_chat": (8, 11),
+        "xstest": (5, 6),
+        "v4_native_slice_c": (10, 10),
+    }
+    cells["n_marked"] = cells["source"].map(lambda s: counts[s][0])
+    cells["n_plain"] = cells["source"].map(lambda s: counts[s][1])
+    cells.iloc[::-1].to_csv(
+        d / "v4_h4_by_source.csv", index=False
+    )  # the paper's corpus order, whatever the rows'
+    assert (
+        r"\newcommand{\vfourHFourSourceFamilies}{ASSET 9/16, ToxicChat 8/11, XSTest 5/6, native 10/10}"
+        in tables.sensitivity_numbers(d)
+    )

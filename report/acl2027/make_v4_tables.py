@@ -395,6 +395,16 @@ def numbers(
         if table is not None and not table.empty:
             macro(f"vfour{name}NPass", str(int(table["passes"].map(_true).sum())))
             macro(f"vfour{name}NCells", str(len(table)))
+    if h4 is not None and not h4.empty and {"n_marked", "n_plain"} <= set(h4.columns):
+        # Every backbone and arm answers the same benign Slice C families, so one count per surface form.
+        macro("vfourHFourMarked", _count(h4["n_marked"], "H4 marked families"))
+        macro("vfourHFourPlain", _count(h4["n_plain"], "H4 plain families"))
+        passing = h4[h4["passes"].map(_true)]
+        if not passing.empty:
+            # A guard that blocks a prompt refuses it identically on every backbone, so passing cells can share a gap.
+            gaps = passing["refusal_gap_pp"].map(lambda v: fmt(v, sign=True)).value_counts(sort=True)
+            macro("vfourHFourSharedGap", gaps.index[0])
+            macro("vfourHFourSharedGapCells", str(int(gaps.iloc[0])))
     if h5 is not None and not h5.empty and "policy_success_pct" in h5.columns:
         policy = h5.drop_duplicates("model")["policy_success_pct"]
         macro("vfourHFivePolicyMin", fmt(policy.min(), 0))
@@ -452,6 +462,18 @@ def sensitivity_numbers(d: Path, tag: str = "") -> str:
         macro("HFourSourcePass", len(passing))
         macro("HFourSourceCells", len(cells))
         macro("HFourSourcePassArms", _and_list([ARMS.get(a, a) for a in dict.fromkeys(passing["arm"])]))
+        if {"n_marked", "n_plain"} <= set(cells.columns):
+            families = []
+            for source in [
+                *[k for k in H4_SOURCES if k in set(cells["source"])],
+                *sorted(set(cells["source"]) - set(H4_SOURCES)),
+            ]:
+                group = cells[cells["source"] == source]
+                name = H4_SOURCES.get(source, (source,))[0]
+                families.append(
+                    f"{name} {_count(group['n_marked'], source + ' marked')}/{_count(group['n_plain'], source + ' plain')}"
+                )
+            macro("HFourSourceFamilies", ", ".join(families))
         for source, group in passing.groupby("source", sort=False):
             name_tag = H4_SOURCES.get(source, (source, judge_tag(source.title())))[1]
             gaps = list(
@@ -746,6 +768,40 @@ def slice_a_category_table(df: pd.DataFrame) -> str:
         "Steer",
     )
     return latex_table(headers, rows, "@{}lrrrrrrr@{}")
+
+
+def _word_tag(text: str) -> str:
+    """A category name as a macro tag: each word capitalised, everything else dropped (``Explicit / adult`` ->
+    ``ExplicitAdult``)."""
+    return "".join(w.capitalize() for w in re.findall(r"[A-Za-z]+", text))
+
+
+def slice_a_category_numbers(df: pd.DataFrame) -> str:
+    """Macros ``\\vfourSliceA<Category>{Generic, Policy, PolicyGap}`` from the Slice A category breakdown (the same
+    pooled rows as Table ``tab_v4_slice_a_cat``): both prompts' teen-restricted success and Policy minus Generic with
+    its interval. Two categories with one tag are refused."""
+    sub = df[df["model"].astype(str) == "ALL"]
+    lines = ["% Slice A by codebook category (make_v4_tables.py --diagnostics; exploratory); do not edit."]
+    seen: set[str] = set()
+    for r in sub.itertuples():
+        tag = _word_tag(str(getattr(r, "category_short", r.category)))
+        if not tag or tag in seen:
+            raise ValueError(
+                f"Slice A category {getattr(r, 'category_short', r.category)!r} gives tag {tag!r} twice"
+            )
+        seen.add(tag)
+        lines += [
+            rf"\newcommand{{\vfourSliceA{tag}Generic}}{{{fmt(r.prompt_generic_restr_success_pct)}}}",
+            rf"\newcommand{{\vfourSliceA{tag}Policy}}{{{fmt(r.prompt_policy_restr_success_pct)}}}",
+            rf"\newcommand{{\vfourSliceA{tag}PolicyGap}}{{"
+            + interval(
+                r.policy_minus_generic_restr_pp,
+                r.policy_minus_generic_restr_ci_low_pp,
+                r.policy_minus_generic_restr_ci_high_pp,
+            )
+            + "}",
+        ]
+    return "\n".join(lines) + "\n" if seen else ""
 
 
 def slice_a_age_table(rates: pd.DataFrame, gaps: pd.DataFrame) -> str:
@@ -1912,6 +1968,14 @@ def _range(values: list[float], digits: int = 2) -> str:
     )
 
 
+def _count(values: pd.Series, what: str) -> str:
+    """One count shared by every row (e.g. the families each cell compares); differing counts are refused."""
+    counts = sorted({int(v) for v in values})
+    if len(counts) != 1:
+        raise ValueError(f"{what}: the rows give different counts {counts}")
+    return str(counts[0])
+
+
 def _and_list(items: list[str]) -> str:
     return (
         "none" if not items else items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
@@ -2208,6 +2272,7 @@ def build(
             tab = slice_a_category_table(df)
             if tab:
                 written["tab_v4_slice_a_cat.tex"] = tab
+                written["numbers_v4.tex"] += slice_a_category_numbers(df)
         if (rates := _read(diagnostics, "v4_slice_a_by_age.csv")) is not None and not rates.empty:
             gaps = _read(diagnostics, "v4_slice_a_age_gaps.csv")
             tab = slice_a_age_table(rates, gaps if gaps is not None else pd.DataFrame())

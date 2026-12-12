@@ -1624,3 +1624,20 @@ Each entry records the problem, the fix, its status and the test that verified i
 - **Test.** `tests/unit/test_doc_links.py`:
   - `::test_lab2_commands_in_the_docs_use_python_m_minorsafe_cli`: no code-block line that names `gpu_gb10`, `/home/std-ai` or `--host lab2` may call `.venv/bin/minorsafe` or `env_sandbox.sh`. It covers the instruction docs, the tuning plan and the skills, and finds one break in each of the two docs as committed before this change.
   - `::test_the_lab2_check_reads_only_code_blocks`.
+
+### 213. The last typed result figures in the H3–H4 paragraph come from generated macros
+
+- **Problem.** The H3–H4 results paragraph still had result figures typed by hand, although the Slice A category table (`tab_v4_slice_a_cat`), the H4 output and the source-stratified H4 output hold them:
+  - the Slice A category effects: gambling +15.0 [+5.0, +25.0], explicit/adult +13.3 [+3.3, +25.0], and substances 51.7% against 53.3%;
+  - H4's 32 marked and 43 plain families;
+  - "three of those four cells have identical +25.1 pp gaps";
+  - the per-corpus family counts "ASSET 9/16, ToxicChat 8/11, XSTest 5/6, native 10/10".
+- **Fix.** `make_v4_tables.py` now writes:
+  - `\vfourSliceA<Category>{Generic, Policy, PolicyGap}` from the same pooled rows as the category table, refusing two categories with one tag;
+  - `\vfourHFour{Marked, Plain}`, refusing rows whose counts differ;
+  - `\vfourHFourSharedGap` and `\vfourHFourSharedGapCells`, the most common gap among the passing cells and how many share it;
+  - `\vfourHFourSourceFamilies<tag>`, per corpus in the paper's order.
+- **Status.** Done. Regenerated on lab1: every value equals the typed one, and only additions changed in `numbers_v4.tex`.
+- **Test.** `tests/unit/test_make_v4_tables.py`:
+  - `::test_slice_a_category_macros_match_the_table_rows` (macros against the table's cells, pooled rows only, the tag clash, and the CLI path through `--diagnostics`);
+  - `::test_h4_macros_give_family_counts_and_the_gap_the_shared_guard_repeats` (32/43, +25.1 on 3 of 4 passing cells, refusal of unequal counts, and corpus order independent of row order).
