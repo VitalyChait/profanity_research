@@ -1,6 +1,6 @@
 # MinorSafe ACL 2027 progress
 
-## Current status (updated 12 December 2026, 14:27 EST)
+## Current status (updated 12 December 2026, 14:53 EST)
 
 Keep this block current. The dated entries below it record each session, newest first. ARR deadline: 4 January 2027; the ACL 2027 paper is the sole active target, and the historical course checkout remains archived untouched on `origin/V0` (`0218a32`). Any prior temporary holds/freezes around 4 December 2026 are lifted.
 
@@ -10,6 +10,7 @@ Keep this block current. The dated entries below it record each session, newest 
 
 **12 December (author answered checklist items 7–9, then: "keep working and testing. Find more code blocks you can remove"):**
 - *Checklist:* items 7 (no AI tools in any rating) and 8 (no ethics review needed) are confirmed, so the Ethics statement stays. Item 9 (lab1 GPU 0 cooling) stays open on the author's "maybe"; it does not block submission.
+- *Dead code removed* (IMPROVEMENTS 214–217): five functions nothing called, four cost helpers only tests called, an unused placeholder guard whose docstring promised a check that never ran, and the paid-API judge script in `triple_judge/` with its SDKs. That is 503 lines of code removed and 11 added. A new test fails on any project function named only at its definition. The v1 `make main` phases stay: they are wired into the runner and the v1–v3 analysis.
 
 **11 December, night (author: "Continue to work and fix bugs. Also make a list of all the required items from me. Remove files that are no longer needed and test"):**
 - *Author checklist:* [AUTHOR_CHECKLIST.md](AUTHOR_CHECKLIST.md) (`f3c6ef7`).

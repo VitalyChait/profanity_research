@@ -941,3 +941,19 @@ Author, 12 December: checklist items 7–9 answered ("all three raters rated wit
   3. Then remove helpers that only tests call: the cost helpers in `telemetry/cost.py` and `placeholders.require_real_backend`, whose docstring claims a guard no component uses.
   4. Untouchable, because their source feeds the corpus fingerprint or method-artifact cache keys: `minorsafe.data.*`, `eval/safety.py`, `generation.py`, the hashed `utils` helpers, `methods.lora.train`, `methods.determinism`, `methods.steering.{extract,sweep,hooks,tomography}` and `methods.guards.train_encoder`.
 - **Baseline.** `master` at `8c2e0af`, CPU suite 935 passed (rc 0) on 11 December; GitHub CI green on `8c2e0af` on both branches.
+
+### DURING (14:53): four removals, each tested and pushed
+
+- **Checklist** (`14be6d8`): items 7 and 8 closed, item 9 open.
+- **Five uncalled functions** (`5472975`, IMPROVEMENTS 214): 82 lines. New `tests/unit/test_dead_code.py` fails on any undecorated project function named only at its definition; it caught exactly these five and no false positive.
+- **Cost helpers only tests called** (`d086416`, 215): `total_cost`, `break_even`, `crossover_n`, `efficiency`; 54 lines.
+- **`placeholders.require_real_backend`** (`4b1ab88`, 216): its docstring claimed a guard that nothing called. The module now names the real gates; a test requires `cpu_debug` to be the only profile that allows placeholders.
+- **`triple_judge/run_judges.py`** (`c77ce9e`, 217): the paid-API judge path, 321 lines, with `.env.example` and three provider SDKs. The end-to-end test now goes through the CLI path's validator.
+- **Kept on purpose.**
+  - `aggregate_experiment_results`: three tests use it to drive aggregation.
+  - `unseen_terms.unseen_slang_tables`: it serves the unseen-term grid, which still waits for authorisation.
+  - `v4_mix.crossover_from_rates`: it reproduces a logged frontier figure.
+  - `eval.evaluate`: six test files call it.
+  - The v1 `make main` phases (rampup, guards, recomposition, subculture, quant, multiturn): `runner/run.py`, `analysis/hypotheses.py`, `analysis/plots.py` and many tests depend on them, so removing them is a refactor, not a dead-code cut.
+  - Config schema fields: removing one would change what the corpus fingerprint serialises.
+- **Suite.** 938 passed, rc 0, after each change. Ruff clean.
